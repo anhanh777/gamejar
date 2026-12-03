@@ -93,10 +93,10 @@ export function renderMapToCanvas(
 
   const ts = map.tileSize || 16;
 
-  // Render layers in order (skip collision layer 0 if layer 0 is collision, wait: in j.java layer 0/1 can be ground)
-  // Let's draw all tile layers (type 0 and 1) and object layers (type >= 2)
+  // Render layers in order: layerIdx 0 is the collision/attribute layer (水/墙/地), only shown if options.showCollision is true
   map.layers.forEach((layer, layerIdx) => {
     if (!layer) return;
+    if (layerIdx === 0 && !options?.showCollision) return;
     if ((layer.type === 0 || layer.type === 1) && layer.grid) {
       const startX = Math.max(0, Math.floor(camX / ts));
       const startY = Math.max(0, Math.floor(camY / ts));

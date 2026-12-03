@@ -22,6 +22,7 @@ import {
 } from '../types/game';
 import { loadMap, loadModTiles, savePlayerSave } from '../services/gameData';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
+import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 
 interface GamePlayerProps {
   gameDb: GameDatabase;
@@ -39,6 +40,7 @@ interface BattleState {
   enemyLevel: number;
   enemyHp: number;
   enemyMaxHp: number;
+  enemySpriteId: number;
   log: string;
 }
 
@@ -49,12 +51,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   onUpdateSave,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
   const [tiles, setTiles] = useState<TileDef[]>([]);
   const [tileImages, setTileImages] = useState<HTMLImageElement[]>([]);
+  const [playerSprite, setPlayerSprite] = useState<LoadedSprite | null>(null);
+  const [npcSprite, setNpcSprite] = useState<LoadedSprite | null>(null);
+  const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
+  const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
+  const [animTick, setAnimTick] = useState(0);
+
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
   const [battle, setBattle] = useState<BattleState | null>(null);
@@ -64,6 +73,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     setStatusToast(msg);
     setTimeout(() => setStatusToast(null), 2200);
   };
+
+  // Load player & default NPC sprite once
+  useEffect(() => {
+    loadFullSprite(0).then(setPlayerSprite);
+    loadFullSprite(1).then(setNpcSprite);
+  }, []);
+
+  // Animation ticker (~5.5 FPS like J2ME sprite anim)
+  useEffect(() => {
+    const id = setInterval(() => setAnimTick((t) => (t + 1) % 1000), 180);
+    return () => clearInterval(id);
+  }, []);
 
   // Load map & tileset whenever playerSave.mapId or mods.editedMaps changes
   useEffect(() => {
@@ -85,7 +106,21 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
   }, [playerSave.mapId, mods.editedMaps, gameDb.modInfo]);
 
-  // Draw frame
+  // Load battle sprites when battle starts
+  useEffect(() => {
+    if (!battle) {
+      setEnemySprite(null);
+      return;
+    }
+    loadFullSprite(battle.enemySpriteId).then(setEnemySprite);
+    const activePet = playerSave.party[0];
+    const myPet = mods.pets.find((p) => p.id === activePet?.petId) ?? mods.pets[0];
+    if (myPet) {
+      loadFullSprite(myPet.spriteId).then(setMyPetSprite);
+    }
+  }, [battle?.enemyPetId, battle?.enemySpriteId, playerSave.party, mods.pets]);
+
+  // Draw overworld frame
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !currentMap || tiles.length === 0 || tileImages.length === 0) return;
@@ -108,51 +143,113 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     for (const p of mapPortals) {
       const px = p.x * ts - camX;
       const py = p.y * ts - camY;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
-      ctx.fillRect(px + 2, py + 2, ts - 4, ts - 4);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.beginPath();
+      ctx.arc(px + ts / 2, py + ts / 2, ts / 2 - 2, 0, Math.PI * 2);
+      ctx.fill();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(px + 1.5, py + 1.5, ts - 3, ts - 3);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
 
     // Draw NPCs on current map
     const mapNpcs = mods.npcs.filter((n) => n.mapId === currentMap.id);
     for (const npc of mapNpcs) {
-      const nx = npc.x * ts - camX;
-      const ny = npc.y * ts - camY;
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(nx + 2, ny + 1, ts - 4, ts - 2);
-      ctx.strokeStyle = '#713f12';
-      ctx.strokeRect(nx + 2, ny + 1, ts - 4, ts - 2);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(nx + 5, ny + 4, 2, 2);
-      ctx.fillRect(nx + ts - 7, ny + 4, 2, 2);
+      const nx = npc.x * ts + ts / 2 - camX;
+      const ny = npc.y * ts + ts - camY;
+      if (npcSprite) {
+        drawSpriteFrame(ctx, npcSprite, animTick % 2, nx, ny);
+      } else {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(nx - 6, ny - 14, 12, 14);
+      }
     }
 
-    // Draw Player
-    const plX = playerSave.x * ts - camX;
-    const plY = playerSave.y * ts - camY;
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(plX + 2, plY + 1, ts - 4, ts - 2);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(plX + 2, plY + 1, ts - 4, ts - 2);
-    // Direction indicator
-    ctx.fillStyle = '#fff';
-    if (playerSave.direction === 'down') ctx.fillRect(plX + ts / 2 - 2, plY + ts - 5, 4, 2);
-    if (playerSave.direction === 'up') ctx.fillRect(plX + ts / 2 - 2, plY + 3, 4, 2);
-    if (playerSave.direction === 'left') ctx.fillRect(plX + 3, plY + ts / 2 - 2, 2, 4);
-    if (playerSave.direction === 'right') ctx.fillRect(plX + ts - 5, plY + ts / 2 - 2, 2, 4);
+    // Draw Player using real spr_0!
+    const plX = playerSave.x * ts + ts / 2 - camX;
+    const plY = playerSave.y * ts + ts - camY;
+    if (playerSprite) {
+      const dirFrameOffset =
+        playerSave.direction === 'down'
+          ? 0
+          : playerSave.direction === 'up'
+            ? 2
+            : 4;
+      const flip = playerSave.direction === 'right';
+      drawSpriteFrame(
+        ctx,
+        playerSprite,
+        dirFrameOffset + (animTick % 2),
+        plX,
+        plY,
+        flip
+      );
+    } else {
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(plX - 6, plY - 14, 12, 14);
+    }
 
     // Top HUD bar (J2ME style)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
     ctx.fillRect(0, 0, NATIVE_W, 18);
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 10px monospace';
     ctx.fillText(`Map #${currentMap.id} (${playerSave.x},${playerSave.y})`, 6, 12);
     ctx.fillStyle = '#facc15';
-    ctx.fillText(`${playerSave.gold}G`, NATIVE_W - 46, 12);
-  }, [currentMap, tiles, tileImages, playerSave, mods.portals, mods.npcs]);
+    ctx.fillText(`${playerSave.gold}G`, NATIVE_W - 48, 12);
+  }, [
+    currentMap,
+    tiles,
+    tileImages,
+    playerSave,
+    mods.portals,
+    mods.npcs,
+    playerSprite,
+    npcSprite,
+    animTick,
+  ]);
+
+  // Draw battle scene sprites
+  useEffect(() => {
+    const canvas = battleCanvasRef.current;
+    if (!canvas || !battle) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle ground ellipses
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath();
+    ctx.ellipse(175, 78, 36, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(65, 138, 40, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (enemySprite) {
+      drawSpriteFrame(ctx, enemySprite, animTick % 4, 175, 76);
+    }
+    if (myPetSprite) {
+      drawSpriteFrame(ctx, myPetSprite, animTick % 4, 65, 136, true);
+    }
+  }, [battle, enemySprite, myPetSprite, animTick]);
+
+  const startWildBattle = useCallback(() => {
+    if (mods.pets.length === 0) return;
+    const pet = mods.pets[Math.floor(Math.random() * Math.min(mods.pets.length, 30))];
+    const lv = Math.max(2, Math.floor(Math.random() * 6) + 2);
+    const maxHp = Math.max(40, Math.round((pet.hp * lv) / 10));
+    setBattle({
+      enemyPetId: pet.id,
+      enemyName: pet.name,
+      enemyLevel: lv,
+      enemyHp: maxHp,
+      enemyMaxHp: maxHp,
+      enemySpriteId: pet.spriteId,
+      log: `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
+    });
+  }, [mods.pets]);
 
   const movePlayer = useCallback(
     (dx: number, dy: number, dir: PlayerSaveState['direction']) => {
@@ -192,21 +289,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       }
 
       // Random wild pet encounter (~12% chance per step)
-      if ((nx !== playerSave.x || ny !== playerSave.y) && Math.random() < 0.12 && mods.pets.length > 0) {
-        const pet = mods.pets[Math.floor(Math.random() * Math.min(mods.pets.length, 25))];
-        const lv = Math.max(2, Math.floor(Math.random() * 6) + 2);
-        const maxHp = Math.max(40, Math.round((pet.hp * lv) / 10));
-        setBattle({
-          enemyPetId: pet.id,
-          enemyName: pet.name,
-          enemyLevel: lv,
-          enemyHp: maxHp,
-          enemyMaxHp: maxHp,
-          log: `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
-        });
+      if ((nx !== playerSave.x || ny !== playerSave.y) && Math.random() < 0.12) {
+        startWildBattle();
       }
     },
-    [currentMap, battle, dialogText, showBag, playerSave, mods.portals, mods.pets, onUpdateSave]
+    [currentMap, battle, dialogText, showBag, playerSave, mods.portals, onUpdateSave, startWildBattle]
   );
 
   const handleActionA = useCallback(() => {
@@ -215,7 +302,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
     if (!currentMap || battle) return;
-    // Check adjacent NPC
     const npc = mods.npcs.find(
       (n) =>
         n.mapId === currentMap.id &&
@@ -323,7 +409,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
 
-    // Heal item
     const heal = Math.max(30, item.power * 2);
     const nextParty = playerSave.party.map((p, idx) =>
       idx === 0 ? { ...p, hp: Math.min(p.maxHp, p.hp + heal) } : p
@@ -411,10 +496,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-secondary"
-            onClick={() => setShowBag((v) => !v)}
-          >
+          <button className="btn btn-secondary" onClick={() => setShowBag((v) => !v)}>
             <Backpack size={15} /> Túi đồ ({playerSave.inventory.length})
           </button>
           <button
@@ -598,37 +680,37 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </div>
           )}
 
-          {/* Turn-Based Battle Overlay */}
+          {/* Turn-Based Battle Overlay with Real Pixel-Art Sprites */}
           {battle && (
             <div
               style={{
                 position: 'absolute',
                 inset: 0,
-                background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
+                background: 'linear-gradient(180deg, #1e3a5f 0%, #0f172a 100%)',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                padding: 14,
+                padding: 12,
               }}
             >
               <div
                 style={{
-                  background: 'rgba(0,0,0,0.45)',
-                  padding: 10,
+                  background: 'rgba(0,0,0,0.55)',
+                  padding: 8,
                   borderRadius: 8,
                   border: '1px solid var(--border)',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                   <strong>{battle.enemyName}</strong>
                   <span>Lv.{battle.enemyLevel}</span>
                 </div>
                 <div
                   style={{
-                    height: 8,
+                    height: 6,
                     background: '#334155',
                     borderRadius: 4,
-                    marginTop: 6,
+                    marginTop: 5,
                     overflow: 'hidden',
                   }}
                 >
@@ -640,28 +722,40 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     }}
                   />
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                  HP: {battle.enemyHp}/{battle.enemyMaxHp}
-                </div>
               </div>
 
-              <div style={{ textAlign: 'center' }}>
-                <Swords size={40} color="var(--accent)" />
-                <p style={{ fontSize: 12, marginTop: 8, color: '#e2e8f0' }}>{battle.log}</p>
-              </div>
+              <canvas
+                ref={battleCanvasRef}
+                width={240}
+                height={155}
+                className="pixel-canvas"
+                style={{ width: '100%', height: 'auto' }}
+              />
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <p
+                  style={{
+                    fontSize: 11,
+                    color: '#e2e8f0',
+                    background: 'rgba(0,0,0,0.45)',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                  }}
+                >
+                  {battle.log}
+                </p>
                 {activePet && (
-                  <div style={{ fontSize: 12, color: 'var(--success)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--success)' }}>
                     {activePetInfo?.name || 'Sủng vật'}: HP {activePet.hp}/{activePet.maxHp}
                   </div>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <button className="btn btn-primary" onClick={handleAttack}>
+                  <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} onClick={handleAttack}>
                     Tấn công
                   </button>
                   <button
                     className="btn btn-secondary"
+                    style={{ fontSize: 12, padding: '6px' }}
                     onClick={() => {
                       const cap = playerSave.inventory.find(
                         (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'capture'
@@ -674,6 +768,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   </button>
                   <button
                     className="btn btn-secondary"
+                    style={{ fontSize: 12, padding: '6px' }}
                     onClick={() => {
                       const heal = playerSave.inventory.find(
                         (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'consumable'
@@ -684,7 +779,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   >
                     Dùng Thuốc
                   </button>
-                  <button className="btn btn-danger" onClick={() => setBattle(null)}>
+                  <button
+                    className="btn btn-danger"
+                    style={{ fontSize: 12, padding: '6px' }}
+                    onClick={() => setBattle(null)}
+                  >
                     Chạy trốn
                   </button>
                 </div>
@@ -703,14 +802,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             padding: 16,
             display: 'flex',
             flexDirection: 'column',
-            gap: 16,
+            gap: 14,
           }}
         >
           <div>
             <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Điều khiển</h3>
             <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Dùng phím <strong>Mũi tên / WASD</strong> để di chuyển, <strong>Enter / Space</strong>{' '}
-              để nói chuyện NPC, <strong>Esc</strong> để mở Túi đồ.
+              Dùng phím <strong>Mũi tên / WASD</strong> hoặc bấm nút bên dưới để di chuyển,{' '}
+              <strong>OK / Enter</strong> để nói chuyện NPC.
             </p>
           </div>
 
@@ -756,6 +855,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </button>
             <div />
           </div>
+
+          <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={startWildBattle}>
+            <Swords size={15} /> Gặp Quái Ngay (Test)
+          </button>
 
           {/* Quick Teleport */}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
