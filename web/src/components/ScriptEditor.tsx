@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Search, MessageSquare } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen, MessageSquare, Search } from 'lucide-react';
 import { GameDatabase, StudioModState } from '../types/game';
+import { NpcInspector } from './NpcInspector';
 
 interface ScriptEditorProps {
   gameDb: GameDatabase;
@@ -8,125 +9,56 @@ interface ScriptEditorProps {
   onUpdateMods: (next: StudioModState) => void;
 }
 
-export const ScriptEditor: React.FC<ScriptEditorProps> = ({
-  gameDb,
-  mods,
-  onUpdateMods,
-}) => {
+export function ScriptEditor({ gameDb, mods, onUpdateMods }: ScriptEditorProps) {
+  const [view, setView] = useState<'quest' | 'dialog'>('quest');
   const [search, setSearch] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selectedNpc, setSelectedNpc] = useState(mods.npcs[0]?.id);
+  const query = search.trim().toLocaleLowerCase('vi');
+  const dialogs = gameDb.npcDialog.map((row, idx) => ({ idx, lines: mods.editedDialogs[idx] ?? row }));
+  const filtered = dialogs.filter((dialog) => dialog.lines.some((line) => line.toLocaleLowerCase('vi').includes(query)));
+  const current = filtered.find((dialog) => dialog.idx === selectedIdx) ?? filtered[0];
+  const npcList = mods.npcs.filter((npc) => [npc.name, npc.quest?.title ?? ''].some((text) => text.toLocaleLowerCase('vi').includes(query)));
+  const npc = npcList.find((entry) => entry.id === selectedNpc) ?? npcList[0];
+  const linkedNpcs = current ? mods.npcs.filter((entry) => entry.dialogIndex === current.idx) : [];
 
-  const dialogs = gameDb.npcDialog.map((row, idx) => ({
-    idx,
-    lines: mods.editedDialogs[idx] ?? row,
-  }));
-
-  const filtered = dialogs.filter((d) =>
-    d.lines.some((line) => line.toLowerCase().includes(search.toLowerCase()))
-  );
-
-  const current = dialogs[selectedIdx] ?? filtered[0];
-
-  const handleLineChange = (lineIdx: number, val: string) => {
-    if (!current) return;
-    const nextLines = [...current.lines];
-    nextLines[lineIdx] = val;
-    onUpdateMods({
-      ...mods,
-      editedDialogs: {
-        ...mods.editedDialogs,
-        [current.idx]: nextLines,
-      },
-    });
-  };
-
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20 }}>
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: 14,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          maxHeight: '75vh',
-        }}
-      >
-        <div style={{ position: 'relative' }}>
-          <Search
-            size={15}
-            style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }}
-          />
-          <input
-            placeholder="Tìm lời thoại / cốt truyện..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%', paddingLeft: 32 }}
-          />
+  return <div className="script-editor">
+    <nav className="mode-switch sheet-tabs" aria-label="Nội dung">
+      <button className="mode-button" aria-pressed={view === 'quest'} onClick={() => { setView('quest'); setSearch(''); }}><BookOpen size={16} /> Nhiệm vụ</button>
+      <button className="mode-button" aria-pressed={view === 'dialog'} onClick={() => { setView('dialog'); setSearch(''); }}><MessageSquare size={16} /> Hội thoại</button>
+    </nav>
+    <div className="editor-layout">
+      <aside className="studio-card panel editor-browser">
+        <label className="search-field"><Search size={17} aria-hidden="true" />
+          <input type="search" aria-label={view === 'quest' ? 'Tìm NPC hoặc nhiệm vụ' : 'Tìm hội thoại'}
+            placeholder={view === 'quest' ? 'Tìm NPC hoặc nhiệm vụ' : 'Tìm nội dung hội thoại'} value={search}
+            onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <div className="editor-results">
+          {view === 'quest' ? npcList.map((entry) => <button className="editor-row" key={entry.id} aria-pressed={npc?.id === entry.id}
+            onClick={() => setSelectedNpc(entry.id)}><strong>{entry.name}</strong><small>{entry.quest?.title ?? 'Chưa có nhiệm vụ'} · Map #{entry.mapId}</small></button>)
+            : filtered.map((dialog) => <button className="editor-row" key={dialog.idx} aria-pressed={current?.idx === dialog.idx}
+              onClick={() => setSelectedIdx(dialog.idx)}><strong>Hội thoại #{dialog.idx}</strong><small>{dialog.lines[0] || '(Trống)'}</small></button>)}
+          {((view === 'quest' && !npcList.length) || (view === 'dialog' && !filtered.length)) && <p className="muted">Không tìm thấy kết quả.</p>}
         </div>
-
-        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
-          {filtered.map((d) => (
-            <button
-              key={d.idx}
-              onClick={() => setSelectedIdx(d.idx)}
-              style={{
-                textAlign: 'left',
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: current?.idx === d.idx ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
-                border: current?.idx === d.idx ? '1px solid var(--accent)' : '1px solid transparent',
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <MessageSquare size={13} color="var(--info)" /> Hội thoại #{d.idx}
-                {mods.editedDialogs[d.idx] && <span className="badge">Đã sửa</span>}
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: 'var(--text-muted)',
-                  marginTop: 4,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {d.lines[0] || '(Trống)'}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: 24,
-        }}
-      >
-        {current && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 700 }}>
-              Chỉnh sửa Hội thoại #{current.idx}
-            </h2>
-            {current.lines.map((line, lIdx) => (
-              <label key={lIdx} style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-                Dòng #{lIdx + 1}
-                <textarea
-                  rows={2}
-                  value={line}
-                  onChange={(e) => handleLineChange(lIdx, e.target.value)}
-                />
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
+      </aside>
+      <section className="studio-card panel">
+        {view === 'quest' ? npc ? <>
+          <h2>{npc.name} · Map #{npc.mapId}</h2>
+          <NpcInspector key={npc.id} initial={npc} exists gameDb={gameDb} mods={mods}
+            onSave={(next) => onUpdateMods({ ...mods, npcs: mods.npcs.map((entry) => entry.id === next.id ? next : entry) })} />
+        </> : <p className="muted">Đặt NPC trong mục Bản đồ và NPC để tạo nhiệm vụ.</p> : current ? <>
+          <h2>Hội thoại #{current.idx}</h2>
+          {current.lines.map((line, index) => <label className="settings-field" key={index}>Dòng {index + 1}
+            <textarea rows={2} value={line} onChange={(event) => {
+              const lines = current.lines.map((text, lineIndex) => lineIndex === index ? event.target.value : text);
+              onUpdateMods({ ...mods, editedDialogs: { ...mods.editedDialogs, [current.idx]: lines } });
+            }} />
+          </label>)}
+          <h3>Hiển thị trong game</h3>
+          <div className="dialog-preview"><strong>{linkedNpcs.map((entry) => entry.name).join(', ') || 'NPC'}</strong><p>{current.lines.join('\n') || '(Trống)'}</p></div>
+        </> : <p className="muted">Chọn một hội thoại để chỉnh sửa.</p>}
+      </section>
     </div>
-  );
-};
+  </div>;
+}

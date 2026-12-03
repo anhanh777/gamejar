@@ -20,6 +20,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
   onUpdateSave,
 }) => {
   const [search, setSearch] = useState('');
+  const [elementFilter, setElementFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<number>(mods.pets[0]?.id ?? 0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -28,10 +29,11 @@ export const PetEditor: React.FC<PetEditorProps> = ({
     setTimeout(() => setToast(null), 2000);
   };
 
-  const filtered = mods.pets.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase())
+  const filtered = mods.pets.filter((pet) =>
+    pet.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')) &&
+    (elementFilter === 'all' || pet.element === Number(elementFilter))
   );
-  const selected = mods.pets.find((p) => p.id === selectedId) ?? filtered[0];
+  const selected = filtered.find((pet) => pet.id === selectedId) ?? filtered[0];
 
   const handleField = (field: keyof CustomPet, value: string | number) => {
     if (!selected) return;
@@ -67,7 +69,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20 }}>
+    <div className="editor-layout">
       <div
         style={{
           background: 'var(--bg-panel)',
@@ -78,6 +80,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
           flexDirection: 'column',
           gap: 10,
           maxHeight: '75vh',
+            minHeight: 0,
         }}
       >
         <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleAddPet}>
@@ -89,19 +92,23 @@ export const PetEditor: React.FC<PetEditorProps> = ({
             size={15}
             style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }}
           />
-          <input
-            placeholder="Tìm sủng vật..."
+          <input type="search" aria-label="Tìm sủng vật..." placeholder="Tìm sủng vật..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ width: '100%', paddingLeft: 32 }}
           />
         </div>
 
-        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+        <select aria-label="Lọc sủng vật theo hệ" value={elementFilter} onChange={(event) => setElementFilter(event.target.value)}>
+          <option value="all">Tất cả hệ</option>
+          {ELEMENTS.map((element, index) => <option key={element} value={index}>{element}</option>)}
+        </select>
+        <div className="editor-results" style={{ flex: 1 }}>
+          {!filtered.length && <p className="muted">Không tìm thấy sủng vật.</p>}
           {filtered.map((pet) => (
             <button
               key={pet.id}
-              onClick={() => setSelectedId(pet.id)}
+              onClick={() => setSelectedId(pet.id)} aria-pressed={selected?.id === pet.id}
               style={{
                 textAlign: 'left',
                 padding: '8px 10px',
@@ -154,7 +161,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
 
         {selected && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 580 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+            <div className="studio-toolbar">
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <SpritePreview spriteId={selected.spriteId} size={76} />
                 <div>
@@ -169,7 +176,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
               </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div className="editor-fields">
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
                 Tên Sủng Vật
                 <input

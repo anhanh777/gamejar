@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Upload, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Search, Trash2, Upload } from 'lucide-react';
 import { StudioModState } from '../types/game';
 
 interface AssetManagerProps {
@@ -7,165 +7,81 @@ interface AssetManagerProps {
   onUpdateMods: (next: StudioModState) => void;
 }
 
-const SAMPLE_IMG_IDS = Array.from({ length: 60 }, (_, i) => i);
-
-export const AssetManager: React.FC<AssetManagerProps> = ({ mods, onUpdateMods }) => {
+export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
+  const [catalog, setCatalog] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
+  const [view, setView] = useState<'all' | 'img' | 'tex' | 'custom'>('all');
+  const [loadError, setLoadError] = useState(false);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    let current = true;
+    fetch('/assets/catalog.json').then((response) => {
+      if (!response.ok) throw new Error('Không tải được danh mục.');
+      return response.json() as Promise<string[]>;
+    }).then((files) => {
+      if (current) setCatalog(files);
+    }).catch(() => { if (current) setLoadError(true); });
+    return () => { current = false; };
+  }, []);
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  function upload(file: File) {
     const reader = new FileReader();
     reader.onload = () => {
       const key = file.name.replace(/\.[^.]+$/, '');
-      onUpdateMods({
-        ...mods,
-        customAssets: {
-          ...mods.customAssets,
-          [key]: String(reader.result),
-        },
-      });
+      try {
+        if (!key || typeof reader.result !== 'string') throw new Error('Không đọc được ảnh.');
+        onUpdateMods({ ...mods, customAssets: { ...mods.customAssets, [key]: reader.result } });
+        setView('custom');
+        setFilter('');
+        setMessage('Đã lưu ' + file.name + '.');
+      } catch {
+        setMessage('Không thể lưu ảnh. Hãy kiểm tra dung lượng lưu trữ của trình duyệt.');
+      }
     };
+    reader.onerror = () => setMessage('Không đọc được ảnh.');
     reader.readAsDataURL(file);
-  };
+  }
 
-  const customEntries = Object.entries(mods.customAssets);
+  const files = catalog.map((file) => {
+    const [kind, name] = file.split('/');
+    return { name: name ?? file, src: '/assets/' + file, kind };
+  });
+  const all = [...Object.entries(mods.customAssets).map(([name, src]) => ({ name, src, kind: 'custom' })), ...files];
+  const visible = all.filter((item) => (view === 'all' || view === item.kind) &&
+    item.name.toLocaleLowerCase('vi').includes(filter.trim().toLocaleLowerCase('vi')));
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: 16,
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: 17, fontWeight: 700 }}>Kho Tài Nguyên &amp; Sprite (242 img + 23 tex)</h2>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            Xem trước các sprite gốc đã giải mã hoặc tải lên sprite PNG mới của bạn.
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <input
-            placeholder="Lọc theo ID (vd: 12)..."
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-            <Upload size={15} /> Upload Ảnh PNG Mới
-            <input type="file" accept="image/png,image/webp" hidden onChange={handleUpload} />
-          </label>
-        </div>
+  return <section className="panel studio-card">
+    <div className="studio-toolbar">
+      <div className="asset-actions">
+        <label className="search-field"><Search size={17} aria-hidden="true" /><input type="search" aria-label="Tìm ảnh"
+          placeholder="Tìm theo tên hoặc ID" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+        <select aria-label="Nhóm ảnh" value={view} onChange={(event) => setView(event.target.value as typeof view)}>
+          <option value="all">Tất cả ảnh</option><option value="img">Hình ảnh</option>
+          <option value="tex">Hiệu ứng và nền</option><option value="custom">Ảnh tải lên</option>
+        </select>
       </div>
-
-      {customEntries.length > 0 && (
-        <div
-          style={{
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-            padding: 16,
-          }}
-        >
-          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>
-            Ảnh Tự Tải Lên ({customEntries.length})
-          </h3>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-            {customEntries.map(([name, dataUrl]) => (
-              <div
-                key={name}
-                style={{
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 8,
-                  padding: 10,
-                  width: 130,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <img
-                  src={dataUrl}
-                  alt={name}
-                  className="pixel-canvas"
-                  style={{ width: 64, height: 64, objectFit: 'contain' }}
-                />
-                <span style={{ fontSize: 11, wordBreak: 'break-all', textAlign: 'center' }}>
-                  {name}
-                </span>
-                <button
-                  className="btn btn-danger"
-                  style={{ padding: '4px 8px', fontSize: 11 }}
-                  onClick={() => {
-                    const next = { ...mods.customAssets };
-                    delete next[name];
-                    onUpdateMods({ ...mods, customAssets: next });
-                  }}
-                >
-                  <Trash2 size={12} /> Xóa
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div
-        style={{
-          background: 'var(--bg-panel)',
-          border: '1px solid var(--border)',
-          borderRadius: 12,
-          padding: 16,
-        }}
-      >
-        <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <ImageIcon size={16} color="var(--accent)" /> Sprite &amp; Tileset Gốc (img_0 – img_59)
-        </h3>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-            gap: 12,
-          }}
-        >
-          {SAMPLE_IMG_IDS.filter((id) => !filter || String(id).includes(filter)).map((id) => (
-            <div
-              key={id}
-              style={{
-                background: '#0b1220',
-                border: '1px solid var(--border)',
-                borderRadius: 8,
-                padding: 10,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <img
-                src={`/assets/img/img_${id}.png`}
-                alt={`img_${id}`}
-                className="pixel-canvas"
-                style={{ width: 72, height: 72, objectFit: 'contain' }}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).style.opacity = '0.2';
-                }}
-              />
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>img_{id}.png</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <label className="btn btn-primary file-button"><Upload size={18} /> Tải ảnh lên
+        <input type="file" accept="image/png,image/webp" aria-label="Tải ảnh lên" onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) upload(file);
+          event.target.value = '';
+        }} />
+      </label>
     </div>
-  );
-};
+    {message && <p role="status">{message}</p>}
+    {loadError && <p role="alert">Không tải được danh mục ảnh gốc.</p>}
+    {!visible.length && <p className="muted">{catalog.length || loadError || view === 'custom' ? 'Không tìm thấy ảnh.' : 'Đang tải tài nguyên…'}</p>}
+    <div className="asset-grid">
+      {visible.map((item) => <figure className="asset-tile" key={item.kind + ':' + item.name}>
+        <img className="pixel-canvas" src={item.src} alt="" loading="lazy" decoding="async" />
+        <figcaption>{item.name}</figcaption>
+        {item.kind === 'custom' && <button className="btn btn-quiet" aria-label={'Xóa ' + item.name} onClick={() => {
+          const next = { ...mods.customAssets };
+          delete next[item.name];
+          onUpdateMods({ ...mods, customAssets: next });
+          setMessage('Đã xóa ' + item.name + '.');
+        }}><Trash2 size={16} /> Xóa</button>}
+      </figure>)}
+    </div>
+  </section>;
+}

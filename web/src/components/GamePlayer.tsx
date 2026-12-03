@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
+  BookOpen, Coins, Compass, Flame, Hand, Menu, Settings2, Shield, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -22,7 +23,7 @@ import {
   StudioModState,
   TileDef,
 } from '../types/game';
-import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave, savePlayerSave } from '../services/gameData';
+import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
 import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, elementalMultiplier, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, petStats, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
@@ -36,6 +37,7 @@ interface GamePlayerProps {
   gameDb: GameDatabase;
   mods: StudioModState;
   playerSave: PlayerSaveState;
+  testing?: boolean;
   onUpdateSave: (save: PlayerSaveState) => void;
 }
 
@@ -62,6 +64,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   mods,
   playerSave,
   onUpdateSave,
+  testing = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -71,9 +74,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const battleTimer = useRef<ReturnType<typeof setTimeout>>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  const [gameScreen, setGameScreen] = useState<GameScreen>('title');
+  const [gameScreen, setGameScreen] = useState<GameScreen>('overworld');
   const [titleMenuIdx, setTitleMenuIdx] = useState(0);
-  const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
+  const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('fit');
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [tiles, setTiles] = useState<TileDef[]>([]);
@@ -83,8 +86,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
   const [skillEffectSprite, setSkillEffectSprite] = useState<LoadedSprite | null>(null);
-  const [menuBgImg, setMenuBgImg] = useState<HTMLImageElement | null>(null);
-  const [goldImg, setGoldImg] = useState<HTMLImageElement | null>(null);
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
   const [fxImgs, setFxImgs] = useState<{ fire: HTMLImageElement[]; star: HTMLImageElement[] }>({
     fire: [],
@@ -100,6 +101,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [dialogTrainer, setDialogTrainer] = useState<CustomNpc>();
   const [showBag, setShowBag] = useState(false);
+  const [bagView, setBagView] = useState<'items' | 'party'>('items');
+  const [battleHistory, setBattleHistory] = useState<string[]>([]);
   const [showShop, setShowShop] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
@@ -109,6 +112,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const battleLog = battle?.log;
+  useEffect(() => {
+    if (battleLog) setBattleHistory((lines) => [...lines, battleLog].slice(-8));
+  }, [battleLog]);
 
   const showToast = useCallback((msg: string) => {
     clearTimeout(toastTimer.current);
@@ -219,14 +226,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   useEffect(() => {
     loadFullSprite(0).then(setPlayerSprite);
 
-    const mImg = new Image();
-    mImg.onload = () => setMenuBgImg(mImg);
-    mImg.src = '/assets/tex/menu.png';
-
-    const gImg = new Image();
-    gImg.onload = () => setGoldImg(gImg);
-    gImg.src = '/assets/tex/gold.png';
-
     loadItemSheet().then(setItemSheetImg).catch(() => {});
 
     const loadTex = (src: string) =>
@@ -314,65 +313,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
 
-    if (gameScreen === 'title') {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
-      if (menuBgImg) {
-        ctx.drawImage(menuBgImg, 0, 0, NATIVE_W, NATIVE_H);
-      }
-      // Classic J2ME Menu Box
-      const options = ['Tiếp tục', 'Chơi mới', 'Hướng dẫn'];
-      const boxW = 148;
-      const boxH = 92;
-      const bx = (NATIVE_W - boxW) / 2;
-      const by = 196;
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(bx, by, boxW, boxH);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx, by, boxW, boxH);
-
-      options.forEach((opt, idx) => {
-        const y = by + 26 + idx * 24;
-        const selected = titleMenuIdx === idx;
-        if (selected) {
-          ctx.fillStyle = 'rgba(249, 115, 22, 0.35)';
-          ctx.fillRect(bx + 8, y - 15, boxW - 16, 20);
-        }
-        ctx.fillStyle = selected ? '#fde047' : '#f8fafc';
-        ctx.font = selected ? 'bold 12px sans-serif' : '12px sans-serif';
-        ctx.fillText(selected ? `▶ ${opt}` : `   ${opt}`, bx + 20, y);
-      });
-      return;
-    }
-
-    if (gameScreen === 'help') {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(10, 14, NATIVE_W - 20, NATIVE_H - 28);
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('HƯỚNG DẪN CHƠI', 58, 40);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '11px sans-serif';
-      const lines = [
-        '• Mũi tên / WASD: Di chuyển',
-        '• Enter / OK: Nói chuyện NPC',
-        '• Đi vào ô xanh: Qua Map mới',
-        '• Đi trên map để gặp Sủng Vật',
-        '• Esc: Mở Túi đồ & Đội hình',
-        '• Dùng các Tab Studio ở trên để',
-        '  thêm vật phẩm, sủng vật, map!',
-      ];
-      lines.forEach((l, i) => ctx.fillText(l, 22, 74 + i * 24));
-      ctx.fillStyle = '#fde047';
-      ctx.fillText('Nhấn OK / Enter để quay lại', 42, 286);
-      return;
-    }
-
+    if (gameScreen !== 'overworld') return;
     if (!currentMap || currentMap.id !== playerSave.mapId || tiles.length === 0 || tileImages.length === 0) return;
 
     const ts = currentMap.tileSize || 16;
@@ -424,37 +365,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       drawSpriteFrame(ctx, playerSprite, dirFrameOffset + (animTick % 2), plX, plY, flip);
     }
 
-    // Top J2ME Status Bar with real Vietnamese area name
-    const mapTitle = gameDb.chs[384 + currentMap.id] || `Khu vực #${currentMap.id}`;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    ctx.fillRect(0, 0, NATIVE_W, 20);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(mapTitle.slice(0, 24), 6, 13);
-    if (goldImg) {
-      ctx.drawImage(goldImg, NATIVE_W - 64, 3, 13, 13);
-    }
-    ctx.fillStyle = '#fde047';
-    ctx.fillText(`${playerSave.gold}`, NATIVE_W - 48, 13);
-
-    // Bottom J2ME Softkey Bar
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    ctx.fillRect(0, NATIVE_H - 22, NATIVE_W, 22);
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, NATIVE_H - 22);
-    ctx.lineTo(NATIVE_W, NATIVE_H - 22);
-    ctx.stroke();
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText('Menu (Esc)', 8, NATIVE_H - 7);
-    ctx.fillText('Tương tác (OK)', NATIVE_W - 92, NATIVE_H - 7);
   }, [
     gameScreen,
-    titleMenuIdx,
-    menuBgImg,
-    goldImg,
     currentMap,
     tiles,
     tileImages,
@@ -558,6 +470,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       onUpdateSave({ ...playerSave, party: next });
     }
     const maxHp = Math.max(40, Math.round((pet.hp * lv) / 10));
+    setBattleHistory([]);
     setBattle({
       enemyPetId: pet.id,
       enemyName: pet.name,
@@ -583,19 +496,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (idx === 0) {
         setGameScreen('overworld');
       } else if (idx === 1) {
+        if (!testing && !window.confirm('Chơi mới sẽ thay thế tiến trình đang lưu. Bạn muốn tiếp tục?')) return;
         onUpdateSave(createPlayerSave());
         setGameScreen('overworld');
       } else {
         setGameScreen('help');
       }
     },
-    [onUpdateSave]
+    [onUpdateSave, testing]
   );
 
   const changeMap = useCallback(async (
     mapId: number, x: number, y: number, save: PlayerSaveState, countForQuest: boolean
   ) => {
-    if (movingBetweenMaps.current || !gameDb.mapIndex.some((map) => map.id === mapId)) return;
+    if (movingBetweenMaps.current || !gameDb.mapIndex.some((map) => map.id === mapId)) return false;
     movingBetweenMaps.current = true;
     try {
       const map = mods.editedMaps[mapId] ?? await loadMap(mapId);
@@ -603,12 +517,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (!spawn) throw new Error('Không có ô trống');
       const next = { ...save, mapId, ...spawn };
       onUpdateSave(countForQuest ? visitMap(next, mods.npcs) : next);
+      return true;
     } catch {
-      setStatusToast('Không thể chuyển bản đồ.');
+      showToast('Không thể chuyển bản đồ.');
+      return false;
     } finally {
       movingBetweenMaps.current = false;
     }
-  }, [gameDb.mapIndex, mods.editedMaps, mods.npcs, onUpdateSave]);
+  }, [gameDb.mapIndex, mods.editedMaps, mods.npcs, onUpdateSave, showToast]);
 
   const movePlayer = useCallback(
     (dx: number, dy: number, dir: PlayerSaveState['direction']) => {
@@ -727,7 +643,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   // Keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('dialog')) return;
+      const tag = target?.tagName ?? '';
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ||
           (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' '))) return;
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
@@ -747,32 +665,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         handleActionA();
       } else if (e.key === 'Escape') {
         if (gameScreen === 'overworld' && !battle) {
-          setShowPauseMenu((v) => !v);
+          if (dialogText) setDialogText(null);
+          else setShowPauseMenu(true);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle]);
-
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * NATIVE_W;
-    const y = ((e.clientY - rect.top) / rect.height) * NATIVE_H;
-
-    if (gameScreen === 'title') {
-      if (y >= 205 && y < 230) confirmTitleOption(0);
-      else if (y >= 230 && y < 254) confirmTitleOption(1);
-      else if (y >= 254 && y < 285) confirmTitleOption(2);
-    } else if (gameScreen === 'help') {
-      setGameScreen('title');
-    } else if (gameScreen === 'overworld' && y >= NATIVE_H - 22) {
-      if (x < NATIVE_W / 2) setShowPauseMenu((v) => !v);
-      else handleActionA();
-    }
-  };
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText]);
 
   const ELEMENT_SKILL_SPRITES: Record<number, number> = {
     0: 262, // Hỏa
@@ -982,11 +882,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = parsePlayerSave(String(reader.result));
         if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
-        void changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false);
+        if (await changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false)) {
+          setGameScreen('overworld');
+          setShowPauseMenu(false);
+          showToast('Đã nạp tiến trình.');
+        }
       } catch {
         showToast('File save không hợp lệ!');
       }
@@ -994,833 +898,371 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     reader.readAsText(file);
   };
 
-  const scaleStyle: React.CSSProperties =
-    scaleMode === '1x'
-      ? { width: 240, height: 320 }
-      : scaleMode === '2x'
-        ? { width: 480, height: 640 }
-        : scaleMode === '3x'
-          ? { width: 720, height: 960 }
-          : { width: 'min(92vw, 540px)', aspectRatio: '3 / 4' };
-
   const activePet = playerSave.party[0];
-  const activePetInfo = mods.pets.find((p) => p.id === activePet?.petId);
+  const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
+  const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
+  const quests = mods.npcs.flatMap((npc) => {
+    const status = playerSave.questProgress?.[npc.id];
+    return npc.quest && status ? [{ npc, quest: npc.quest, status }] : [];
+  });
+  const trackedQuest = quests.find((entry) => entry.status === 'ready') ??
+    quests.find((entry) => entry.status === 'active');
+  const selectedBattleItems = playerSave.inventory.flatMap(({ itemId, qty }) => {
+    const item = mods.items.find((entry) => entry.id === itemId);
+    return item && qty > 0 && item.category === battleInventory ? [{ item, qty }] : [];
+  });
+  const gameModalOpen = showBag || showShop || showUpgrade || showQuests || showPauseMenu;
+  const interactionBlocked = Boolean(battle || gameModalOpen);
+  const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '420px' }[scaleMode] } as React.CSSProperties;
+
+  const openBag = (view: 'items' | 'party') => {
+    setShowPauseMenu(false);
+    setBagView(view);
+    setShowBag(true);
+  };
+
+  const openShop = () => {
+    setShowBag(false);
+    setShowPauseMenu(false);
+    setShowShop(true);
+  };
+
+  const openPetCare = () => {
+    setShowBag(false);
+    setShowPauseMenu(false);
+    setShowUpgrade(true);
+  };
+
+  const testTravel = (mapId: number) => {
+    setGameScreen('overworld');
+    void changeMap(mapId, 5, 5, playerSave, false);
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          background: 'var(--bg-panel)',
-          padding: '12px 16px',
-          borderRadius: 12,
-          border: '1px solid var(--border)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)', marginRight: 4 }}>
-            Kích cỡ màn hình:
+    <div ref={stageRef} className="play-shell" style={sceneStyle}>
+      <header className="play-heading">
+        <div className="play-location">
+          <Compass size={23} aria-hidden="true" />
+          <div><span>{testing ? 'Chơi thử bản đồ' : battle ? 'Chiến đấu' : 'Khám phá'}</span><h1>{areaName}</h1></div>
+        </div>
+        <div className="play-header-actions">
+          <span className="wallet" aria-label={playerSave.gold.toLocaleString('vi-VN') + ' vàng'}>
+            <Coins size={18} aria-hidden="true" /><strong>{playerSave.gold.toLocaleString('vi-VN')}</strong><span>vàng</span>
           </span>
-          {(['1x', '2x', '3x', 'fit'] as ScreenScaleMode[]).map((mode) => (
-            <button
-              key={mode}
-              className={`btn ${scaleMode === mode ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setScaleMode(mode)}
-              style={{ padding: '6px 12px' }}
-            >
-              {mode === 'fit' ? 'Fit' : mode.toUpperCase()}
-            </button>
-          ))}
-          <button
-            className="btn btn-secondary"
-            onClick={() => stageRef.current?.requestFullscreen?.()}
-            style={{ padding: '6px 12px' }}
-          >
-            <Maximize2 size={14} /> Fullscreen
-          </button>
+          <button className="btn btn-icon desktop-control" type="button" aria-label="Toàn màn hình"
+            onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void stageRef.current?.requestFullscreen?.().catch(() => showToast('Trình duyệt không hỗ trợ toàn màn hình.'));
+            }}><Maximize2 size={18} /></button>
+          <button className="btn btn-icon" type="button" aria-label="Cài đặt và lưu game" disabled={Boolean(battle)}
+            onClick={() => setShowPauseMenu(true)}><Settings2 size={20} /></button>
         </div>
+      </header>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              setGameScreen('overworld');
-              setShowUpgrade((v) => !v);
-              setShowBag(false);
-              setShowShop(false);
-            }}
-          >
-            Nâng cấp Pet
-          </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              setGameScreen('overworld');
-              setShowBag((v) => !v);
-              setShowUpgrade(false);
-              setShowShop(false);
-            }}
-          >
-            <Backpack size={15} /> Túi đồ ({playerSave.inventory.length})
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              savePlayerSave(playerSave);
-              showToast('Đã lưu tiến trình vào trình duyệt!');
-            }}
-          >
-            <Save size={15} /> Lưu Game
-          </button>
-          <button className="btn btn-secondary" onClick={handleExportSave}>
-            <Download size={15} /> Xuất Save
-          </button>
-          <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
-            <Upload size={15} /> Nạp Save
-            <input type="file" accept=".json" hidden disabled={!!battle} onChange={handleImportSave} />
-          </label>
-          <button
-            className="btn btn-danger"
-            onClick={() => {
-              localStorage.removeItem('vqsv_player_save_v1');
-              window.location.reload();
-            }}
-            title="Chơi lại từ đầu"
-          >
-            <RotateCcw size={15} />
-          </button>
-        </div>
-      </div>
+      {testing && <section className="test-tools" aria-label="Công cụ kiểm thử">
+        <label>Bản đồ thử
+          <select value={playerSave.mapId} disabled={Boolean(battle)} onChange={(e) => testTravel(Number(e.target.value))}>
+            {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id}>Map #{map.id} ({map.width}×{map.height})</option>)}
+          </select>
+        </label>
+        <button className="btn btn-secondary" disabled={interactionBlocked} onClick={startWildBattle}><Swords size={17} /> Gặp quái ngay</button>
+        <span>Tiến trình thử được lưu riêng trong phiên này.</span>
+      </section>}
 
-      {/* Main Stage + Virtual Controls */}
-      <div
-        ref={stageRef}
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          alignItems: 'flex-start',
-          gap: 24,
-          background: '#090d16',
-          padding: 24,
-          borderRadius: 14,
-          border: '1px solid var(--border)',
-        }}
-      >
-        {/* Game Screen */}
-        <div
-          style={{
-            position: 'relative',
-            ...scaleStyle,
-            borderRadius: 10,
-            overflow: 'hidden',
-            border: '3px solid #334155',
-            boxShadow: '0 20px 50px rgba(0,0,0,0.65)',
-            background: '#000',
-          }}
-        >
-          <canvas
-            ref={canvasRef}
-            width={NATIVE_W}
-            height={NATIVE_H}
-            onClick={handleCanvasClick}
-            className="pixel-canvas"
-            style={{ width: '100%', height: '100%', display: 'block', cursor: 'pointer' }}
-          />
-
-          {/* Toast */}
-          {mapError && <p role="alert">Không tải được bản đồ. Hãy chọn lại bản đồ hoặc nạp save khác.</p>}
-          {statusToast && (
-            <div
-              style={{
-                position: 'absolute',
-                top: 26,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                background: 'rgba(15, 23, 42, 0.92)',
-                border: '1px solid var(--accent)',
-                color: '#fff',
-                padding: '6px 12px',
-                borderRadius: 8,
-                fontSize: 12,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {statusToast}
+      {battle ? (
+        <div className="battle-layout">
+          <section className="battle-field panel" aria-label="Sân đấu">
+            <div className="fighter fighter-enemy">
+              <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
+              <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
+              <HealthBar label={'HP ' + battle.enemyName} hp={battle.enemyHp} max={battle.enemyMaxHp} enemy />
             </div>
-          )}
+            <canvas ref={battleCanvasRef} width={240} height={155} className="battle-canvas pixel-canvas" aria-label="Hiệu ứng trận đấu" />
+            {activePet && <div className="fighter">
+              <div className="fighter-name"><strong>{activePetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {activePet.level}</span></div>
+              <span className="fighter-context">Đang xuất trận</span>
+              <HealthBar label={'HP ' + (activePetInfo?.name ?? 'sủng vật')} hp={activePet.hp} max={activePet.maxHp} />
+            </div>}
+          </section>
 
-          {/* J2ME Pause Menu */}
-          {showPauseMenu && gameScreen === 'overworld' && !battle && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: '36px 28px',
-                background: 'rgba(15, 23, 42, 0.95)',
-                border: '2px solid #f59e0b',
-                borderRadius: 10,
-                padding: 16,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <strong style={{ textAlign: 'center', color: '#fde047', fontSize: 14 }}>
-                MENU GAME
-              </strong>
-              <button
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => {
-                  setShowPauseMenu(false);
-                  setShowBag(true);
-                }}
-              >
-                Đội hình &amp; Túi đồ
-              </button>
-              <button
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => {
-                  setShowPauseMenu(false);
-                  setShowUpgrade(true);
-                }}
-              >
-                Nâng cấp &amp; Tiến hóa
-              </button>
-              <button
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => {
-                  setShowPauseMenu(false);
-                  setShowShop(true);
-                }}
-              >
-                Cửa hàng (Shop)
-              </button>
-              <button
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => {
-                  savePlayerSave(playerSave);
-                  setShowPauseMenu(false);
-                  showToast('Đã lưu tiến trình!');
-                }}
-              >
-                Lưu Tiến Trình
-              </button>
-              <button
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => {
-                  setShowPauseMenu(false);
-                  setGameScreen('title');
-                }}
-              >
-                Về Màn Hình Chính
-              </button>
-              <button
-                className="btn btn-primary"
-                style={{ justifyContent: 'center', marginTop: 'auto' }}
-                onClick={() => setShowPauseMenu(false)}
-              >
-                Tiếp tục chơi
-              </button>
+          <aside className="battle-sidebar panel" aria-label="Điều khiển trận đấu">
+            <div className="section-heading">
+              <h2>{battleInventory === 'capture' ? 'Chọn cầu bắt' : battleInventory === 'consumable' ? 'Chọn vật phẩm'
+                : showBattleSkills ? 'Chọn kỹ năng' : showBattleSwitch ? 'Chọn sủng vật' : 'Chọn hành động'}</h2>
+              {(battleInventory || showBattleSkills || showBattleSwitch) &&
+                <button className="btn btn-quiet" onClick={() => {
+                  setBattleInventory(undefined);
+                  setShowBattleSkills(false);
+                  setShowBattleSwitch(false);
+                }}>Quay lại</button>}
             </div>
-          )}
-
-          {/* NPC Dialog Overlay */}
-          {dialogText && (
-            <div
-              onClick={() => setDialogText(null)}
-              style={{
-                position: 'absolute',
-                inset: 'auto 8px 26px 8px',
-                background: 'rgba(15, 23, 42, 0.95)',
-                border: '2px solid #facc15',
-                borderRadius: 8,
-                padding: 12,
-                fontSize: 13,
-                lineHeight: 1.5,
-                cursor: 'pointer',
-              }}
-            >
-              <p style={{ whiteSpace: 'pre-line' }}>{dialogText}</p>
-              {dialogTrainer?.challenge && <button className="btn btn-primary" onClick={(event) => {
-                event.stopPropagation();
-                const pet = mods.pets.find((entry) => entry.id === dialogTrainer.challenge?.petId);
-                if (!pet || !dialogTrainer.challenge) return showToast('Không tìm thấy sủng vật đấu tập.');
-                setDialogText(null);
-                beginBattle(pet, Math.max(1, Math.min(LEVEL_LIMIT, dialogTrainer.challenge.level)), dialogTrainer);
-              }}>Đấu tập</button>}
-              <div style={{ textAlign: 'right', fontSize: 11, color: '#facc15', marginTop: 6 }}>
-                Nhấn Enter hoặc click để đóng ▼
-              </div>
-            </div>
-          )}
-
-          {/* Bag Overlay */}
-          {showBag && !battle && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 12,
-                background: 'rgba(15, 23, 42, 0.96)',
-                border: '2px solid var(--info)',
-                borderRadius: 10,
-                padding: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                overflowY: 'auto',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14 }}>Đội hình &amp; Túi đồ</strong>
-                <button className="btn btn-secondary" onClick={() => setShowBag(false)}>
-                  Đóng
-                </button>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Sủng vật ({playerSave.party.length}):
-              </div>
-              {playerSave.party.map((slot, idx) => {
-                const pet = mods.pets.find((p) => p.id === slot.petId);
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      background: 'var(--bg-card)',
-                      padding: '6px 10px',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {pet && <SpritePreview spriteId={pet.spriteId} size={28} />}
-                      <div>
-                        <div>
-                          {pet?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
-                        </div>
-                        <div style={{ fontSize: 10, color: 'var(--success)' }}>
-                          HP {slot.hp}/{slot.maxHp}
-                        </div>
-                      </div>
-                    </div>
-                    {idx === 0 ? (
-                      <span className="badge">Ra trận</span>
-                    ) : (
-                      <button
-                        className="btn btn-primary"
-                        style={{ padding: '4px 8px', fontSize: 11 }}
-                        onClick={() => switchActivePet(idx)}
-                      >
-                        Đổi ra
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-              <div
-                style={{
-                  fontSize: 12,
-                  color: 'var(--text-muted)',
-                  marginTop: 6,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <span>Vật phẩm ({playerSave.inventory.length}):</span>
-                <button
-                  className="btn btn-secondary"
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() => {
-                    setShowBag(false);
-                    setShowShop(true);
-                  }}
-                >
-                  Mua thêm ở Shop
-                </button>
-              </div>
-              {playerSave.inventory.length === 0 && (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 0' }}>
-                  Túi đồ đang trống. Hãy vào Shop mua thêm Cầu hoặc Thuốc!
-                </div>
-              )}
-              {playerSave.inventory.map((slot) => {
-                const item = mods.items.find((i) => i.id === slot.itemId);
-                return (
-                  <div
-                    key={slot.itemId}
-                    style={{
-                      background: 'var(--bg-card)',
-                      padding: '6px 10px',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />}
-                      <span>
-                        {item?.name || `Item #${slot.itemId}`} (x{slot.qty})
-                      </span>
-                    </div>
-                    {item?.category === 'consumable' && (
-                      <button
-                        className="btn btn-primary"
-                        style={{ padding: '4px 8px', fontSize: 11 }}
-                        onClick={() => useItemOutOfBattle(slot.itemId)}
-                      >
-                        Dùng
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Shop Overlay */}
-          {showShop && !battle && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 12,
-                background: 'rgba(15, 23, 42, 0.97)',
-                border: '2px solid #f59e0b',
-                borderRadius: 10,
-                padding: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                overflowY: 'auto',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14, color: '#fde047' }}>
-                  Cửa Hàng ({playerSave.gold}G)
-                </strong>
-                <button className="btn btn-secondary" onClick={() => setShowShop(false)}>
-                  Đóng
-                </button>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
-                <span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
-                <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội (100 vàng)</button>
-              </div>
-              <strong>Bán vật phẩm</strong>
-              {playerSave.inventory.flatMap((entry) => {
-                const item = mods.items.find((candidate) => candidate.id === entry.itemId);
-                if (!item || item.category === 'key' || (item.currency && item.currency !== 'gold') || item.price < 2) return [];
-                return [<button key={entry.itemId} className="btn btn-secondary" onClick={() => sellItem(entry.itemId)}>
-                  Bán {item.name} · {Math.floor(item.price / 2)} vàng
-                </button>];
-              })}
-              <strong>Mua vật phẩm</strong>
-              {mods.items
-                .filter(
-                  (i) => i.currency !== 'unavailable' && (
-                    i.category === 'consumable' ||
-                    i.category === 'capture' ||
-                    i.category === 'equipment')
-                )
-                .map((item) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      background: 'var(--bg-card)',
-                      padding: '6px 10px',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{item.name}</div>
-                        <div style={{ fontSize: 10, color: '#fde047' }}>{item.price} {item.currency === 'medal' ? 'huy chương' : 'vàng'}</div>
-                      </div>
-                    </div>
-                    <button
-                      className="btn btn-primary"
-                      style={{ padding: '4px 10px', fontSize: 11 }}
-                      onClick={() => buyItem(item.id)}
-                    >
-                      Mua
-                    </button>
-                  </div>
+            {battleInventory ? (
+              <div className="game-list">
+                {selectedBattleItems.map(({ item, qty }) => (
+                  <button className="play-list-button" key={item.id} disabled={Boolean(battleEffect)} onClick={() => handleUseItemInBattle(item.id)}>
+                    <ItemIcon {...resolveItemIconProps(item, mods)} size={32} />
+                    <span><strong>{item.name}</strong><small>Còn {qty}</small></span>
+                    {battleInventory === 'capture' && <b>{Math.round(captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel) * 100)}%</b>}
+                  </button>
                 ))}
-            </div>
-          )}
-
-          {/* Pet Upgrade & Evolution Overlay */}
-          {showUpgrade && !battle && (
-            <PetUpgradeOverlay
-              gameDb={gameDb}
-              mods={mods}
-              playerSave={playerSave}
-              onUpdateSave={onUpdateSave}
-              onClose={() => setShowUpgrade(false)}
-              onToast={showToast}
-            />
-          )}
-
-          {/* Turn-Based Battle Overlay with Real Pixel-Art Sprites */}
-          {battle && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: 'linear-gradient(180deg, #1e3a5f 0%, #0f172a 100%)',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: 12,
-              }}
-            >
-              <div
-                style={{
-                  background: 'rgba(0,0,0,0.55)',
-                  padding: 8,
-                  borderRadius: 8,
-                  border: '1px solid #f59e0b',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                  <strong>{battle.enemyName}</strong>
-                  <span>Lv.{battle.enemyLevel}</span>
-                </div>
-                <div
-                  style={{
-                    height: 6,
-                    background: '#334155',
-                    borderRadius: 4,
-                    marginTop: 5,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${(battle.enemyHp / battle.enemyMaxHp) * 100}%`,
-                      height: '100%',
-                      background: 'var(--danger)',
-                    }}
-                  />
-                </div>
+                {!selectedBattleItems.length && <p className="muted">Không có {battleInventory === 'capture' ? 'cầu bắt' : 'vật phẩm dùng trong trận'}.</p>}
               </div>
-
-              <canvas
-                ref={battleCanvasRef}
-                width={240}
-                height={155}
-                className="pixel-canvas"
-                style={{ width: '100%', height: 'auto' }}
-              />
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <p
-                  style={{
-                    fontSize: 11,
-                    color: '#e2e8f0',
-                    background: 'rgba(0,0,0,0.55)',
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    border: '1px solid #475569',
-                  }}
-                >
-                  {battle.log}
-                </p>
-                {activePet && (
-                  <div style={{ fontSize: 11, color: 'var(--success)' }}>
-                    {activePetInfo?.name || 'Sủng vật'}: HP {activePet.hp}/{activePet.maxHp}
-                  </div>
-                )}
-                {battleInventory ? (
-                  <div style={{ display: 'grid', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
-                    <button className="btn btn-secondary" onClick={() => setBattleInventory(undefined)}>Quay lại</button>
-                    {playerSave.inventory.flatMap(({ itemId, qty }) => {
-                      const item = mods.items.find((entry) => entry.id === itemId && entry.category === battleInventory);
-                      if (!item || qty < 1) return [];
-                      const chance = battleInventory === 'capture'
-                        ? ` · ${Math.round(captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel) * 100)}%` : '';
-                      return [<button key={itemId} className="btn btn-secondary" disabled={!!battleEffect}
-                        onClick={() => handleUseItemInBattle(itemId)}>{item.name} ×{qty}{chance}</button>];
-                    })}
-                  </div>
-                ) : showBattleSwitch ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      maxHeight: 110,
-                      overflowY: 'auto',
-                      background: 'rgba(15,23,42,0.9)',
-                      padding: 6,
-                      borderRadius: 6,
-                      border: '1px solid #f59e0b',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                      <strong>Chọn Sủng Vật:</strong>
-                      <button
-                        style={{ color: '#fde047', fontSize: 11 }}
-                        onClick={() => setShowBattleSwitch(false)}
-                      >
-                        Quay lại
-                      </button>
-                    </div>
-                    {playerSave.party.map((slot, idx) => {
-                      const p = mods.pets.find((x) => x.id === slot.petId);
-                      return (
-                        <button
-                          key={idx}
-                          className="btn btn-secondary"
-                          style={{
-                            justifyContent: 'space-between',
-                            padding: '4px 8px',
-                            fontSize: 11,
-                          }}
-                          disabled={idx === 0 || slot.hp <= 0 || !!battleEffect}
-                          onClick={() => switchActivePet(idx)}
-                        >
-                          <span>
-                            {p?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
-                          </span>
-                          <span>
-                            {idx === 0 ? 'Đang đánh' : `HP ${slot.hp}/${slot.maxHp}`}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : showBattleSkills ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      maxHeight: 115,
-                      overflowY: 'auto',
-                      background: 'rgba(15,23,42,0.92)',
-                      padding: 6,
-                      borderRadius: 6,
-                      border: '1px solid #f59e0b',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                      <strong>Chọn Kỹ năng ({activePetInfo?.name || 'Pet'}):</strong>
-                      <button
-                        style={{ color: '#fde047', fontSize: 11 }}
-                        onClick={() => setShowBattleSkills(false)}
-                      >
-                        Quay lại
-                      </button>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                      {availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0)
-                        .map(({ row, id, name }) => {
-                          const remaining = row[5] - (activePet?.skillUses?.[id] ?? 0);
-                          return (
-                            <button
-                              key={id}
-                              className="btn btn-primary"
-                              style={{ padding: '5px 6px', fontSize: 11, justifyContent: 'space-between' }}
-                              disabled={remaining <= 0 || !!battleEffect}
-                              onClick={() => handleUseSkill(id)}
-                            >
-                              <span>{name}</span>
-                              <span style={{ opacity: 0.85 }}>{Math.max(0, remaining)}/{row[5]}</span>
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
+            ) : showBattleSwitch ? (
+              <div className="game-list">
+                {playerSave.party.map((pet, index) => {
+                  const info = mods.pets.find((p) => p.id === pet.petId);
+                  return <button key={index} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
+                    onClick={() => switchActivePet(index)}>
+                    {info && <SpritePreview spriteId={info.spriteId} size={34} />}
+                    <span><strong>{info?.name ?? 'Sủng vật'} · Cấp {pet.level}</strong>
+                    <small>{index === 0 ? 'Đang xuất trận' : pet.hp + ' / ' + pet.maxHp + ' HP'}</small></span>
+                  </button>;
+                })}
+              </div>
+            ) : showBattleSkills ? (
+              <div className="game-list">
+                {availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0).map(({ row, id, name }) => {
+                  const remaining = Math.max(0, row[5] - (activePet?.skillUses?.[id] ?? 0));
+                  return <button key={id} className="play-list-button" disabled={!remaining || Boolean(battleEffect)}
+                    onClick={() => handleUseSkill(id)}><span><strong>{name}</strong><small>{gameDb.chs[row[2]]}</small></span>
+                    <b>{remaining}/{row[5]}</b></button>;
+                })}
+                {!availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0).length && <p className="muted">Sủng vật chưa có kỹ năng khả dụng.</p>}
+              </div>
+            ) : (
+              <div className="battle-controls">
+                <div className="action-grid">
+                  <button className="btn btn-primary" disabled={Boolean(battleEffect)} onClick={() => handleUseSkill()}><Swords size={17} /> Tấn công</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSkills(true)}><Flame size={17} /> Kỹ năng</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}>Bắt sủng vật</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}>Dùng vật phẩm</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}>Đổi sủng vật</button>
+                  <button className="btn btn-quiet" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}>Chạy trốn</button>
+                </div>
+                {battle.trainerId && <p className="muted">Trận đấu tập khóa bắt thú và chạy trốn.</p>}
+              </div>
+            )}
+            <div className="battle-log">
+              <p role="status">{battle.log}</p>
+              {battleHistory.length > 1 && <details><summary>Nhật ký trận đấu</summary>
+                <ol>{battleHistory.map((line, index) => <li key={index}>{line}</li>)}</ol>
+              </details>}
+            </div>
+          </aside>
+        </div>
+      ) : (
+        <div className="explore-layout">
+          <section className="world-panel panel" aria-label="Bản đồ và điều khiển">
+            <div className="world-stage">
+              <div className="world-frame">
+                {gameScreen === 'overworld' ? (
+                  <canvas ref={canvasRef} width={NATIVE_W} height={NATIVE_H} className="pixel-canvas world-canvas"
+                    aria-label={areaName + '. Vị trí ' + playerSave.x + ', ' + playerSave.y} />
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} disabled={!!battleEffect} onClick={() => handleUseSkill()}>
-                      Tấn công
-                    </button>
-                    <button
-                      className="btn btn-primary"
-                      style={{ fontSize: 12, padding: '6px', background: '#7c3aed' }}
-                      onClick={() => setShowBattleSkills(true)}
-                    >
-                      Kỹ năng
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      style={{ fontSize: 12, padding: '6px' }}
-                      disabled={!!battleEffect || !!battle.trainerId}
-                      onClick={() => setBattleInventory('capture')}
-                    >
-                      Bắt Sủng Vật
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      style={{ fontSize: 12, padding: '6px' }}
-                      disabled={!!battleEffect}
-                      onClick={() => setBattleInventory('consumable')}
-                    >
-                      Dùng Thuốc
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      style={{ fontSize: 12, padding: '6px' }}
-                      onClick={() => setShowBattleSwitch(true)}
-                    >
-                      Đổi Pet ({playerSave.party.length})
-                    </button>
-                    <button
-                      className="btn btn-danger"
-                      style={{ fontSize: 12, padding: '6px' }}
-                      disabled={!!battleEffect || !!battle.trainerId}
-                      onClick={fleeBattle}
-                    >
-                      Chạy trốn
-                    </button>
+                  <div className="title-screen">
+                    <img src="/assets/tex/menu.png" alt="" className="pixel-canvas" />
+                    {gameScreen === 'title' ? <div className="title-actions">
+                      {['Chơi tiếp', 'Chơi mới', 'Hướng dẫn'].map((label, index) => (
+                        <button key={label} className={'btn ' + (index === titleMenuIdx ? 'btn-primary' : 'btn-secondary')}
+                          onClick={() => confirmTitleOption(index)}>{label}</button>
+                      ))}
+                    </div> : <div className="title-actions">
+                      <h2>Điều khiển</h2><p>Mũi tên hoặc WASD để di chuyển. Enter để tương tác. Esc mở menu.</p>
+                      <button className="btn btn-primary" onClick={() => setGameScreen('overworld')}>Vào bản đồ</button>
+                    </div>}
                   </div>
+                )}
+                {mapError && <p className="map-feedback" role="alert">Không tải được bản đồ. Bạn có thể nạp save khác trong Menu.</p>}
+                {dialogText && (
+                  <section className="npc-dialog" aria-label="Hội thoại NPC">
+                    <p aria-live="polite">{dialogText}</p>
+                    <div className="npc-actions">
+                      {dialogTrainer?.challenge && <button className="btn btn-primary" onClick={() => {
+                        const challenge = dialogTrainer.challenge;
+                        const pet = mods.pets.find((entry) => entry.id === challenge?.petId);
+                        if (!pet || !challenge) return showToast('Không tìm thấy sủng vật đấu tập.');
+                        setDialogText(null);
+                        beginBattle(pet, Math.max(1, Math.min(LEVEL_LIMIT, challenge.level)), dialogTrainer);
+                      }}>Đấu tập</button>}
+                      <button className="btn btn-secondary" onClick={() => setDialogText(null)}>Đóng hội thoại</button>
+                    </div>
+                  </section>
                 )}
               </div>
             </div>
-          )}
+            <div className="game-dock">
+              <div className="dpad" aria-label="Di chuyển">
+                <button className="dpad-up btn btn-icon" aria-label="Lên" onClick={() => movePlayer(0, -1, 'up')}><ChevronUp /></button>
+                <button className="dpad-left btn btn-icon" aria-label="Trái" onClick={() => movePlayer(-1, 0, 'left')}><ChevronLeft /></button>
+                <span className="dpad-center" aria-hidden="true"><Compass size={20} /></span>
+                <button className="dpad-right btn btn-icon" aria-label="Phải" onClick={() => movePlayer(1, 0, 'right')}><ChevronRight /></button>
+                <button className="dpad-down btn btn-icon" aria-label="Xuống" onClick={() => movePlayer(0, 1, 'down')}><ChevronDown /></button>
+              </div>
+              <div className="dock-actions">
+                <button className="btn btn-primary" onClick={handleActionA} disabled={interactionBlocked}><Hand size={18} /> Tương tác <kbd>Enter</kbd></button>
+                <button className="btn btn-secondary" onClick={() => openBag('items')} disabled={Boolean(dialogText || interactionBlocked)}><Backpack size={18} /> Túi đồ</button>
+                <button className="btn btn-secondary mobile-control" onClick={() => setShowQuests(true)} disabled={Boolean(dialogText || interactionBlocked)}><BookOpen size={18} /> Nhiệm vụ</button>
+                <button className="btn btn-quiet desktop-control" onClick={() => setShowPauseMenu(true)} disabled={interactionBlocked}><Menu size={18} /> Menu <kbd>Esc</kbd></button>
+              </div>
+            </div>
+          </section>
+          <aside className="explore-sidebar" aria-label="Tiến độ và đội hình">
+            <section className="panel sidebar-panel">
+              <div className="section-heading"><h2><BookOpen size={18} /> Nhiệm vụ</h2>
+                <button className="btn btn-quiet" onClick={() => setShowQuests(true)}>Nhật ký</button>
+              </div>
+              {trackedQuest ? <>
+                <h3>{trackedQuest.quest.title}</h3>
+                <p>{trackedQuest.status === 'ready' ? 'Quay lại gặp ' + trackedQuest.npc.name + ' để nhận thưởng.'
+                  : 'Đến Map #' + trackedQuest.quest.targetMapId + ' rồi quay lại gặp ' + trackedQuest.npc.name + '.'}</p>
+              </> : <p className="muted">Trò chuyện với NPC để nhận nhiệm vụ.</p>}
+              {hasWaterAccess(playerSave) && <p className="unlocked">Đã mở khóa đi dưới nước</p>}
+            </section>
+            <section className="panel sidebar-panel">
+              <div className="section-heading"><h2><Shield size={18} /> Đội hình</h2>
+                <button className="btn btn-quiet" onClick={() => openBag('party')}>Xem đội hình</button>
+              </div>
+              {activePet && <div className="party-lead">
+                {activePetInfo && <SpritePreview spriteId={activePetInfo.spriteId} size={52} />}
+                <div><h3>{activePetInfo?.name ?? 'Sủng vật'}</h3><span className="muted">Cấp {activePet.level}</span>
+                  <HealthBar label="HP sủng vật dẫn đầu" hp={activePet.hp} max={activePet.maxHp} /></div>
+              </div>}
+            </section>
+            <p className="key-hint"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> hoặc <kbd>WASD</kbd> để di chuyển</p>
+          </aside>
         </div>
+      )}
 
-        {/* Side Info & Virtual Gamepad */}
-        <div
-          style={{
-            width: 240,
-            background: 'var(--bg-panel)',
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-            padding: 16,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Điều khiển</h3>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Dùng phím <strong>Mũi tên / WASD</strong> hoặc bấm nút bên dưới để di chuyển,{' '}
-              <strong>OK / Enter</strong> để chọn hoặc nói chuyện NPC.
-            </p>
-          </div>
+      {statusToast && !gameModalOpen && <p className="game-toast" role="status">{statusToast}</p>}
 
-          <button className="btn btn-secondary" disabled={!!battle} onClick={() => setShowQuests((open) => !open)}>
-            {showQuests ? 'Đóng nhật ký' : 'Nhật ký nhiệm vụ'}
-          </button>
-          {showQuests && <div>
-            {mods.npcs.some((npc) => playerSave.questProgress?.[npc.id] && npc.quest)
-              ? mods.npcs.map((npc) => {
-                const status = playerSave.questProgress?.[npc.id];
-                if (!status || !npc.quest) return null;
-                return <p key={npc.id}><strong>{npc.quest.title}</strong><br />
-                  {status === 'active' ? `Đến Map #${npc.quest.targetMapId}`
-                    : status === 'ready' ? `Quay lại gặp ${npc.name} tại Map #${npc.mapId}`
-                      : npc.id === SURVEY_NPC_ID ? 'Đã hoàn thành · Đã mở khóa đi dưới nước' : 'Đã hoàn thành'}
-                </p>;
-              })
-              : <p>Chưa nhận nhiệm vụ.</p>}
-          </div>}
-
-          {/* Virtual D-Pad */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 48px)', gap: 6, justifyContent: 'center' }}>
-            <div />
-            <button
-              className="btn btn-secondary"
-              style={{ height: 44, justifyContent: 'center' }}
-              onClick={() => movePlayer(0, -1, 'up')}
-            >
-              <ChevronUp size={18} />
-            </button>
-            <div />
-            <button
-              className="btn btn-secondary"
-              style={{ height: 44, justifyContent: 'center' }}
-              onClick={() => movePlayer(-1, 0, 'left')}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <button
-              className="btn btn-primary"
-              style={{ height: 44, justifyContent: 'center', fontSize: 12 }}
-              onClick={handleActionA}
-            >
-              OK
-            </button>
-            <button
-              className="btn btn-secondary"
-              style={{ height: 44, justifyContent: 'center' }}
-              onClick={() => movePlayer(1, 0, 'right')}
-            >
-              <ChevronRight size={18} />
-            </button>
-            <div />
-            <button
-              className="btn btn-secondary"
-              style={{ height: 44, justifyContent: 'center' }}
-              onClick={() => movePlayer(0, 1, 'down')}
-            >
-              <ChevronDown size={18} />
-            </button>
-            <div />
-          </div>
-
-          <button
-            className="btn btn-primary"
-            style={{ justifyContent: 'center' }}
-            disabled={!!battle || showQuests || showBag || showShop || showUpgrade}
-            onClick={() => {
-              setGameScreen('overworld');
-              startWildBattle();
-            }}
-          >
-            <Swords size={15} /> Gặp Quái Ngay (Test)
-          </button>
-
-          {/* Quick Teleport */}
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <label style={{ fontSize: 12, color: 'var(--text-muted)', display: 'block', marginBottom: 6 }}>
-              Chuyển nhanh Map (Test):
-            </label>
-            <select
-              value={playerSave.mapId}
-              disabled={!!battle}
-              onChange={(e) => {
-                setGameScreen('overworld');
-                const nextId = Number(e.target.value);
-                void changeMap(nextId, 5, 5, playerSave, false);
-              }}
-              style={{ width: '100%' }}
-            >
-              {gameDb.mapIndex.map((m) => (
-                <option key={m.id} value={m.id}>
-                  Map #{m.id} ({m.width}×{m.height})
-                </option>
-              ))}
-            </select>
-          </div>
+      {showBag && <GameSheet status={statusToast} title="Hành trang" onClose={() => setShowBag(false)}>
+        <nav className="mode-switch sheet-tabs" aria-label="Hành trang">
+          <button className="mode-button" aria-pressed={bagView === 'items'} onClick={() => setBagView('items')}>Vật phẩm</button>
+          <button className="mode-button" aria-pressed={bagView === 'party'} onClick={() => setBagView('party')}>Đội hình ({playerSave.party.length})</button>
+        </nav>
+        <div className="game-list">
+          {bagView === 'party' ? playerSave.party.map((slot, index) => {
+            const pet = mods.pets.find((p) => p.id === slot.petId);
+            return <div className="game-row" key={index}>
+              {pet && <SpritePreview spriteId={pet.spriteId} size={48} />}
+              <div><strong>{pet?.name ?? 'Sủng vật'} · Cấp {slot.level}</strong><HealthBar label={'HP ' + (pet?.name ?? 'sủng vật')} hp={slot.hp} max={slot.maxHp} /></div>
+              {index ? <button className="btn btn-secondary" disabled={slot.hp <= 0} onClick={() => switchActivePet(index)}>Ra trận</button> : <span className="badge">Dẫn đầu</span>}
+            </div>;
+          }) : playerSave.inventory.map((slot) => {
+            const item = mods.items.find((entry) => entry.id === slot.itemId);
+            return <div className="game-row" key={slot.itemId}>
+              {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={34} />}
+              <div><strong>{item?.name ?? 'Vật phẩm #' + slot.itemId} ×{slot.qty}</strong><small>{item?.description}</small></div>
+              {item?.category === 'consumable' && <button className="btn btn-primary" onClick={() => useItemOutOfBattle(item.id)}>Dùng</button>}
+            </div>;
+          })}
+          {bagView === 'items' && !playerSave.inventory.length && <p className="muted">Túi đồ đang trống.</p>}
         </div>
-      </div>
+        <div className="sheet-actions">
+          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
+          <button className="btn btn-secondary" onClick={openPetCare}><Shield size={17} /> Chăm sóc sủng vật</button>
+        </div>
+      </GameSheet>}
+
+      {showQuests && <GameSheet status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
+        <div className="game-list">
+          {quests.map(({ npc, quest, status }) => <article className="quest-row" key={npc.id}>
+            <h3>{quest.title}</h3>
+            <span className="badge">{status === 'active' ? 'Đang thực hiện' : status === 'ready' ? 'Có thể trả nhiệm vụ' : 'Đã hoàn thành'}</span>
+            <p>{status === 'active' ? 'Đến Map #' + quest.targetMapId : status === 'ready'
+              ? 'Gặp ' + npc.name + ' tại Map #' + npc.mapId : npc.id === SURVEY_NPC_ID ? 'Đã mở khóa đi dưới nước.' : 'Đã nhận phần thưởng.'}</p>
+          </article>)}
+          {!quests.length && <p className="muted">Chưa nhận nhiệm vụ. Hãy trò chuyện với một NPC trên bản đồ.</p>}
+        </div>
+      </GameSheet>}
+
+      {showShop && <GameSheet status={statusToast} title="Cửa hàng" onClose={() => setShowShop(false)}>
+        <div className="sheet-actions"><span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
+          <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội · 100 vàng</button></div>
+        <h3>Mua vật phẩm</h3>
+        <div className="game-list">
+          {mods.items.filter((item) => item.category !== 'key' && item.currency !== 'unavailable').map((item) => (
+            <div className="game-row" key={item.id}>
+              <ItemIcon {...resolveItemIconProps(item, mods)} size={32} />
+              <div><strong>{item.name}</strong><small>{item.price} {item.currency === 'medal' ? 'huy chương' : 'vàng'}</small></div>
+              <button className="btn btn-secondary" onClick={() => buyItem(item.id)}>Mua</button>
+            </div>
+          ))}
+        </div>
+        <h3>Bán vật phẩm</h3>
+        <div className="sheet-actions">
+          {playerSave.inventory.flatMap(({ itemId }) => {
+            const item = mods.items.find((entry) => entry.id === itemId);
+            return item && item.category !== 'key' && (!item.currency || item.currency === 'gold') && item.price >= 2
+              ? [<button key={itemId} className="btn btn-secondary" onClick={() => sellItem(itemId)}>Bán {item.name} · {Math.floor(item.price / 2)} vàng</button>] : [];
+          })}
+        </div>
+      </GameSheet>}
+
+      {showUpgrade && <GameSheet status={statusToast} title="Chăm sóc sủng vật" onClose={() => setShowUpgrade(false)}>
+        <PetUpgradeOverlay gameDb={gameDb} mods={mods} playerSave={playerSave}
+          onUpdateSave={onUpdateSave} onToast={showToast} />
+      </GameSheet>}
+
+      {showPauseMenu && <GameSheet status={statusToast} title="Menu game" onClose={() => setShowPauseMenu(false)}>
+        <label className="settings-field">Kích thước bản đồ
+          <select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ScreenScaleMode)}>
+            <option value="fit">Vừa màn hình</option><option value="1x">1×</option><option value="2x">2×</option><option value="3x">3×</option>
+          </select>
+        </label>
+        <div className="sheet-actions">
+          <button className="btn btn-secondary" onClick={() => openBag('party')}><Shield size={17} /> Đội hình</button>
+          <button className="btn btn-secondary" onClick={openPetCare}>Chăm sóc sủng vật</button>
+          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
+        </div>
+        {!testing && <div className="sheet-actions">
+          <button className="btn btn-primary" onClick={() => {
+            onUpdateSave(playerSave);
+            setShowPauseMenu(false);
+            showToast('Đã lưu tiến trình.');
+          }}><Save size={17} /> Lưu game</button>
+          <button className="btn btn-secondary" onClick={handleExportSave}><Download size={17} /> Xuất save</button>
+          <label className="btn btn-secondary file-button"><Upload size={17} /> Nạp save
+            <input type="file" accept=".json" aria-label="Nạp save" onChange={(event) => {
+              handleImportSave(event);
+              event.target.value = '';
+            }} />
+          </label>
+        </div>}
+        <button className="btn btn-quiet" onClick={() => { setShowPauseMenu(false); setGameScreen('title'); }}>
+          <RotateCcw size={16} /> Về màn hình bắt đầu
+        </button>
+      </GameSheet>}
     </div>
   );
 };
+
+
+function HealthBar({ label, hp, max, enemy = false }: { label: string; hp: number; max: number; enemy?: boolean }) {
+  return <div className={enemy ? 'health health-enemy' : 'health'}>
+    <progress aria-label={label} max={max} value={hp} /><span>{hp}/{max} HP</span>
+  </div>;
+}
+
+function GameSheet({ title, status, onClose, children }: React.PropsWithChildren<{ title: string; status: string | null; onClose: () => void }>) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, []);
+  return (
+    <dialog ref={ref} className="game-sheet" aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="sheet-body">
+        <header className="section-heading"><h2 id={titleId}>{title}</h2>
+          <button className="btn btn-icon" aria-label={'Đóng ' + title.toLowerCase()} onClick={onClose}><X size={21} /></button>
+        </header>
+        {status && <p className="sheet-status" role="status">{status}</p>}
+        {children}
+      </div>
+    </dialog>
+  );
+}

@@ -94,7 +94,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
   const customAssetKeys = Object.keys(mods.customAssets);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20 }}>
+    <div className="editor-layout">
       {/* Left List */}
       <div
         style={{
@@ -106,6 +106,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
           flexDirection: 'column',
           gap: 10,
           maxHeight: '75vh',
+            minHeight: 0,
         }}
       >
         <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleAddNew}>
@@ -117,15 +118,14 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
             size={15}
             style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }}
           />
-          <input
-            placeholder="Tìm vật phẩm..."
+          <input type="search" aria-label="Tìm vật phẩm..." placeholder="Tìm vật phẩm..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ width: '100%', paddingLeft: 32 }}
           />
         </div>
 
-        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+        <select aria-label="Lọc vật phẩm theo loại" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
           <option value="all">Tất cả loại ({mods.items.length})</option>
           <option value="consumable">Thuốc / Tiêu hao</option>
           <option value="capture">Cầu thu phục</option>
@@ -133,13 +133,14 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
           <option value="key">Đạo cụ nhiệm vụ</option>
         </select>
 
-        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+        <div className="editor-results" style={{ flex: 1 }}>
+          {!filtered.length && <p className="muted">Không tìm thấy vật phẩm.</p>}
           {filtered.map((item) => {
             const iconProps = resolveItemIconProps(item, mods);
             return (
               <button
                 key={item.id}
-                onClick={() => setSelectedId(item.id)}
+                onClick={() => setSelectedId(item.id)} aria-pressed={selected?.id === item.id}
                 style={{
                   textAlign: 'left',
                   padding: '8px 10px',
@@ -222,7 +223,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div className="editor-fields">
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
                 Tên vật phẩm
                 <input
@@ -265,19 +266,8 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
 
             {/* Visual Icon Picker from img_810.png */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 13 }}>Chọn Icon từ kho game (img_810):</span>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(8, 34px)',
-                  gap: 6,
-                  background: '#0b1220',
-                  padding: 10,
-                  borderRadius: 10,
-                  border: '1px solid var(--border)',
-                  width: 'fit-content',
-                }}
-              >
+              <span style={{ fontSize: 13 }}>Ảnh đại diện vật phẩm</span>
+              <div className="icon-palette">
                 {Array.from({ length: 56 }, (_, idx) => (
                   <button
                     key={idx}

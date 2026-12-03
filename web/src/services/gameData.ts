@@ -329,6 +329,15 @@ export function loadPlayerSave(): PlayerSaveState {
   return createPlayerSave();
 }
 
+export function hasPlayerSave(): boolean {
+  try {
+    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+    return raw !== null && Boolean(parsePlayerSave(raw));
+  } catch {
+    return false;
+  }
+}
+
 export function savePlayerSave(save: PlayerSaveState): void {
   const next = { ...save, savedAt: new Date().toISOString() };
   localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(next));

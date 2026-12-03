@@ -9,7 +9,6 @@ interface PetUpgradeOverlayProps {
   mods: StudioModState;
   playerSave: PlayerSaveState;
   onUpdateSave: (next: PlayerSaveState) => void;
-  onClose: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -18,7 +17,6 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
   mods,
   playerSave,
   onUpdateSave,
-  onClose,
   onToast,
 }) => {
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -131,46 +129,17 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
   );
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        inset: 8,
-        background: 'rgba(15, 23, 42, 0.98)',
-        border: '2px solid #f59e0b',
-        borderRadius: 10,
-        padding: 10,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        overflowY: 'auto',
-        zIndex: 20,
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong style={{ fontSize: 13, color: '#fde047' }}>
-          Nâng Cấp &amp; Tiến Hóa ({playerSave.gold}G)
-        </strong>
-        <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: 11 }} onClick={onClose}>
-          Đóng
-        </button>
-      </div>
-
+    <div className="pet-care">
+      <p className="muted">{playerSave.gold} vàng</p>
       {/* Pet Selector Tabs */}
-      <div style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 2 }}>
+      <div className="sheet-actions">
         {playerSave.party.map((p, idx) => {
           const info = mods.pets.find((x) => x.id === p.petId);
           return (
             <button
               key={idx}
-              onClick={() => setSelectedIdx(idx)}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 6,
-                fontSize: 11,
-                whiteSpace: 'nowrap',
-                background: selectedIdx === idx ? 'var(--accent)' : 'var(--bg-card)',
-                color: '#fff',
-              }}
+              onClick={() => setSelectedIdx(idx)} aria-pressed={selectedIdx === idx}
+              className={selectedIdx === idx ? "btn btn-primary" : "btn btn-secondary"}
             >
               {info?.name || `Pet #${p.petId}`}
             </button>
@@ -192,7 +161,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
         <SpritePreview spriteId={petInfo.spriteId} size={52} />
         <div style={{ flex: 1, fontSize: 11 }}>
           <div style={{ fontWeight: 700, fontSize: 13 }}>
-            {petInfo.name} <span style={{ color: '#fde047' }}>Lv.{slot.level}</span>
+            {petInfo.name} <span style={{ color: 'var(--accent)' }}>Lv.{slot.level}</span>
           </div>
           <div style={{ color: 'var(--success)' }}>
             HP {slot.hp}/{slot.maxHp} · EXP {slot.exp}/{expNeed}
@@ -204,8 +173,8 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
       </div>
 
       {/* Enhance */}
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#fde047' }}>1. Cường hóa chỉ số:</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>Cường hóa chỉ số:</div>
+      <div className="sheet-actions">
         <button
           className="btn btn-secondary"
           style={{ padding: '5px', fontSize: 10, justifyContent: 'center' }}
@@ -243,8 +212,8 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
       ) : <span>Sủng vật này không có dạng chuyển tiếp.</span>}
 
       {/* Egg Hatching */}
-      <div style={{ fontSize: 11, fontWeight: 700, color: '#fde047' }}>
-        3. Ấp Trứng Sủng Vật (Đang có: {playerSave.eggs ?? 0}):
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>
+        Ấp Trứng Sủng Vật (Đang có: {playerSave.eggs ?? 0}):
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
         <button className="btn btn-secondary" style={{ fontSize: 11, padding: '5px', justifyContent: 'center' }} onClick={handleBuyEgg} disabled={(playerSave.eggs ?? 0) > 0 || playerSave.gold < 300}>

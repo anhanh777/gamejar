@@ -93,10 +93,9 @@ export function renderMapToCanvas(
 
   const ts = map.tileSize || 16;
 
-  // Render layers in order: layerIdx 0 is the collision/attribute layer (水/墙/地), only shown if options.showCollision is true
+  // Layer zero contains terrain attributes. Draw it over the artwork in Studio.
   map.layers.forEach((layer, layerIdx) => {
-    if (!layer) return;
-    if (layerIdx === 0 && !options?.showCollision) return;
+    if (!layer || layerIdx === 0) return;
     if ((layer.type === 0 || layer.type === 1) && layer.grid) {
       const startX = Math.max(0, Math.floor(camX / ts));
       const startY = Math.max(0, Math.floor(camY / ts));
@@ -146,18 +145,6 @@ export function renderMapToCanvas(
           }
         }
       }
-      // Optional collision overlay for layer 0
-      if (options?.showCollision && layerIdx === 0) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-        for (let ty = startY; ty < endY; ty++) {
-          for (let tx = startX; tx < endX; tx++) {
-            const val = layer.grid[ty]?.[tx];
-            if (val !== undefined && val > 0 && layer.type === 0) {
-              // In j.java A[0][x][y] > 0 is often blocked/attribute
-            }
-          }
-        }
-      }
     } else if (layer.objects) {
       for (const obj of layer.objects) {
         if (obj.y < 0) continue;
@@ -171,6 +158,15 @@ export function renderMapToCanvas(
       }
     }
   });
+
+  if (options?.showCollision) {
+    const terrain = map.layers[0]?.grid;
+    terrain?.forEach((row, y) => row.forEach((value, x) => {
+      if (value !== 1 && value !== 2) return;
+      ctx.fillStyle = value === 1 ? 'rgba(242,89,77,0.48)' : 'rgba(56,177,232,0.48)';
+      ctx.fillRect(x * ts - camX, y * ts - camY, ts, ts);
+    }));
+  }
 
   if (options?.showGrid) {
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
