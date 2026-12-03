@@ -44,15 +44,26 @@ const SAVE_STORAGE_KEY = 'vqsv_player_save_v1';
 let cachedDb: GameDatabase | null = null;
 const mapCache = new Map<number, GameMap>();
 const modTileCache = new Map<number, TileDef[]>();
+const surveyTrainer = {
+  id: 'npc-survey-trainer', mapId: 1, x: 7, y: 5, name: 'Người gác đường',
+  spriteId: 1, dialog: 'Bạn có muốn đấu tập trước khi quay về không?',
+  challenge: { petId: 4, level: 4 },
+};
+
+async function fetchData<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Không thể tải ${url} (${response.status})`);
+  return response.json() as Promise<T>;
+}
 
 export async function loadGameDatabase(): Promise<GameDatabase> {
   if (cachedDb) return cachedDb;
   const [chs, npcDialog, db, modInfo, mapIndex] = await Promise.all([
-    fetch('/assets/script/chs.json').then((r) => r.json()),
-    fetch('/assets/script/npcDialog.json').then((r) => r.json()),
-    fetch('/assets/script/db.json').then((r) => r.json()),
-    fetch('/assets/mod/modInfo.json').then((r) => r.json()),
-    fetch('/assets/map/index.json').then((r) => r.json()),
+    fetchData<GameDatabase['chs']>('/assets/script/chs.json'),
+    fetchData<GameDatabase['npcDialog']>('/assets/script/npcDialog.json'),
+    fetchData<GameDatabase['db']>('/assets/script/db.json'),
+    fetchData<GameDatabase['modInfo']>('/assets/mod/modInfo.json'),
+    fetchData<GameDatabase['mapIndex']>('/assets/map/index.json'),
   ]);
   cachedDb = { chs, npcDialog, db, modInfo, mapIndex };
   return cachedDb;
@@ -60,14 +71,14 @@ export async function loadGameDatabase(): Promise<GameDatabase> {
 
 export async function loadMap(mapId: number): Promise<GameMap> {
   if (mapCache.has(mapId)) return mapCache.get(mapId)!;
-  const data: GameMap = await fetch(`/assets/map/map_${mapId}.json`).then((r) => r.json());
+  const data = await fetchData<GameMap>(`/assets/map/map_${mapId}.json`);
   mapCache.set(mapId, data);
   return data;
 }
 
 export async function loadModTiles(tilesetId: number): Promise<TileDef[]> {
   if (modTileCache.has(tilesetId)) return modTileCache.get(tilesetId)!;
-  const data: TileDef[] = await fetch(`/assets/mod/mod_${tilesetId}.json`).then((r) => r.json());
+  const data = await fetchData<TileDef[]>(`/assets/mod/mod_${tilesetId}.json`);
   modTileCache.set(tilesetId, data);
   return data;
 }
@@ -75,57 +86,49 @@ export async function loadModTiles(tilesetId: number): Promise<TileDef[]> {
 export function extractDefaultItems(gameDb: GameDatabase): CustomItem[] {
   const { chs, db } = gameDb;
   const items: CustomItem[] = [];
-  let nextId = 1;
-
-  // Table 3: Consumables
-  (db[3] || []).forEach((row) => {
+  const currency = ['gold', 'medal', 'unavailable'] as const;
+  (db[3] || []).forEach((row, idx) => {
     items.push({
-      id: nextId++,
-      category: 'consumable',
+      id: idx + 1,
+      category: idx < 12 ? 'equipment' : 'key',
       name: chs[row[0]] || `Vật phẩm #${row[0]}`,
-      description: chs[row[2]] || 'Hồi phục hoặc hỗ trợ sủng vật.',
-      price: row[6] ?? row[5] ?? 50,
-      power: row[4] ?? 20,
-      iconIdx: row[1] >= 0 && row[1] < 56 ? row[1] : 32,
+      description: chs[row[2]] ?? '',
+      price: row[3],
+      currency: currency[row[4]] ?? 'unavailable',
+      power: row[5] ?? 0,
+      iconIdx: row[1],
     });
   });
 
-  // Table 4: Capture balls
-  (db[4] || []).forEach((row) => {
+  const effects: CustomItem['effect'][] = [
+    'heal', 'fullHeal', 'energy', 'fullEnergy', 'restore', 'fullRestore',
+    'support', 'revive', 'fullRevive', 'repel', 'hatch',
+  ];
+  (db[4] || []).forEach((row, idx) => {
     items.push({
-      id: nextId++,
-      category: 'capture',
-      name: chs[row[0]] || `Cầu bắt #${row[0]}`,
-      description: chs[row[2]] || 'Dùng để thu phục sủng vật.',
-      price: row[6] ?? 100,
-      power: row[3] ?? 10,
-      iconIdx: row[1] >= 0 && row[1] < 56 ? row[1] : 25,
+      id: 19 + idx,
+      category: idx < 4 ? 'capture' : 'consumable',
+      name: chs[row[0]] || `Vật phẩm #${row[0]}`,
+      description: chs[row[2]] ?? '',
+      price: row[3],
+      currency: currency[row[4]] ?? 'unavailable',
+      power: row[6] ?? 0,
+      iconIdx: row[1],
+      effect: effects[idx - 4],
+      guaranteedCapture: idx === 0,
     });
   });
 
-  // Table 6: Equipment
-  (db[6] || []).forEach((row, idx) => {
+  (db[5] || []).forEach((row, idx) => {
     items.push({
-      id: nextId++,
-      category: 'equipment',
-      name: chs[row[0]] || `Trang bị #${row[0]}`,
-      description: chs[row[1]] || 'Trang bị tăng sức mạnh cho sủng vật.',
-      price: row[4] ?? 150,
-      power: row[3] ?? 15,
-      iconIdx: 12 + (idx % 8),
-    });
-  });
-
-  // Table 7: Key items
-  (db[7] || []).forEach((row, idx) => {
-    items.push({
-      id: nextId++,
+      id: 1000 + idx,
       category: 'key',
-      name: chs[row[0]] || `Đạo cụ #${row[0]}`,
-      description: chs[row[1]] || 'Vật phẩm nhiệm vụ quan trọng.',
+      name: chs[row[0]] ?? `Đạo cụ #${row[0]}`,
+      description: chs[row[2]] ?? '',
       price: 0,
-      power: row[2] ?? 0,
-      iconIdx: 48 + (idx % 8),
+      power: 0,
+      iconIdx: row[1],
+      currency: 'unavailable',
     });
   });
 
@@ -146,30 +149,126 @@ export function extractDefaultPets(gameDb: GameDatabase): CustomPet[] {
   }));
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isText = (value: unknown): value is string => typeof value === 'string';
+const listOf = (value: unknown, check: (entry: unknown) => boolean) =>
+  Array.isArray(value) && value.every(check);
+const fields = (value: unknown, integers: string[], strings: string[]) =>
+  isRecord(value) && integers.every((key) => isInt(value[key])) && strings.every((key) => isText(value[key]));
+
+export function parsePlayerSave(raw: string): PlayerSaveState {
+  const value: unknown = JSON.parse(raw);
+  const isPet = (entry: unknown) => isRecord(entry) &&
+    fields(entry, ['petId', 'level', 'hp', 'maxHp', 'exp'], []) &&
+    Number(entry.level) > 0 && Number(entry.maxHp) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
+    ['bonusAtk', 'bonusDef', 'bonusHp', 'equippedItemId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
+    (entry.skillUses === undefined || (isRecord(entry.skillUses) && Object.values(entry.skillUses).every(isInt)));
+  if (!isRecord(value) || !fields(value, ['mapId', 'x', 'y', 'gold', 'steps'], ['playerName', 'savedAt']) ||
+      !['up', 'down', 'left', 'right'].includes(String(value.direction)) ||
+      !listOf(value.party, isPet) || !(value.party as unknown[]).length ||
+      !listOf(value.inventory, (entry) => fields(entry, ['itemId', 'qty'], [])) ||
+      (value.storedPets !== undefined && !listOf(value.storedPets, isPet)) ||
+      (value.defeatedTrainers !== undefined && !listOf(value.defeatedTrainers, isText)) ||
+      (value.questProgress !== undefined && (!isRecord(value.questProgress) ||
+        !Object.values(value.questProgress).every((status) => ['active', 'ready', 'complete'].includes(String(status))))) ||
+      !['eggs', 'medal', 'eggWins', 'hatchedEggs', 'repelSteps'].every((key) => value[key] === undefined || isInt(value[key]))) {
+    throw new Error('Save không hợp lệ');
+  }
+  const save = value as unknown as PlayerSaveState;
+  if (new Set(save.inventory.map((slot) => slot.itemId)).size !== save.inventory.length) {
+    throw new Error('Save có mã vật phẩm trùng lặp');
+  }
+  return save;
+}
+
+export function parseStudioMods(raw: string): StudioModState {
+  const value: unknown = JSON.parse(raw);
+  if (!isRecord(value) ||
+      !listOf(value.items, (entry) => isRecord(entry) &&
+        fields(entry, ['id', 'price', 'power'], ['name', 'description']) &&
+        ['consumable', 'capture', 'equipment', 'key'].includes(String(entry.category))) ||
+      !listOf(value.pets, (entry) => fields(entry, ['id', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId'], ['name'])) ||
+      !listOf(value.portals, (entry) => fields(entry, ['fromMapId', 'toMapId', 'x', 'y', 'toX', 'toY'], ['id', 'label'])) ||
+      !listOf(value.npcs, (entry) => isRecord(entry) &&
+        fields(entry, ['mapId', 'x', 'y', 'spriteId'], ['id', 'name', 'dialog']) &&
+        (entry.dialogIndex === undefined || isInt(entry.dialogIndex)) &&
+        (entry.quest === undefined || fields(entry.quest, ['targetMapId', 'gold'], ['title'])) &&
+        (entry.challenge === undefined || fields(entry.challenge, ['petId', 'level'], []))) ||
+      !isRecord(value.editedMaps) ||
+      !Object.entries(value.editedMaps).every(([id, map]) => isRecord(map) && map.id === Number(id) &&
+        fields(map, ['id', 'version', 'width', 'height', 'tileSize', 'tilesetId'], []) &&
+        Number(map.width) > 0 && Number(map.height) > 0 && Number(map.tileSize) > 0 &&
+        listOf(map.layers, (layer) => layer === null || (isRecord(layer) && isInt(layer.type) &&
+          (layer.grid === undefined || listOf(layer.grid, (row) => listOf(row, (tile) => Number.isSafeInteger(tile)))) &&
+          (layer.objects === undefined || listOf(layer.objects, (object) => isRecord(object) &&
+            fields(object, ['tileIdx', 'transform'], []) && Number.isSafeInteger(object.x) && Number.isSafeInteger(object.y)))))) ||
+      !isRecord(value.editedDialogs) || !Object.values(value.editedDialogs).every((lines) => listOf(lines, isText)) ||
+      !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText)) {
+    throw new Error('Gói mod không hợp lệ');
+  }
+  return value as unknown as StudioModState;
+}
+
+export function normalizeStudioMods(mods: StudioModState, gameDb: GameDatabase): StudioModState {
+  if (mods.itemSchema === 2) return mods;
+  const defaults = extractDefaultItems(gameDb);
+  const oldItems = new Map(mods.items.map((item) => [item.id, item]));
+  const items = defaults.flatMap((item) => {
+    if (item.id >= 1000) return oldItems.has(item.id) ? [] : [item];
+    const old = oldItems.get(item.id);
+    return old && !old.isCustom
+      ? [{ ...item, name: old.name, description: old.description, iconIdx: old.iconIdx, iconId: old.iconId }]
+      : [];
+  });
+  items.push(...mods.items.filter((item) => item.isCustom || item.id >= 60));
+
+  const oldPortal = mods.portals.find((portal) =>
+    portal.id === 'p-0-1' && portal.fromMapId === 0 && portal.x === 10 && portal.y === 8 && portal.toMapId === 1);
+  const portals = oldPortal
+    ? mods.portals.map((portal) => portal === oldPortal ? { ...portal, x: 9, y: 7 } : portal)
+    : mods.portals;
+  const npcs = mods.npcs.map((npc) => npc.id === 'npc-1' && !npc.quest && oldPortal
+    ? { ...npc, quest: { title: 'Khảo sát khu vực lân cận', targetMapId: 1, gold: 200 } }
+    : npc);
+  return {
+    ...mods,
+    itemSchema: 2,
+    items,
+    portals: oldPortal && !portals.some((portal) => portal.id === 'p-1-0')
+      ? [...portals, { id: 'p-1-0', fromMapId: 1, x: 5, y: 5, toMapId: 0, toX: 8, toY: 7, label: 'Quay về' }]
+      : portals,
+    npcs,
+  };
+}
+
 export function loadStudioMods(gameDb: GameDatabase): StudioModState {
   try {
     const raw = localStorage.getItem(MOD_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as StudioModState;
-      if (parsed.items && parsed.pets) return parsed;
+      return normalizeStudioMods(parseStudioMods(raw), gameDb);
     }
   } catch {
     // fallback to defaults
   }
   return {
+    itemSchema: 2,
     items: extractDefaultItems(gameDb),
     pets: extractDefaultPets(gameDb),
     portals: [
       {
         id: 'p-0-1',
         fromMapId: 0,
-        x: 10,
-        y: 8,
+        x: 9,
+        y: 7,
         toMapId: 1,
         toX: 5,
         toY: 5,
         label: 'Sang Map 1',
       },
+      { id: 'p-1-0', fromMapId: 1, x: 5, y: 5, toMapId: 0, toX: 8, toY: 7, label: 'Quay về' },
     ],
     npcs: [
       {
@@ -178,9 +277,11 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
         x: 8,
         y: 6,
         name: 'Giáo Sư Hỏa Diệm',
-        spriteId: 0,
+        spriteId: 1,
         dialog: 'Chào mừng bạn đến với Vương Quốc Sủng Vật phiên bản Web Studio!',
+        quest: { title: 'Khảo sát khu vực lân cận', targetMapId: 1, gold: 200 },
       },
+      surveyTrainer,
     ],
     editedMaps: {},
     editedDialogs: {},
@@ -196,13 +297,7 @@ export function resetStudioMods(): void {
   localStorage.removeItem(MOD_STORAGE_KEY);
 }
 
-export function loadPlayerSave(): PlayerSaveState {
-  try {
-    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as PlayerSaveState;
-  } catch {
-    // ignore
-  }
+export function createPlayerSave(): PlayerSaveState {
   return {
     playerName: 'Liệt Hỏa Sư',
     mapId: 0,
@@ -216,11 +311,21 @@ export function loadPlayerSave(): PlayerSaveState {
       { petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
     ],
     inventory: [
-      { itemId: 1, qty: 5 },
-      { itemId: 19, qty: 3 },
+      { itemId: 23, qty: 5 },
+      { itemId: 20, qty: 3 },
     ],
     savedAt: new Date().toISOString(),
   };
+}
+
+export function loadPlayerSave(): PlayerSaveState {
+  try {
+    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+    if (raw) return parsePlayerSave(raw);
+  } catch {
+    // Invalid local data stays in storage until the player saves again.
+  }
+  return createPlayerSave();
 }
 
 export function savePlayerSave(save: PlayerSaveState): void {

@@ -14,13 +14,17 @@ import {
 } from 'lucide-react';
 import {
   GameDatabase,
+  CustomNpc,
+  CustomPet,
   GameMap,
   PlayerSaveState,
   ScreenScaleMode,
   StudioModState,
   TileDef,
 } from '../types/game';
-import { loadMap, loadModTiles, savePlayerSave } from '../services/gameData';
+import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave, savePlayerSave } from '../services/gameData';
+import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, elementalMultiplier, findSpawn,
+  LEVEL_LIMIT, petStats, receivePet, visitMap } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
@@ -48,6 +52,9 @@ interface BattleState {
   enemyMaxHp: number;
   enemySpriteId: number;
   log: string;
+  trainerId?: string;
+  captureIcon?: number;
+  ailment?: { type: 'burn' | 'bind' | 'stun'; rounds: number };
 }
 
 export const GamePlayer: React.FC<GamePlayerProps> = ({
@@ -59,15 +66,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const movingBetweenMaps = useRef(false);
+  const battleAction = useRef(false);
+  const battleTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const [gameScreen, setGameScreen] = useState<GameScreen>('title');
   const [titleMenuIdx, setTitleMenuIdx] = useState(0);
   const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
+  const [mapError, setMapError] = useState(false);
   const [tiles, setTiles] = useState<TileDef[]>([]);
   const [tileImages, setTileImages] = useState<HTMLImageElement[]>([]);
   const [playerSprite, setPlayerSprite] = useState<LoadedSprite | null>(null);
-  const [npcSprite, setNpcSprite] = useState<LoadedSprite | null>(null);
+  const [npcSprites, setNpcSprites] = useState<Record<number, LoadedSprite | null>>({});
   const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
   const [skillEffectSprite, setSkillEffectSprite] = useState<LoadedSprite | null>(null);
@@ -81,16 +92,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [battleEffect, setBattleEffect] = useState<{
     type: 'attack' | 'capture' | 'heal';
     step: number;
+    caught?: boolean;
   } | null>(null);
   const [animTick, setAnimTick] = useState(0);
 
   const [dialogText, setDialogText] = useState<string | null>(null);
+  const [dialogTrainer, setDialogTrainer] = useState<CustomNpc>();
   const [showBag, setShowBag] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [showBattleSkills, setShowBattleSkills] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
+  const [showQuests, setShowQuests] = useState(false);
+  const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
@@ -100,47 +115,64 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   const switchActivePet = (idx: number) => {
-    if (idx <= 0 || idx >= playerSave.party.length) return;
+    if (battleAction.current || battleEffect || idx <= 0 || idx >= playerSave.party.length || playerSave.party[idx].hp <= 0) return;
     const nextParty = [...playerSave.party];
     const [chosen] = nextParty.splice(idx, 1);
     nextParty.unshift(chosen);
     const nextSave = { ...playerSave, party: nextParty };
-    onUpdateSave(nextSave);
-    savePlayerSave(nextSave);
     const petName = mods.pets.find((p) => p.id === chosen.petId)?.name || `Pet #${chosen.petId}`;
     showToast(`Đã đổi ${petName} ra trận!`);
     if (battle) {
       setShowBattleSwitch(false);
-      setBattle({ ...battle, log: `Đổi sang ${petName}!` });
+      setBattleEffect({ type: 'attack', step: 0 });
+      const result = counterattack(nextSave, battle);
+      commitTurn(result.save, battle, `Đổi sang ${petName}. Địch gây ${result.damage} sát thương.`);
+    } else {
+      onUpdateSave(nextSave);
     }
   };
 
-  const useItemOutOfBattle = (itemId: number) => {
+  const useConsumable = (itemId: number) => {
     const item = mods.items.find((i) => i.id === itemId);
-    if (!item || item.category !== 'consumable' || playerSave.party.length === 0) return;
+    const inventory = consumeItem(playerSave, itemId);
+    if (!item || item.category !== 'consumable' || !inventory || !playerSave.party.length) return;
     const active = playerSave.party[0];
-    if (active.hp >= active.maxHp) {
-      showToast('Sủng vật đang đầy máu!');
-      return;
+    const effect = item.effect ?? 'heal';
+    if (effect === 'repel' || effect === 'hatch') {
+      if (battle || (effect === 'hatch' && !playerSave.eggs)) return;
+      return { ...playerSave, inventory,
+        ...(effect === 'repel' ? { repelSteps: Math.max(playerSave.repelSteps ?? 0, item.power) }
+          : { eggWins: eggWinsNeeded(playerSave) }),
+      };
     }
-    const heal = Math.max(30, item.power * 2);
-    const nextParty = playerSave.party.map((p, idx) =>
-      idx === 0 ? { ...p, hp: Math.min(p.maxHp, p.hp + heal) } : p
-    );
-    const nextInv = playerSave.inventory
-      .map((s) => (s.itemId === itemId ? { ...s, qty: s.qty - 1 } : s))
-      .filter((s) => s.qty > 0);
-    const nextSave = { ...playerSave, party: nextParty, inventory: nextInv };
-    onUpdateSave(nextSave);
-    savePlayerSave(nextSave);
-    showToast(`Đã dùng ${item.name} (+${heal} HP)`);
+    const revive = effect === 'revive' || effect === 'fullRevive';
+    if ((active.hp === 0) !== revive || effect === 'support') return;
+    const energyOnly = effect === 'energy' || effect === 'fullEnergy';
+    const fullHp = ['fullHeal', 'fullRestore', 'fullRevive'].includes(effect);
+    const restoresEnergy = energyOnly || revive || effect === 'restore' || effect === 'fullRestore';
+    const fullEnergy = ['fullEnergy', 'fullRestore', 'fullRevive'].includes(effect);
+    const hp = energyOnly ? active.hp : fullHp ? active.maxHp : Math.min(active.maxHp, active.hp + item.power);
+    const skillUses = restoresEnergy && active.skillUses
+      ? Object.fromEntries(Object.entries(active.skillUses).map(([id, used]) => [id, fullEnergy ? 0 : Math.max(0, used - Math.max(1, Math.ceil((gameDb.db[1][Number(id)]?.[5] ?? 0) * (energyOnly ? item.power : 20) / 100)))]))
+      : active.skillUses;
+    if (hp === active.hp && !Object.keys(active.skillUses ?? {}).some((id) =>
+      skillUses?.[Number(id)] !== active.skillUses?.[Number(id)])) return;
+    return { ...playerSave, inventory, party: [{ ...active, hp, skillUses }, ...playerSave.party.slice(1)] };
+  };
+
+  const useItemOutOfBattle = (itemId: number) => {
+    const next = useConsumable(itemId);
+    if (!next) return showToast('Không thể dùng vật phẩm lúc này.');
+    onUpdateSave(next);
+    showToast('Đã dùng vật phẩm.');
   };
 
   const buyItem = (itemId: number) => {
     const item = mods.items.find((i) => i.id === itemId);
-    if (!item) return;
-    if (playerSave.gold < item.price) {
-      showToast('Không đủ Vàng!');
+    if (!item || item.currency === 'unavailable') return;
+    const medal = item.currency === 'medal';
+    if ((medal ? playerSave.medal ?? 0 : playerSave.gold) < item.price) {
+      showToast(medal ? 'Không đủ huy chương!' : 'Không đủ vàng!');
       return;
     }
     const existing = playerSave.inventory.find((s) => s.itemId === itemId);
@@ -149,18 +181,41 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       : [...playerSave.inventory, { itemId, qty: 1 }];
     const nextSave = {
       ...playerSave,
-      gold: playerSave.gold - item.price,
+      gold: playerSave.gold - (medal ? 0 : item.price),
+      medal: (playerSave.medal ?? 0) - (medal ? item.price : 0),
       inventory: nextInv,
     };
     onUpdateSave(nextSave);
-    savePlayerSave(nextSave);
-    showToast(`Đã mua ${item.name} (-${item.price}G)`);
+    showToast(`Đã mua ${item.name}.`);
+  };
+
+  const sellItem = (itemId: number) => {
+    const item = mods.items.find((entry) => entry.id === itemId);
+    const owned = playerSave.inventory.find((entry) => entry.itemId === itemId)?.qty ?? 0;
+    const equipped = [...playerSave.party, ...(playerSave.storedPets ?? [])]
+      .filter((slot) => slot.equippedItemId === itemId).length;
+    if (!item || item.category === 'key' || (item.currency && item.currency !== 'gold') ||
+        item.price < 2 || owned <= equipped) return;
+    const inventory = consumeItem(playerSave, itemId);
+    if (!inventory) return;
+    const gain = Math.floor(item.price / 2);
+    onUpdateSave({ ...playerSave, inventory, gold: playerSave.gold + gain });
+    showToast(`Đã bán ${item.name} (+${gain} vàng).`);
+  };
+
+  const recoverParty = () => {
+    if (!playerSave.party.some((slot) => slot.hp < slot.maxHp || Object.values(slot.skillUses ?? {}).some(Boolean))) {
+      return showToast('Đội hình đã hồi phục đầy đủ.');
+    }
+    if (playerSave.gold < 100) return showToast('Cần 100 vàng để hồi phục.');
+    const party = playerSave.party.map((slot) => ({ ...slot, hp: slot.maxHp, skillUses: undefined }));
+    onUpdateSave({ ...playerSave, party, gold: playerSave.gold - 100 });
+    showToast('Đã hồi phục HP và lượt dùng kỹ năng.');
   };
 
   // Load UI textures & sprites once
   useEffect(() => {
     loadFullSprite(0).then(setPlayerSprite);
-    loadFullSprite(1).then(setNpcSprite);
 
     const mImg = new Image();
     mImg.onload = () => setMenuBgImg(mImg);
@@ -200,9 +255,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => clearTimeout(id);
   }, [battleEffect]);
 
+  useEffect(() => () => clearTimeout(battleTimer.current), []);
+
   // Load map & tileset whenever playerSave.mapId or mods.editedMaps changes
   useEffect(() => {
     let cancelled = false;
+    setMapError(false);
     async function load() {
       const mapData = mods.editedMaps[playerSave.mapId] ?? (await loadMap(playerSave.mapId));
       const tileDefs = await loadModTiles(mapData.tilesetId);
@@ -214,11 +272,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         setTileImages(imgs);
       }
     }
-    load().catch(console.error);
+    load().catch(() => { if (!cancelled) setMapError(true); });
     return () => {
       cancelled = true;
     };
   }, [playerSave.mapId, mods.editedMaps, gameDb.modInfo]);
+
+  useEffect(() => {
+    let active = true;
+    const ids = [...new Set(mods.npcs.map((npc) => npc.spriteId))];
+    Promise.all(ids.map(async (id) => [id, await loadFullSprite(id)] as const)).then((sprites) => {
+      if (active) setNpcSprites(Object.fromEntries(sprites));
+    });
+    return () => { active = false; };
+  }, [mods.npcs]);
 
   // Load battle sprites when battle starts
   useEffect(() => {
@@ -301,7 +368,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
 
-    if (!currentMap || tiles.length === 0 || tileImages.length === 0) return;
+    if (!currentMap || currentMap.id !== playerSave.mapId || tiles.length === 0 || tileImages.length === 0) return;
 
     const ts = currentMap.tileSize || 16;
     const mapPxW = currentMap.width * ts;
@@ -333,8 +400,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     for (const npc of mapNpcs) {
       const nx = npc.x * ts + ts / 2 - camX;
       const ny = npc.y * ts + ts - camY;
+      const npcSprite = npcSprites[npc.spriteId];
       if (npcSprite) {
         drawSpriteFrame(ctx, npcSprite, animTick % 2, nx, ny);
+      } else {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(nx - 3, ny - 8, 6, 6);
       }
     }
 
@@ -386,7 +457,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     mods.portals,
     mods.npcs,
     playerSprite,
-    npcSprite,
+    npcSprites,
     animTick,
   ]);
 
@@ -412,7 +483,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         battleEffect?.type === 'attack' && battleEffect.step >= 3 && battleEffect.step <= 7
           ? (battleEffect.step % 2 === 0 ? -4 : 4)
           : 0;
-      const hideForCapture = battleEffect?.type === 'capture' && battleEffect.step >= 6;
+      const hideForCapture = battleEffect?.type === 'capture' && battleEffect.caught && battleEffect.step >= 6;
       if (!hideForCapture) {
         drawSpriteFrame(ctx, enemySprite, animTick % 4, 175 + shakeX, 76);
       }
@@ -440,8 +511,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           }
         }
       } else if (battleEffect.type === 'capture') {
-        const ballSx = (25 % 8) * 14;
-        const ballSy = Math.floor(25 / 8) * 14;
+        const icon = battle.captureIcon ?? 25;
+        const ballSx = (icon % 8) * 14;
+        const ballSy = Math.floor(icon / 8) * 14;
         if (s <= 5) {
           // Parabolic ball throw from (65, 118) -> (175, 60)
           const t = s / 5;
@@ -472,10 +544,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
   }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs, itemSheetImg, skillEffectSprite]);
 
-  const startWildBattle = useCallback(() => {
-    if (mods.pets.length === 0) return;
-    const pet = mods.pets[Math.floor(Math.random() * Math.min(mods.pets.length, 30))];
-    const lv = Math.max(2, Math.floor(Math.random() * 6) + 2);
+  const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
+    if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
+    if ((playerSave.party[0]?.hp ?? 0) <= 0) {
+      const next = [...playerSave.party];
+      const index = next.findIndex((slot) => slot.hp > 0);
+      next.unshift(...next.splice(index, 1));
+      onUpdateSave({ ...playerSave, party: next });
+    }
     const maxHp = Math.max(40, Math.round((pet.hp * lv) / 10));
     setBattle({
       enemyPetId: pet.id,
@@ -484,35 +560,25 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       enemyHp: maxHp,
       enemyMaxHp: maxHp,
       enemySpriteId: pet.spriteId,
-      log: `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
+      trainerId: trainer?.id,
+      log: trainer ? `${trainer.name} cử ${pet.name} (Lv.${lv}) đấu tập.` : `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
     });
-  }, [mods.pets]);
+  }, [battle, playerSave, onUpdateSave]);
+
+  const startWildBattle = useCallback(() => {
+    const area = Math.max(0, gameDb.mapIndex.findIndex((map) => map.id === playerSave.mapId));
+    const preferred = mods.pets.filter((pet) => pet.element === area % 7);
+    const pool = preferred.length ? preferred : mods.pets;
+    const pet = pool[Math.floor(Math.random() * pool.length)];
+    if (pet) beginBattle(pet, Math.min(LEVEL_LIMIT, 2 + Math.floor(area / 2) + Math.floor(Math.random() * 5)));
+  }, [beginBattle, mods.pets, gameDb.mapIndex, playerSave.mapId]);
 
   const confirmTitleOption = useCallback(
     (idx: number) => {
       if (idx === 0) {
         setGameScreen('overworld');
       } else if (idx === 1) {
-        const fresh: PlayerSaveState = {
-          playerName: 'Liệt Hỏa Sư',
-          mapId: 0,
-          x: 7,
-          y: 7,
-          direction: 'down',
-          gold: 1500,
-          steps: 0,
-          party: [
-            { petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0 },
-            { petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
-          ],
-          inventory: [
-            { itemId: 1, qty: 5 },
-            { itemId: 19, qty: 3 },
-          ],
-          savedAt: new Date().toISOString(),
-        };
-        onUpdateSave(fresh);
-        savePlayerSave(fresh);
+        onUpdateSave(createPlayerSave());
         setGameScreen('overworld');
       } else {
         setGameScreen('help');
@@ -521,6 +587,24 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     [onUpdateSave]
   );
 
+  const changeMap = useCallback(async (
+    mapId: number, x: number, y: number, save: PlayerSaveState, countForQuest: boolean
+  ) => {
+    if (movingBetweenMaps.current || !gameDb.mapIndex.some((map) => map.id === mapId)) return;
+    movingBetweenMaps.current = true;
+    try {
+      const map = mods.editedMaps[mapId] ?? await loadMap(mapId);
+      const spawn = findSpawn(map, x, y, mods.npcs);
+      if (!spawn) throw new Error('Không có ô trống');
+      const next = { ...save, mapId, ...spawn };
+      onUpdateSave(countForQuest ? visitMap(next, mods.npcs) : next);
+    } catch {
+      setStatusToast('Không thể chuyển bản đồ.');
+    } finally {
+      movingBetweenMaps.current = false;
+    }
+  }, [gameDb.mapIndex, mods.editedMaps, mods.npcs, onUpdateSave]);
+
   const movePlayer = useCallback(
     (dx: number, dy: number, dir: PlayerSaveState['direction']) => {
       if (gameScreen === 'title') {
@@ -528,43 +612,34 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         if (dy > 0) setTitleMenuIdx((i) => (i + 1) % 3);
         return;
       }
-      if (gameScreen !== 'overworld' || !currentMap || battle || dialogText || showBag || showPauseMenu) {
+      if (gameScreen !== 'overworld' || !currentMap || currentMap.id !== playerSave.mapId || movingBetweenMaps.current ||
+        battle || dialogText || showBag || showShop || showUpgrade || showQuests || showPauseMenu) {
         return;
       }
-      const nx = Math.max(0, Math.min(currentMap.width - 1, playerSave.x + dx));
-      const ny = Math.max(0, Math.min(currentMap.height - 1, playerSave.y + dy));
+      const nx = playerSave.x + dx;
+      const ny = playerSave.y + dy;
+      if (!canEnterTile(currentMap, nx, ny) ||
+          mods.npcs.some((npc) => npc.mapId === currentMap.id && npc.x === nx && npc.y === ny)) {
+        if (playerSave.direction !== dir) onUpdateSave({ ...playerSave, direction: dir });
+        return;
+      }
+      const moving = {
+        ...playerSave,
+        direction: dir,
+        steps: playerSave.steps + 1,
+        repelSteps: Math.max(0, (playerSave.repelSteps ?? 0) - 1),
+      };
 
       const portal = mods.portals.find(
         (p) => p.fromMapId === currentMap.id && p.x === nx && p.y === ny
       );
       if (portal) {
-        const next: PlayerSaveState = {
-          ...playerSave,
-          mapId: portal.toMapId,
-          x: portal.toX,
-          y: portal.toY,
-          direction: dir,
-          steps: playerSave.steps + 1,
-        };
-        onUpdateSave(next);
-        savePlayerSave(next);
-        showToast(`Dịch chuyển tới Map #${portal.toMapId}`);
+        void changeMap(portal.toMapId, portal.toX, portal.toY, moving, true);
         return;
       }
 
-      const nextSave: PlayerSaveState = {
-        ...playerSave,
-        x: nx,
-        y: ny,
-        direction: dir,
-        steps: playerSave.steps + 1,
-      };
-      onUpdateSave(nextSave);
-      if (nextSave.steps % 5 === 0) {
-        savePlayerSave(nextSave);
-      }
-
-      if ((nx !== playerSave.x || ny !== playerSave.y) && Math.random() < 0.12) {
+      onUpdateSave({ ...moving, x: nx, y: ny });
+      if (!playerSave.repelSteps && Math.random() < 0.09) {
         startWildBattle();
       }
     },
@@ -574,9 +649,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       battle,
       dialogText,
       showBag,
+      showShop,
+      showUpgrade,
+      showQuests,
       showPauseMenu,
       playerSave,
       mods.portals,
+      mods.npcs,
+      changeMap,
       onUpdateSave,
       startWildBattle,
     ]
@@ -595,14 +675,24 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setDialogText(null);
       return;
     }
-    if (!currentMap || battle) return;
-    const npc = mods.npcs.find(
-      (n) =>
-        n.mapId === currentMap.id &&
-        Math.abs(n.x - playerSave.x) + Math.abs(n.y - playerSave.y) <= 1
-    );
+    if (!currentMap || currentMap.id !== playerSave.mapId || battle || showBag || showShop ||
+        showUpgrade || showQuests || showPauseMenu || movingBetweenMaps.current) return;
+    const offsets = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    const [dx, dy] = offsets[playerSave.direction];
+    const npc = mods.npcs.find((n) => n.mapId === currentMap.id &&
+      n.x === playerSave.x + dx && n.y === playerSave.y + dy);
     if (npc) {
-      setDialogText(`${npc.name}: "${npc.dialog}"`);
+      const lines = npc.dialogIndex === undefined ? undefined
+        : (mods.editedDialogs[npc.dialogIndex] ?? gameDb.npcDialog[npc.dialogIndex]);
+      const next = advanceNpcQuest(playerSave, npc);
+      if (next) onUpdateSave(next);
+      const status = next?.questProgress?.[npc.id];
+      const extra = npc.quest && status === 'active'
+        ? `\nNhiệm vụ: ${npc.quest.title}. Đến Map #${npc.quest.targetMapId} rồi quay lại.`
+        : npc.quest && status === 'complete' ? `\nHoàn thành ${npc.quest.title}. +${npc.quest.gold} vàng, +1 huy chương.` : '';
+      const defeated = playerSave.defeatedTrainers?.includes(npc.id);
+      setDialogTrainer(npc.challenge && !defeated ? npc : undefined);
+      setDialogText(`${npc.name}: ${lines?.join('\n') || npc.dialog}${extra}${defeated ? '\nĐã hoàn thành trận đấu tập.' : ''}`);
       return;
     }
     showToast('Không có NPC ở gần.');
@@ -614,14 +704,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     currentMap,
     battle,
     mods.npcs,
-    playerSave.x,
-    playerSave.y,
+    playerSave,
+    gameDb.npcDialog,
+    mods.editedDialogs,
+    onUpdateSave,
+    showBag, showShop, showUpgrade, showQuests, showPauseMenu,
   ]);
 
   // Keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ||
+          (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' '))) return;
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         movePlayer(0, -1, 'up');
@@ -676,134 +771,188 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     6: 263, // Phong
   };
 
-  const handleUseSkill = async (
-    skillId: number,
-    skillName: string,
-    skillPower: number,
-    skillElement?: number
-  ) => {
-    if (!battle || battleEffect) return;
-    setShowBattleSkills(false);
-    const active = playerSave.party[0];
-    const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
-    const el = skillElement ?? myPet?.element ?? 0;
-    const fxSpriteId = ELEMENT_SKILL_SPRITES[el] ?? 262;
-    const fxSprite = await loadFullSprite(fxSpriteId);
-    setSkillEffectSprite(fxSprite);
-    setBattleEffect({ type: 'attack', step: 0 });
-    const baseAtk = (myPet?.atk ?? 20) + (active?.level ?? 1) * 3 + (active?.bonusAtk ?? 0);
-    const dmg = Math.max(
-      14,
-      Math.round((baseAtk * Math.max(50, skillPower)) / 65 + Math.random() * 10)
-    );
-    const nextEnemyHp = Math.max(0, battle.enemyHp - dmg);
-
-    if (nextEnemyHp === 0) {
-      const rewardGold = battle.enemyLevel * 25;
-      const rewardExp = battle.enemyLevel * 35;
-      let leveledUp = false;
-      const nextParty = playerSave.party.map((p, idx) => {
-        if (idx !== 0) return p;
-        let nextExp = p.exp + rewardExp;
-        let nextLv = p.level;
-        let nextMaxHp = p.maxHp;
-        let nextHp = p.hp;
-        while (nextExp >= nextLv * 50) {
-          nextExp -= nextLv * 50;
-          nextLv += 1;
-          nextMaxHp += 18;
-          nextHp = nextMaxHp;
-          leveledUp = true;
-        }
-        return { ...p, level: nextLv, exp: nextExp, maxHp: nextMaxHp, hp: nextHp };
-      });
-      const nextSave: PlayerSaveState = {
-        ...playerSave,
-        gold: playerSave.gold + rewardGold,
-        party: nextParty,
-      };
-      onUpdateSave(nextSave);
-      savePlayerSave(nextSave);
-      setTimeout(() => {
-        showToast(
-          leveledUp
-            ? `Thắng! +${rewardGold}G, +${rewardExp}EXP · LÊN CẤP Lv.${nextParty[0].level}!`
-            : `Thắng ${battle.enemyName}! +${rewardGold}G, +${rewardExp}EXP`
-        );
-        setBattle(null);
-      }, 750);
-      return;
-    }
-
-    const enemyDmg = Math.max(4, Math.round(battle.enemyLevel * 3));
-    const nextParty = playerSave.party.map((p, idx) =>
-      idx === 0 ? { ...p, hp: Math.max(1, p.hp - enemyDmg) } : p
-    );
-    onUpdateSave({ ...playerSave, party: nextParty });
-    setBattle({
-      ...battle,
-      enemyHp: nextEnemyHp,
-      log: `${myPet?.name || 'Sủng vật'} dùng ${skillName} gây ${dmg} ST! Địch phản công ${enemyDmg} ST.`,
-    });
+  const finishBattle = (message: string, delay = 0) => {
+    battleAction.current = true;
+    const finish = () => {
+      battleTimer.current = undefined;
+      setBattle(null);
+      setBattleEffect(null);
+      setBattleInventory(undefined);
+      setShowBattleSkills(false);
+      setShowBattleSwitch(false);
+      battleAction.current = false;
+      showToast(message);
+    };
+    if (delay) battleTimer.current = setTimeout(finish, delay);
+    else finish();
   };
 
-  const handleAttack = () => {
+  const counterattack = (save: PlayerSaveState, opponent: BattleState, guard = false) => {
+    const active = save.party[0];
+    if (!active) return { save, damage: 0 };
+    const own = mods.pets.find((pet) => pet.id === active.petId);
+    const enemy = mods.pets.find((pet) => pet.id === opponent.enemyPetId);
+    const equipped = mods.items.find((entry) => entry.id === active.equippedItemId);
+    const { def } = petStats(own?.atk ?? 20, own?.def ?? 0, active, equipped);
+    const damage = Math.max(1, Math.round(((enemy?.atk ?? 12) / 2 + opponent.enemyLevel * 3 - def / 3)
+      * elementalMultiplier(enemy?.element ?? -1, own?.element ?? -1)
+      * (guard ? 0.5 : 1) * (opponent.ailment?.type === 'bind' ? 0.75 : 1)));
+    return { save: { ...save, party: [{ ...active, hp: Math.max(0, active.hp - damage) }, ...save.party.slice(1)] }, damage };
+  };
+
+  const commitTurn = (save: PlayerSaveState, opponent: BattleState, log: string) => {
+    if ((save.party[0]?.hp ?? 0) > 0) {
+      onUpdateSave(save);
+      setBattle({ ...opponent, log });
+      return;
+    }
+    const next = save.party.findIndex((slot) => slot.hp > 0);
+    if (next >= 0) {
+      const party = [...save.party];
+      party.unshift(...party.splice(next, 1));
+      onUpdateSave({ ...save, party });
+      setBattle({ ...opponent, log: log + ' Sủng vật gục. Đã đưa đồng đội vào trận.' });
+      return;
+    }
+    onUpdateSave({ ...save, gold: Math.floor(save.gold * 0.9),
+      party: save.party.map((slot) => ({ ...slot, hp: Math.max(1, Math.ceil(slot.maxHp / 4)) })) });
+    finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', 850);
+  };
+
+  const availableSkills = (petId: number, level: number) => {
+    const element = mods.pets.find((pet) => pet.id === petId)?.element;
+    return gameDb.db[1].flatMap((row, id) => row[0] === element && level >= 1 + row[4] * 10
+      ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng' }] : []);
+  };
+
+  const handleUseSkill = (skillId?: number) => {
+    if (!battle || battleEffect || battleAction.current) return;
     const active = playerSave.party[0];
-    const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
-    const baseSkillId = Math.min(60, (myPet?.element ?? 0) * 10);
-    handleUseSkill(baseSkillId, 'Đòn đánh thường', 75);
+    if (!active?.hp) return;
+    const myPet = mods.pets.find((pet) => pet.id === active.petId);
+    const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
+    const skill = skillId === undefined ? undefined
+      : availableSkills(active.petId, active.level).find((entry) => entry.id === skillId);
+    if (skillId !== undefined && (!skill || (active.skillUses?.[skill.id] ?? 0) >= skill.row[5])) return;
+    setShowBattleSkills(false);
+    setSkillEffectSprite(null);
+    setBattleEffect({ type: 'attack', step: 0 });
+    const effect = ELEMENT_SKILL_SPRITES[myPet?.element ?? 0] ?? 262;
+    void loadFullSprite(effect).then(setSkillEffectSprite);
+
+    const guard = skill?.row[3] === 0;
+    const ailmentTypes = { 0: 'burn', 1: 'stun', 2: 'bind', 10: 'stun' } as const;
+    const ailmentType = skill?.row[6] === 2 ? ailmentTypes[skill.row[7] as keyof typeof ailmentTypes] : undefined;
+    const ailment = ailmentType && (ailmentType !== 'stun' || Math.random() * 100 < (skill?.row[8] ?? 0))
+      ? { type: ailmentType, rounds: ailmentType === 'stun' ? 1 : 3 }
+      : battle.ailment;
+    const faster = (myPet?.spd ?? 0) + active.level >= (enemy?.spd ?? 0) + battle.enemyLevel;
+    let save = playerSave;
+    let counter = 0;
+    if (!faster && battle.ailment?.type !== 'stun') {
+      const result = counterattack(save, battle, guard);
+      save = result.save;
+      counter = result.damage;
+      if (save.party[0].hp === 0) {
+        commitTurn(save, battle, 'Địch ra đòn trước.');
+        return;
+      }
+    }
+    if (skill) {
+      const slot = save.party[0];
+      save = { ...save, party: [{ ...slot, skillUses: { ...slot.skillUses, [skill.id]: (slot.skillUses?.[skill.id] ?? 0) + 1 } }, ...save.party.slice(1)] };
+    }
+    const item = mods.items.find((entry) => entry.id === active.equippedItemId && entry.category === 'equipment');
+    const { atk } = petStats(myPet?.atk ?? 20, myPet?.def ?? 0, active, item);
+    const defense = (enemy?.def ?? 0) / 3;
+    const damage = guard ? 0 : Math.max(1, Math.round((atk * (skill?.row[3] ?? 75) / 100 - defense)
+      * elementalMultiplier(myPet?.element ?? -1, enemy?.element ?? -1)));
+    const burn = ailment?.type === 'burn' ? Math.max(1, Math.floor(battle.enemyMaxHp * 0.05)) : 0;
+    const enemyHp = Math.max(0, battle.enemyHp - damage - burn);
+
+    if (enemyHp === 0) {
+      const gold = battle.enemyLevel * 25;
+      const exp = battle.enemyLevel * 35;
+      const slot = save.party[0];
+      let level = Math.min(slot.level, LEVEL_LIMIT);
+      let remainingExp = slot.exp + exp;
+      while (level < LEVEL_LIMIT && remainingExp >= level * 50) {
+        remainingExp -= level * 50;
+        level += 1;
+      }
+      const maxHp = slot.maxHp + Math.max(0, level - slot.level) * 18;
+      const next = { ...slot, level, maxHp, hp: level > slot.level ? maxHp : slot.hp,
+        exp: level === LEVEL_LIMIT ? 0 : remainingExp };
+      const eggProgress = (save.eggs ?? 0) > 0 && battle.enemyLevel >= ((save.hatchedEggs ?? 0) === 0 ? 30 : 40);
+      onUpdateSave({ ...save, gold: save.gold + gold, party: [next, ...save.party.slice(1)],
+        medal: (save.medal ?? 0) + (battle.trainerId ? 1 : 0),
+        defeatedTrainers: battle.trainerId ? [...(save.defeatedTrainers ?? []), battle.trainerId] : save.defeatedTrainers,
+        eggWins: eggProgress ? Math.min(eggWinsNeeded(save), (save.eggWins ?? 0) + 1) : save.eggWins });
+      setBattle({ ...battle, enemyHp, log: battle.trainerId ? 'Đã thắng trận đấu tập.' : 'Đã hạ sủng vật hoang dã.' });
+      finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', 850);
+      return;
+    }
+    if (faster && ailment?.type !== 'stun') {
+      const result = counterattack(save, { ...battle, ailment }, guard);
+      save = result.save;
+      counter = result.damage;
+    }
+    const nextAilment = ailment && ailment.rounds > 1 ? { ...ailment, rounds: ailment.rounds - 1 } : undefined;
+    const action = guard ? 'Tăng phòng thủ.' : (skill?.name ?? 'Đòn đánh thường') + ' gây ' + damage + ' sát thương.';
+    commitTurn(save, { ...battle, enemyHp, ailment: nextAilment }, action
+      + (burn ? ' Bỏng: -' + burn + ' HP.' : '') + (counter ? ' Địch gây ' + counter + ' sát thương.' : ''));
   };
 
   const handleUseItemInBattle = (itemId: number) => {
-    const item = mods.items.find((i) => i.id === itemId);
-    if (!item || !battle || battleEffect) return;
-
-    const nextInv = playerSave.inventory
-      .map((slot) => (slot.itemId === itemId ? { ...slot, qty: slot.qty - 1 } : slot))
-      .filter((slot) => slot.qty > 0);
-
+    const item = mods.items.find((entry) => entry.id === itemId);
+    if (!item || !battle || battleEffect || battleAction.current) return;
+    const inventory = consumeItem(playerSave, itemId);
+    if (!inventory) return;
     if (item.category === 'capture') {
-      setBattleEffect({ type: 'capture', step: 0 });
-      setBattle({ ...battle, log: `Đang ném ${item.name}...` });
-      const chance = Math.min(0.95, 0.4 + (1 - battle.enemyHp / battle.enemyMaxHp) * 0.5);
-      const caught = Math.random() < chance;
-      setTimeout(() => {
-        if (caught) {
-          const nextSave: PlayerSaveState = {
-            ...playerSave,
-            inventory: nextInv,
-            party: [
-              ...playerSave.party,
-              {
-                petId: battle.enemyPetId,
-                level: battle.enemyLevel,
-                hp: battle.enemyMaxHp,
-                maxHp: battle.enemyMaxHp,
-                exp: 0,
-              },
-            ],
-          };
-          onUpdateSave(nextSave);
-          savePlayerSave(nextSave);
-          showToast(`Thu phục thành công ${battle.enemyName}!`);
-          setBattle(null);
-        } else {
-          onUpdateSave({ ...playerSave, inventory: nextInv });
-          setBattle((prev) =>
-            prev ? { ...prev, log: `Ném ${item.name} nhưng ${prev.enemyName} thoát ra!` } : null
-          );
-        }
-      }, 850);
+      if (battle.trainerId) return;
+      const pending = receivePet({ ...playerSave, inventory }, {
+        petId: battle.enemyPetId, level: battle.enemyLevel,
+        hp: Math.max(1, battle.enemyHp), maxHp: battle.enemyMaxHp, exp: 0,
+      });
+      if (!pending) {
+        setBattle({ ...battle, log: 'Đội hình và ngân hàng đều đầy.' });
+        return;
+      }
+      setBattleInventory(undefined);
+      const caught = Math.random() < captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel);
+      setBattleEffect({ type: 'capture', step: 0, caught });
+      const nextBattle = { ...battle, captureIcon: item.iconIdx };
+      if (caught) {
+        onUpdateSave(pending);
+        setBattle({ ...nextBattle, log: 'Đã thu phục ' + battle.enemyName + '!' });
+        finishBattle('Thu phục thành công ' + battle.enemyName + '!', 850);
+        return;
+      }
+      const result = counterattack({ ...playerSave, inventory }, battle);
+      commitTurn(result.save, nextBattle, battle.enemyName + ' thoát khỏi cầu và gây ' + result.damage + ' sát thương.');
       return;
     }
-
+    const next = useConsumable(itemId);
+    if (!next) {
+      setBattle({ ...battle, log: 'Không thể dùng vật phẩm lúc này.' });
+      return;
+    }
+    setBattleInventory(undefined);
     setBattleEffect({ type: 'heal', step: 0 });
-    const heal = Math.max(30, item.power * 2);
-    const nextParty = playerSave.party.map((p, idx) =>
-      idx === 0 ? { ...p, hp: Math.min(p.maxHp, p.hp + heal) } : p
-    );
-    onUpdateSave({ ...playerSave, inventory: nextInv, party: nextParty });
-    setBattle({ ...battle, log: `Dùng ${item.name}, hồi ${heal} HP!` });
+    const result = counterattack(next, battle);
+    commitTurn(result.save, battle, 'Đã dùng ' + item.name + '. Địch gây ' + result.damage + ' sát thương.');
+  };
+
+  const fleeBattle = () => {
+    if (!battle || battle.trainerId || battleEffect || battleAction.current) return;
+    const active = playerSave.party[0];
+    const own = mods.pets.find((pet) => pet.id === active?.petId);
+    const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
+    const chance = Math.min(0.9, Math.max(0.2, 0.65 + ((own?.spd ?? 0) - (enemy?.spd ?? 0)) / 100));
+    if (Math.random() < chance) return finishBattle('Đã chạy thoát.');
+    setBattleEffect({ type: 'attack', step: 0 });
+    const result = counterattack(playerSave, battle);
+    commitTurn(result.save, battle, 'Chạy trốn thất bại. Địch gây ' + result.damage + ' sát thương.');
   };
 
   const handleExportSave = () => {
@@ -822,10 +971,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as PlayerSaveState;
-        onUpdateSave(parsed);
-        savePlayerSave(parsed);
-        showToast('Đã nạp file save!');
+        const parsed = parsePlayerSave(String(reader.result));
+        if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
+        void changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false);
       } catch {
         showToast('File save không hợp lệ!');
       }
@@ -921,7 +1069,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           </button>
           <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
             <Upload size={15} /> Nạp Save
-            <input type="file" accept=".json" hidden onChange={handleImportSave} />
+            <input type="file" accept=".json" hidden disabled={!!battle} onChange={handleImportSave} />
           </label>
           <button
             className="btn btn-danger"
@@ -973,6 +1121,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           />
 
           {/* Toast */}
+          {mapError && <p role="alert">Không tải được bản đồ. Hãy chọn lại bản đồ hoặc nạp save khác.</p>}
           {statusToast && (
             <div
               style={{
@@ -1088,7 +1237,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 cursor: 'pointer',
               }}
             >
-              <p>{dialogText}</p>
+              <p style={{ whiteSpace: 'pre-line' }}>{dialogText}</p>
+              {dialogTrainer?.challenge && <button className="btn btn-primary" onClick={(event) => {
+                event.stopPropagation();
+                const pet = mods.pets.find((entry) => entry.id === dialogTrainer.challenge?.petId);
+                if (!pet || !dialogTrainer.challenge) return showToast('Không tìm thấy sủng vật đấu tập.');
+                setDialogText(null);
+                beginBattle(pet, Math.max(1, Math.min(LEVEL_LIMIT, dialogTrainer.challenge.level)), dialogTrainer);
+              }}>Đấu tập</button>}
               <div style={{ textAlign: 'right', fontSize: 11, color: '#facc15', marginTop: 6 }}>
                 Nhấn Enter hoặc click để đóng ▼
               </div>
@@ -1249,12 +1405,25 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   Đóng
                 </button>
               </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                <span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
+                <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội (100 vàng)</button>
+              </div>
+              <strong>Bán vật phẩm</strong>
+              {playerSave.inventory.flatMap((entry) => {
+                const item = mods.items.find((candidate) => candidate.id === entry.itemId);
+                if (!item || item.category === 'key' || (item.currency && item.currency !== 'gold') || item.price < 2) return [];
+                return [<button key={entry.itemId} className="btn btn-secondary" onClick={() => sellItem(entry.itemId)}>
+                  Bán {item.name} · {Math.floor(item.price / 2)} vàng
+                </button>];
+              })}
+              <strong>Mua vật phẩm</strong>
               {mods.items
                 .filter(
-                  (i) =>
+                  (i) => i.currency !== 'unavailable' && (
                     i.category === 'consumable' ||
                     i.category === 'capture' ||
-                    i.category === 'equipment'
+                    i.category === 'equipment')
                 )
                 .map((item) => (
                   <div
@@ -1274,7 +1443,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                       <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />
                       <div>
                         <div style={{ fontWeight: 600 }}>{item.name}</div>
-                        <div style={{ fontSize: 10, color: '#fde047' }}>{item.price} Vàng</div>
+                        <div style={{ fontSize: 10, color: '#fde047' }}>{item.price} {item.currency === 'medal' ? 'huy chương' : 'vàng'}</div>
                       </div>
                     </div>
                     <button
@@ -1371,7 +1540,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     {activePetInfo?.name || 'Sủng vật'}: HP {activePet.hp}/{activePet.maxHp}
                   </div>
                 )}
-                {showBattleSwitch ? (
+                {battleInventory ? (
+                  <div style={{ display: 'grid', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
+                    <button className="btn btn-secondary" onClick={() => setBattleInventory(undefined)}>Quay lại</button>
+                    {playerSave.inventory.flatMap(({ itemId, qty }) => {
+                      const item = mods.items.find((entry) => entry.id === itemId && entry.category === battleInventory);
+                      if (!item || qty < 1) return [];
+                      const chance = battleInventory === 'capture'
+                        ? ` · ${Math.round(captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel) * 100)}%` : '';
+                      return [<button key={itemId} className="btn btn-secondary" disabled={!!battleEffect}
+                        onClick={() => handleUseItemInBattle(itemId)}>{item.name} ×{qty}{chance}</button>];
+                    })}
+                  </div>
+                ) : showBattleSwitch ? (
                   <div
                     style={{
                       display: 'flex',
@@ -1405,7 +1586,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                             padding: '4px 8px',
                             fontSize: 11,
                           }}
-                          disabled={idx === 0}
+                          disabled={idx === 0 || slot.hp <= 0 || !!battleEffect}
                           onClick={() => switchActivePet(idx)}
                         >
                           <span>
@@ -1442,21 +1623,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                       </button>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-                      {gameDb.db[1]
-                        .map((row, idx) => ({ row, idx }))
-                        .filter(({ row }) => row[0] === (activePetInfo?.element ?? 0) && row[3] > 0)
-                        .slice(0, 4)
-                        .map(({ row, idx }) => {
-                          const sName = gameDb.chs[row[1]] || `Skill #${idx}`;
+                      {availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0)
+                        .map(({ row, id, name }) => {
+                          const remaining = row[5] - (activePet?.skillUses?.[id] ?? 0);
                           return (
                             <button
-                              key={idx}
+                              key={id}
                               className="btn btn-primary"
                               style={{ padding: '5px 6px', fontSize: 11, justifyContent: 'space-between' }}
-                              onClick={() => handleUseSkill(idx, sName, row[3], row[0])}
+                              disabled={remaining <= 0 || !!battleEffect}
+                              onClick={() => handleUseSkill(id)}
                             >
-                              <span>{sName}</span>
-                              <span style={{ opacity: 0.85 }}>{row[3]}</span>
+                              <span>{name}</span>
+                              <span style={{ opacity: 0.85 }}>{Math.max(0, remaining)}/{row[5]}</span>
                             </button>
                           );
                         })}
@@ -1464,7 +1643,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   </div>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} onClick={handleAttack}>
+                    <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} disabled={!!battleEffect} onClick={() => handleUseSkill()}>
                       Tấn công
                     </button>
                     <button
@@ -1477,26 +1656,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     <button
                       className="btn btn-secondary"
                       style={{ fontSize: 12, padding: '6px' }}
-                      onClick={() => {
-                        const cap = playerSave.inventory.find(
-                          (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'capture'
-                        );
-                        if (cap) handleUseItemInBattle(cap.itemId);
-                        else setBattle({ ...battle, log: 'Hết cầu bắt sủng vật!' });
-                      }}
+                      disabled={!!battleEffect || !!battle.trainerId}
+                      onClick={() => setBattleInventory('capture')}
                     >
                       Bắt Sủng Vật
                     </button>
                     <button
                       className="btn btn-secondary"
                       style={{ fontSize: 12, padding: '6px' }}
-                      onClick={() => {
-                        const heal = playerSave.inventory.find(
-                          (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'consumable'
-                        );
-                        if (heal) handleUseItemInBattle(heal.itemId);
-                        else setBattle({ ...battle, log: 'Hết thuốc hồi máu!' });
-                      }}
+                      disabled={!!battleEffect}
+                      onClick={() => setBattleInventory('consumable')}
                     >
                       Dùng Thuốc
                     </button>
@@ -1510,11 +1679,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     <button
                       className="btn btn-danger"
                       style={{ fontSize: 12, padding: '6px' }}
-                      onClick={() => {
-                        setShowBattleSwitch(false);
-                        setShowBattleSkills(false);
-                        setBattle(null);
-                      }}
+                      disabled={!!battleEffect || !!battle.trainerId}
+                      onClick={fleeBattle}
                     >
                       Chạy trốn
                     </button>
@@ -1545,6 +1711,22 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               <strong>OK / Enter</strong> để chọn hoặc nói chuyện NPC.
             </p>
           </div>
+
+          <button className="btn btn-secondary" disabled={!!battle} onClick={() => setShowQuests((open) => !open)}>
+            {showQuests ? 'Đóng nhật ký' : 'Nhật ký nhiệm vụ'}
+          </button>
+          {showQuests && <div>
+            {mods.npcs.some((npc) => playerSave.questProgress?.[npc.id] && npc.quest)
+              ? mods.npcs.map((npc) => {
+                const status = playerSave.questProgress?.[npc.id];
+                if (!status || !npc.quest) return null;
+                return <p key={npc.id}><strong>{npc.quest.title}</strong><br />
+                  {status === 'active' ? `Đến Map #${npc.quest.targetMapId}`
+                    : status === 'ready' ? `Quay lại gặp ${npc.name} tại Map #${npc.mapId}` : 'Đã hoàn thành'}
+                </p>;
+              })
+              : <p>Chưa nhận nhiệm vụ.</p>}
+          </div>}
 
           {/* Virtual D-Pad */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 48px)', gap: 6, justifyContent: 'center' }}>
@@ -1592,6 +1774,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           <button
             className="btn btn-primary"
             style={{ justifyContent: 'center' }}
+            disabled={!!battle || showQuests || showBag || showShop || showUpgrade}
             onClick={() => {
               setGameScreen('overworld');
               startWildBattle();
@@ -1607,10 +1790,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </label>
             <select
               value={playerSave.mapId}
+              disabled={!!battle}
               onChange={(e) => {
                 setGameScreen('overworld');
                 const nextId = Number(e.target.value);
-                onUpdateSave({ ...playerSave, mapId: nextId, x: 5, y: 5 });
+                void changeMap(nextId, 5, 5, playerSave, false);
               }}
               style={{ width: '100%' }}
             >

@@ -9,6 +9,7 @@ import {
   TileDef,
 } from '../types/game';
 import { loadMap, loadModTiles } from '../services/gameData';
+import { canEnterTile } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 
 interface MapEditorProps {
@@ -31,6 +32,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
   const [targetPortalMap, setTargetPortalMap] = useState<number>(1);
   const [npcName, setNpcName] = useState('NPC Mới');
   const [npcDialog, setNpcDialog] = useState('Xin chào nhà thám hiểm!');
+  const [npcDialogIndex, setNpcDialogIndex] = useState<number>();
+  const [questTitle, setQuestTitle] = useState('');
+  const [questTarget, setQuestTarget] = useState(1);
+  const [questGold, setQuestGold] = useState(100);
+  const [challengePet, setChallengePet] = useState<number>();
+  const [challengeLevel, setChallengeLevel] = useState(5);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = (msg: string) => {
@@ -86,7 +93,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
   }, [mapData, tiles, tileImages, showGrid, mods.portals, mods.npcs]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!mapData || !canvasRef.current) return;
+    if (!mapData || mapData.id !== selectedMapId || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const scaleX = canvasRef.current.width / rect.width;
     const scaleY = canvasRef.current.height / rect.height;
@@ -98,9 +105,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
     if (tx < 0 || ty < 0 || tx >= mapData.width || ty >= mapData.height) return;
 
     if (tool === 'paint') {
-      // Paint on the first grid layer (type 0 or 1)
-      const layerIdx = mapData.layers.findIndex((l) => l && (l.type === 0 || l.type === 1) && l.grid);
-      if (layerIdx === -1) return;
+      const layerIdx = mapData.layers.findIndex((layer) => layer?.type === 1 && layer.grid);
+      if (layerIdx === -1 || !tiles[selectedTileIdx]) return;
       const nextMap: GameMap = structuredClone(mapData);
       nextMap.layers[layerIdx].grid![ty][tx] = selectedTileIdx;
       setMapData(nextMap);
@@ -108,6 +114,10 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
         ...mods,
         editedMaps: { ...mods.editedMaps, [mapData.id]: nextMap },
       });
+    } else if (!canEnterTile(mapData, tx, ty) ||
+      mods.portals.some((portal) => portal.fromMapId === mapData.id && portal.x === tx && portal.y === ty) ||
+      mods.npcs.some((npc) => npc.mapId === mapData.id && npc.x === tx && npc.y === ty)) {
+      notify('Hãy chọn một ô trống có thể đi qua.');
     } else if (tool === 'portal') {
       const newPortal: CustomPortal = {
         id: `p-${Date.now()}`,
@@ -122,6 +132,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
       onUpdateMods({ ...mods, portals: [...mods.portals, newPortal] });
       notify(`Đã đặt Portal tại (${tx},${ty}) -> Map #${targetPortalMap}`);
     } else if (tool === 'npc') {
+      if (questTitle.trim() && questTarget === mapData.id) return notify('Chọn một bản đồ khác cho nhiệm vụ.');
       const newNpc: CustomNpc = {
         id: `npc-${Date.now()}`,
         mapId: mapData.id,
@@ -130,6 +141,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
         name: npcName,
         spriteId: 0,
         dialog: npcDialog,
+        dialogIndex: npcDialogIndex,
+        quest: questTitle.trim() && questTarget !== mapData.id
+          ? { title: questTitle.trim(), targetMapId: questTarget, gold: Math.max(0, Math.floor(questGold)) }
+          : undefined,
+        challenge: challengePet === undefined ? undefined
+          : { petId: challengePet, level: Math.max(1, Math.min(50, Math.floor(challengeLevel))) },
       };
       onUpdateMods({ ...mods, npcs: [...mods.npcs, newNpc] });
       notify(`Đã đặt NPC "${npcName}" tại (${tx},${ty})`);
@@ -235,6 +252,42 @@ export const MapEditor: React.FC<MapEditorProps> = ({ gameDb, mods, onUpdateMods
               Lời thoại
               <textarea rows={2} value={npcDialog} onChange={(e) => setNpcDialog(e.target.value)} />
             </label>
+            <label>
+              Hội thoại từ tab Cốt truyện
+              <select value={npcDialogIndex ?? ''} onChange={(e) => setNpcDialogIndex(e.target.value === '' ? undefined : Number(e.target.value))}>
+                <option value="">Dùng lời thoại riêng</option>
+                {gameDb.npcDialog.map((lines, index) => <option key={index} value={index}>
+                  #{index} {lines.join(' ').slice(0, 50)}
+                </option>)}
+              </select>
+            </label>
+            <label>
+              Tên nhiệm vụ khảo sát (tùy chọn)
+              <input value={questTitle} onChange={(e) => setQuestTitle(e.target.value)} />
+            </label>
+            {questTitle.trim() && <>
+              <label>
+                Bản đồ cần đến
+                <select value={questTarget} onChange={(e) => setQuestTarget(Number(e.target.value))}>
+                  {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id} disabled={map.id === selectedMapId}>Map #{map.id}</option>)}
+                </select>
+              </label>
+              <label>
+                Thưởng vàng
+                <input type="number" min={0} value={questGold} onChange={(e) => setQuestGold(Number(e.target.value))} />
+              </label>
+            </>}
+            <label>
+              Sủng vật đấu tập (tùy chọn)
+              <select value={challengePet ?? ''} onChange={(e) => setChallengePet(e.target.value === '' ? undefined : Number(e.target.value))}>
+                <option value="">Không thách đấu</option>
+                {mods.pets.map((pet) => <option key={pet.id} value={pet.id}>{pet.name}</option>)}
+              </select>
+            </label>
+            {challengePet !== undefined && <label>
+              Cấp sủng vật đấu tập
+              <input type="number" min={1} max={50} value={challengeLevel} onChange={(e) => setChallengeLevel(Number(e.target.value))} />
+            </label>}
           </div>
         )}
 

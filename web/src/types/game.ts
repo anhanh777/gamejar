@@ -38,7 +38,7 @@ export interface MapObject {
 }
 
 export interface MapLayer {
-  type: number; // 0 = ground tiles, 1 = collision/attr, 2+ = objects
+  type: number; // 0 = terrain attributes, 1 = ground tiles, 2+ = objects
   grid?: number[][];
   objects?: MapObject[];
 }
@@ -72,6 +72,9 @@ export interface CustomItem {
   iconIdx?: number;
   iconId?: string;
   isCustom?: boolean;
+  effect?: 'heal' | 'fullHeal' | 'revive' | 'fullRevive' | 'repel' | 'hatch' | 'energy' | 'fullEnergy' | 'restore' | 'fullRestore' | 'support';
+  guaranteedCapture?: boolean;
+  currency?: 'gold' | 'medal' | 'unavailable';
 }
 
 export interface CustomPet {
@@ -105,6 +108,9 @@ export interface CustomNpc {
   name: string;
   spriteId: number;
   dialog: string;
+  dialogIndex?: number;
+  quest?: { title: string; targetMapId: number; gold: number };
+  challenge?: { petId: number; level: number };
 }
 
 export interface PartyPetSlot {
@@ -117,6 +123,7 @@ export interface PartyPetSlot {
   bonusDef?: number;
   bonusHp?: number;
   equippedItemId?: number;
+  skillUses?: Record<number, number>;
 }
 
 export interface PlayerSaveState {
@@ -128,6 +135,13 @@ export interface PlayerSaveState {
   gold: number;
   steps: number;
   eggs?: number;
+  medal?: number;
+  eggWins?: number;
+  hatchedEggs?: number;
+  repelSteps?: number;
+  questProgress?: Record<string, 'active' | 'ready' | 'complete'>;
+  defeatedTrainers?: string[];
+  storedPets?: PartyPetSlot[];
   party: PartyPetSlot[];
   inventory: { itemId: number; qty: number }[];
   savedAt: string;
@@ -149,4 +163,5 @@ export interface StudioModState {
   editedMaps: Record<number, GameMap>;
   editedDialogs: Record<number, string[]>;
   customAssets: Record<string, string>; // key -> dataURL
+  itemSchema?: 2;
 }

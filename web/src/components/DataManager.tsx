@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Download, Upload, RotateCcw, Rocket } from 'lucide-react';
-import { StudioModState } from '../types/game';
-import { resetStudioMods } from '../services/gameData';
+import { GameDatabase, StudioModState } from '../types/game';
+import { normalizeStudioMods, parseStudioMods, resetStudioMods } from '../services/gameData';
 
 interface DataManagerProps {
   mods: StudioModState;
+  gameDb: GameDatabase;
   onUpdateMods: (next: StudioModState) => void;
 }
 
-export const DataManager: React.FC<DataManagerProps> = ({ mods, onUpdateMods }) => {
+export const DataManager: React.FC<DataManagerProps> = ({ mods, gameDb, onUpdateMods }) => {
   const [msg, setMsg] = useState<string | null>(null);
 
   const handleExportMods = () => {
@@ -27,7 +28,7 @@ export const DataManager: React.FC<DataManagerProps> = ({ mods, onUpdateMods }) 
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as StudioModState;
+        const parsed = normalizeStudioMods(parseStudioMods(String(reader.result)), gameDb);
         onUpdateMods(parsed);
         setMsg('Đã nạp gói dữ liệu game thành công!');
       } catch {

@@ -158,7 +158,8 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
                     <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      #{item.id} · {item.category} · {item.price}G
+                #{item.id} · {item.category} · {item.currency === 'unavailable' ? 'Không bán'
+                  : `${item.price} ${item.currency === 'medal' ? 'huy chương' : 'vàng'}`}
                     </div>
                   </div>
                 </div>

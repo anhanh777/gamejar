@@ -49,28 +49,31 @@ export function App() {
   const [playerSave, setPlayerSave] = useState<PlayerSaveState>(() => loadPlayerSave());
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     loadGameDatabase().then((db) => {
       setGameDb(db);
       setMods(loadStudioMods(db));
-    });
+    }).catch(() => setLoadFailed(true));
   }, []);
 
   const handleUpdateMods = (next: StudioModState) => {
-    setMods(next);
     saveStudioMods(next);
+    setMods(next);
   };
 
   const handleUpdateSave = (next: PlayerSaveState) => {
-    setPlayerSave(next);
     savePlayerSave(next);
+    setPlayerSave(next);
   };
 
   if (!gameDb || !mods) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-        <p style={{ color: 'var(--text-muted)' }}>Đang tải dữ liệu game đã giải mã...</p>
+        {loadFailed
+          ? <button className="btn btn-primary" onClick={() => window.location.reload()}>Tải lại dữ liệu game</button>
+          : <p style={{ color: 'var(--text-muted)' }}>Đang tải dữ liệu game đã giải mã...</p>}
       </div>
     );
   }
@@ -167,7 +170,7 @@ export function App() {
           <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />
         )}
         {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
-        {activeTab === 'data' && <DataManager mods={mods} onUpdateMods={handleUpdateMods} />}
+        {activeTab === 'data' && <DataManager gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />}
       </main>
     </div>
   );
