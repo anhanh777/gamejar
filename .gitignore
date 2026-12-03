@@ -1,0 +1,11 @@
+# Dependencies & Build outputs
+node_modules/
+web/node_modules/
+web/dist/
+.DS_Store
+*.log
+
+# Large intermediate / third-party tools
+tools/cfr.jar
+raw_unpacked/
+extracted/

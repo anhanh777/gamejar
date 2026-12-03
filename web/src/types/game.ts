@@ -1,0 +1,138 @@
+export type ScreenScaleMode = '1x' | '2x' | '3x' | 'fit';
+
+export type StudioTab =
+  | 'player'
+  | 'items'
+  | 'pets'
+  | 'maps'
+  | 'scripts'
+  | 'assets'
+  | 'data';
+
+export interface GameEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  version: string;
+  nativeWidth: number;
+  nativeHeight: number;
+  iconUrl: string;
+  coverUrl: string;
+  description: string;
+  playable: boolean;
+}
+
+export interface TileDef {
+  imgSlot: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface MapObject {
+  tileIdx: number;
+  x: number;
+  y: number;
+  transform: number;
+}
+
+export interface MapLayer {
+  type: number; // 0 = ground tiles, 1 = collision/attr, 2+ = objects
+  grid?: number[][];
+  objects?: MapObject[];
+}
+
+export interface GameMap {
+  id: number;
+  version: number;
+  tilesetId: number;
+  width: number;
+  height: number;
+  tileSize: number;
+  layers: MapLayer[];
+}
+
+export interface MapSummary {
+  id: number;
+  tilesetId: number;
+  width: number;
+  height: number;
+  tileSize: number;
+  layerCount: number;
+}
+
+export interface CustomItem {
+  id: number;
+  category: 'consumable' | 'capture' | 'equipment' | 'key';
+  name: string;
+  description: string;
+  price: number;
+  power: number;
+  iconId?: string;
+  isCustom?: boolean;
+}
+
+export interface CustomPet {
+  id: number;
+  name: string;
+  element: number;
+  hp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  spriteId: number;
+  isCustom?: boolean;
+}
+
+export interface CustomPortal {
+  id: string;
+  fromMapId: number;
+  x: number;
+  y: number;
+  toMapId: number;
+  toX: number;
+  toY: number;
+  label: string;
+}
+
+export interface CustomNpc {
+  id: string;
+  mapId: number;
+  x: number;
+  y: number;
+  name: string;
+  spriteId: number;
+  dialog: string;
+}
+
+export interface PlayerSaveState {
+  playerName: string;
+  mapId: number;
+  x: number;
+  y: number;
+  direction: 'down' | 'up' | 'left' | 'right';
+  gold: number;
+  steps: number;
+  party: { petId: number; level: number; hp: number; maxHp: number; exp: number }[];
+  inventory: { itemId: number; qty: number }[];
+  savedAt: string;
+}
+
+export interface GameDatabase {
+  chs: string[];
+  npcDialog: string[][];
+  db: number[][][];
+  modInfo: number[][];
+  mapIndex: MapSummary[];
+}
+
+export interface StudioModState {
+  items: CustomItem[];
+  pets: CustomPet[];
+  portals: CustomPortal[];
+  npcs: CustomNpc[];
+  editedMaps: Record<number, GameMap>;
+  editedDialogs: Record<number, string[]>;
+  customAssets: Record<string, string>; // key -> dataURL
+}

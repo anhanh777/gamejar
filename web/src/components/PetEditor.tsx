@@ -1,0 +1,235 @@
+import React, { useState } from 'react';
+import { Plus, Search, UserPlus } from 'lucide-react';
+import { CustomPet, PlayerSaveState, StudioModState } from '../types/game';
+
+interface PetEditorProps {
+  mods: StudioModState;
+  playerSave: PlayerSaveState;
+  onUpdateMods: (next: StudioModState) => void;
+  onUpdateSave: (next: PlayerSaveState) => void;
+}
+
+const ELEMENTS = ['Hỏa', 'Thủy', 'Mộc', 'Thổ', 'Lôi', 'Phong', 'Ánh Sáng', 'Bóng Tối'];
+
+export const PetEditor: React.FC<PetEditorProps> = ({
+  mods,
+  playerSave,
+  onUpdateMods,
+  onUpdateSave,
+}) => {
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<number>(mods.pets[0]?.id ?? 0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2000);
+  };
+
+  const filtered = mods.pets.filter((p) =>
+    p.name.toLowerCase().includes(search.toLowerCase())
+  );
+  const selected = mods.pets.find((p) => p.id === selectedId) ?? filtered[0];
+
+  const handleField = (field: keyof CustomPet, value: string | number) => {
+    if (!selected) return;
+    onUpdateMods({
+      ...mods,
+      pets: mods.pets.map((p) => (p.id === selected.id ? { ...p, [field]: value } : p)),
+    });
+  };
+
+  const handleAddPet = () => {
+    const maxId = mods.pets.reduce((m, p) => Math.max(m, p.id), 0);
+    const newPet: CustomPet = {
+      id: maxId + 1,
+      name: `Sủng Vật Mới #${maxId + 1}`,
+      element: 0,
+      hp: 180,
+      atk: 35,
+      def: 25,
+      spd: 28,
+      spriteId: 86,
+      isCustom: true,
+    };
+    onUpdateMods({ ...mods, pets: [newPet, ...mods.pets] });
+    setSelectedId(newPet.id);
+    notify('Đã tạo sủng vật mới!');
+  };
+
+  const handleAddToParty = (pet: CustomPet) => {
+    onUpdateSave({
+      ...playerSave,
+      party: [
+        ...playerSave.party,
+        { petId: pet.id, level: 5, hp: pet.hp, maxHp: pet.hp, exp: 0 },
+      ],
+    });
+    notify(`Đã thêm ${pet.name} vào đội hình!`);
+  };
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
+      <div
+        style={{
+          background: 'var(--bg-panel)',
+          border: '1px solid var(--border)',
+          borderRadius: 12,
+          padding: 14,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          maxHeight: '75vh',
+        }}
+      >
+        <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleAddPet}>
+          <Plus size={16} /> Tạo Sủng Vật Mới
+        </button>
+
+        <div style={{ position: 'relative' }}>
+          <Search
+            size={15}
+            style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-muted)' }}
+          />
+          <input
+            placeholder="Tìm sủng vật..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ width: '100%', paddingLeft: 32 }}
+          />
+        </div>
+
+        <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+          {filtered.map((pet) => (
+            <button
+              key={pet.id}
+              onClick={() => setSelectedId(pet.id)}
+              style={{
+                textAlign: 'left',
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: selected?.id === pet.id ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
+                border: selected?.id === pet.id ? '1px solid var(--accent)' : '1px solid transparent',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{pet.name}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  #{pet.id} · Hệ {ELEMENTS[pet.element] ?? pet.element} · HP {pet.hp}
+                </div>
+              </div>
+              {pet.isCustom && <span className="badge">Mới</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div
+        style={{
+          background: 'var(--bg-panel)',
+          border: '1px solid var(--border)',
+          borderRadius: 12,
+          padding: 24,
+        }}
+      >
+        {toast && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: '8px 12px',
+              background: 'rgba(34,197,94,0.15)',
+              border: '1px solid var(--success)',
+              borderRadius: 8,
+              fontSize: 13,
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
+        {selected && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700 }}>{selected.name}</h2>
+              <button className="btn btn-primary" onClick={() => handleAddToParty(selected)}>
+                <UserPlus size={15} /> Thêm vào đội hình
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Tên Sủng Vật
+                <input
+                  value={selected.name}
+                  onChange={(e) => handleField('name', e.target.value)}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Hệ (Element)
+                <select
+                  value={selected.element}
+                  onChange={(e) => handleField('element', Number(e.target.value))}
+                >
+                  {ELEMENTS.map((el, idx) => (
+                    <option key={idx} value={idx}>
+                      {el}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                HP Cơ Bản
+                <input
+                  type="number"
+                  value={selected.hp}
+                  onChange={(e) => handleField('hp', Number(e.target.value))}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Tấn Công (ATK)
+                <input
+                  type="number"
+                  value={selected.atk}
+                  onChange={(e) => handleField('atk', Number(e.target.value))}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Phòng Thủ (DEF)
+                <input
+                  type="number"
+                  value={selected.def}
+                  onChange={(e) => handleField('def', Number(e.target.value))}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Tốc Độ (SPD)
+                <input
+                  type="number"
+                  value={selected.spd}
+                  onChange={(e) => handleField('spd', Number(e.target.value))}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                Sprite ID (spr_*)
+                <input
+                  type="number"
+                  value={selected.spriteId}
+                  onChange={(e) => handleField('spriteId', Number(e.target.value))}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
