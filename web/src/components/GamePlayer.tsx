@@ -427,7 +427,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (battleEffect.type === 'attack') {
         if (skillEffectSprite && skillEffectSprite.def.frames && skillEffectSprite.def.frames.length > 0) {
           const frameCount = skillEffectSprite.def.frames.length;
-          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, 175, 76);
+          // Skill sprites (262..268) are anchored with negative oy (~ -90), so draw anchored at y=118 to center over enemy at y=76
+          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, 175, 118);
         } else {
           const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
           if (fireImg) {
@@ -665,15 +666,31 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
   };
 
-  const handleUseSkill = async (skillId: number, skillName: string, skillPower: number) => {
+  const ELEMENT_SKILL_SPRITES: Record<number, number> = {
+    0: 262, // Hỏa
+    1: 265, // Mộc
+    2: 264, // Thổ
+    3: 266, // Thủy
+    4: 267, // Điện
+    5: 268, // Quỷ
+    6: 263, // Phong
+  };
+
+  const handleUseSkill = async (
+    skillId: number,
+    skillName: string,
+    skillPower: number,
+    skillElement?: number
+  ) => {
     if (!battle || battleEffect) return;
     setShowBattleSkills(false);
-    const fxSprite = await loadFullSprite(186 + skillId);
-    setSkillEffectSprite(fxSprite);
-    setBattleEffect({ type: 'attack', step: 0 });
-
     const active = playerSave.party[0];
     const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
+    const el = skillElement ?? myPet?.element ?? 0;
+    const fxSpriteId = ELEMENT_SKILL_SPRITES[el] ?? 262;
+    const fxSprite = await loadFullSprite(fxSpriteId);
+    setSkillEffectSprite(fxSprite);
+    setBattleEffect({ type: 'attack', step: 0 });
     const baseAtk = (myPet?.atk ?? 20) + (active?.level ?? 1) * 3 + (active?.bonusAtk ?? 0);
     const dmg = Math.max(
       14,
@@ -1436,7 +1453,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                               key={idx}
                               className="btn btn-primary"
                               style={{ padding: '5px 6px', fontSize: 11, justifyContent: 'space-between' }}
-                              onClick={() => handleUseSkill(idx, sName, row[3])}
+                              onClick={() => handleUseSkill(idx, sName, row[3], row[0])}
                             >
                               <span>{sName}</span>
                               <span style={{ opacity: 0.85 }}>{row[3]}</span>

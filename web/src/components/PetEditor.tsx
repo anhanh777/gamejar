@@ -10,7 +10,7 @@ interface PetEditorProps {
   onUpdateSave: (next: PlayerSaveState) => void;
 }
 
-const ELEMENTS = ['Hỏa', 'Thủy', 'Mộc', 'Thổ', 'Lôi', 'Phong', 'Ánh Sáng', 'Bóng Tối'];
+const ELEMENTS = ['Hỏa', 'Mộc', 'Thổ', 'Thủy', 'Điện', 'Quỷ', 'Phong'];
 
 export const PetEditor: React.FC<PetEditorProps> = ({
   mods,
