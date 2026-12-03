@@ -165,8 +165,20 @@ summary { cursor: pointer; }
 .health progress::-webkit-progress-value { background: currentColor; }
 .health progress::-moz-progress-bar { background: currentColor; }
 .health-enemy { color: var(--danger); }
-.action-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
-.battle-controls { display: grid; gap: 8px; }
+.action-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.battle-controls { display: grid; gap: 6px; min-width: 0; }
+.battle-moves { position: relative; min-width: 0; }
+.battle-move-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(96px,1fr); gap: 5px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
+.battle-move { position: relative; min-width: 0; }
+.battle-move-button { display: grid; grid-template-rows: 34px 1fr auto; justify-items: center; align-items: center; gap: 2px; width: 100%; height: 100%; min-height: 77px; padding: 4px 3px; background: #1e3048; border: 1px solid #45617c; border-radius: 8px; font-size: 12px; line-height: 1.15; }
+.battle-move-button[data-basic="true"] { background: #673718; border-color: #d48246; }
+.battle-move-button:hover, .battle-move-button:focus-visible { border-color: var(--info); outline-offset: -2px; }
+.battle-move-button[aria-disabled="true"] { opacity: .52; cursor: not-allowed; }
+.battle-move-image { display: grid; place-items: center; width: 34px; height: 34px; color: #e5f4fd; }
+.battle-move-info { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: #b1cce5; }
+.battle-move-info:hover, .battle-move-info:focus-visible { background: #0d1b2d; outline-offset: -2px; }
+.battle-move-tooltip { position: absolute; z-index: 3; inset: auto auto calc(100% + 5px) 0; width: max-content; max-width: min(100%,390px); padding: 7px 10px; color: #f8fafc; background: #0b1220; border: 1px solid var(--info); border-radius: 8px; font-size: 12px; pointer-events: none; }
+.battle-move-tooltip p { color: #c1d4e7; }
 .battle-log { font-size: 13px; }
 .battle-log details { margin-top: 6px; color: var(--text-muted); }
 .battle-log ol { max-height: 56px; overflow: auto; padding-left: 22px; }
@@ -175,8 +187,8 @@ summary { cursor: pointer; }
 .game-card-grid > .muted { grid-column: 1 / -1; }
 .play-list-button, .game-row, .quest-row { display: flex; align-items: center; gap: 9px; min-width: 0; width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-card); text-align: left; }
 .game-card-grid :is(.play-list-button,.game-row,.quest-row) { display: grid; grid-template-columns: auto minmax(0,1fr); align-content: start; }
-.game-card-grid :is(.quest-row,.game-row:not(:has(> canvas, > img, > .game-card-icon)),.play-list-button:not(:has(> canvas, > img, > .game-card-icon))) { grid-template-columns: minmax(0,1fr); }
-.game-card-grid :is(.quest-row > *, .game-row > .badge, .game-row > .btn, .play-list-button > b, .skill-description) { grid-column: 1 / -1; }
+.game-card-grid :is(.quest-row,.game-row:not(:has(> canvas, > img)),.play-list-button:not(:has(> canvas, > img))) { grid-template-columns: minmax(0,1fr); }
+.game-card-grid :is(.quest-row > *, .game-row > .badge, .game-row > .btn, .play-list-button > b) { grid-column: 1 / -1; }
 .game-card-grid :is(.badge, .quest-row > p) { justify-self: start; }
 .play-list-button:hover:not(:disabled) { border-color: var(--info); }
 .play-list-button > span, .game-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -184,15 +196,7 @@ summary { cursor: pointer; }
 .play-list-button b, .game-row > button { flex: none; }
 .quest-row { flex-wrap: wrap; }
 .quest-row p { width: 100%; }
-.game-card-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: #0b1220; color: var(--info); }
-.skill-icon[data-element="0"] { color: #fb923c; }
-.skill-icon[data-element="1"] { color: #86efac; }
-.skill-icon[data-element="2"] { color: #f1ba84; }
-.skill-icon[data-element="3"] { color: #7dd3fc; }
-.skill-icon[data-element="4"] { color: #fde047; }
-.skill-icon[data-element="5"] { color: #d8b4fe; }
-.skill-icon[data-element="6"] { color: #99f6e4; }
-.skill-description, .locked-skills { color: var(--text-muted); font-size: 12px; }
+.locked-skills { color: var(--text-muted); font-size: 12px; }
 .locked-skills summary { cursor: pointer; padding: 4px 0; }
 .locked-skills[open] .game-card-grid { margin-top: 6px; }
 .game-sheet.game-sheet-inside { position: absolute; inset: 12px; z-index: 5; width: auto; height: auto; max-height: none; margin: 0; border: 2px solid #f59e0b; border-radius: 10px; background: #0f172af5; color: var(--text-main); padding: 0; overflow: auto; overscroll-behavior: contain; }

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, CircleDot, Droplet, Flame, FlaskConical, Footprints, Hand, Heart, House,
-  Leaf, LockKeyhole, Menu, Minus, Mountain, Play, Plus, Repeat2, ShoppingBag, Skull, Wind, X, Zap,
+  BookOpen, CircleDot, FlaskConical, Footprints, Hand, Heart, House,
+  Menu, Minus, Play, Plus, Repeat2, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -19,6 +19,7 @@ import {
   CustomNpc,
   CustomPet,
   GameMap,
+  PartyPetSlot,
   PlayerSaveState,
   StudioModState,
   TileDef,
@@ -32,6 +33,7 @@ import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { PetUpgradeOverlay } from './PetUpgradeOverlay';
 import { SpritePreview } from './SpritePreview';
+import { BattleMove, BattleMoveBar } from './BattleMoveBar';
 
 interface GamePlayerProps {
   gameDb: GameDatabase;
@@ -51,7 +53,11 @@ const BATTLE_WIDTH = 384;
 const BATTLE_HEIGHT = 152;
 const PLAYER_ANCHOR = { x: 105, y: 127 };
 const ENEMY_ANCHOR = { x: 282, y: 113 };
-const SKILL_ICONS = [Flame, Leaf, Mountain, Droplet, Zap, Skull, Wind];
+const ELEMENT_SKILL_SPRITES = [262, 265, 264, 266, 267, 268, 263];
+const ELEMENT_COLORS = ['#ff8c4b', '#a3ef76', '#e6b380', '#75dafd', '#ffe85e', '#d3a0fa', '#a2f5e4'];
+const SKILL_AILMENTS = { 0: 'burn', 1: 'stun', 2: 'bind', 10: 'stun' } as const;
+const skillAilment = (row?: number[]) => row?.[6] === 2 ? SKILL_AILMENTS[row[7] as keyof typeof SKILL_AILMENTS] : undefined;
+const burnDamage = (maxHp: number) => Math.max(1, Math.floor(maxHp * 0.05));
 
 type GameScreen = 'title' | 'overworld' | 'help';
 const WORLD_MENU = [
@@ -74,6 +80,15 @@ interface BattleState {
   trainerId?: string;
   captureIcon?: number;
   ailment?: { type: 'burn' | 'bind' | 'stun'; rounds: number };
+}
+
+interface BattleHit {
+  damage: number;
+  guard?: boolean;
+  color?: string;
+  sprite?: LoadedSprite;
+  status?: NonNullable<BattleState['ailment']>['type'];
+  target: 'ally' | 'enemy';
 }
 
 export const GamePlayer: React.FC<GamePlayerProps> = ({
@@ -118,16 +133,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [npcSprites, setNpcSprites] = useState<Record<number, LoadedSprite | null>>({});
   const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
-  const [skillEffectSprite, setSkillEffectSprite] = useState<LoadedSprite | null>(null);
+  const [skillArt, setSkillArt] = useState<{ id: number; sprite: LoadedSprite }>();
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
-  const [fxImgs, setFxImgs] = useState<{ fire: HTMLImageElement[]; star: HTMLImageElement[] }>({
-    fire: [],
-    star: [],
-  });
+  const [stars, setStars] = useState<HTMLImageElement[]>([]);
   const [battleEffect, setBattleEffect] = useState<{
     type: 'attack' | 'capture' | 'heal';
     step: number;
     caught?: boolean;
+    hit?: BattleHit;
   } | null>(null);
   const [animTick, setAnimTick] = useState(0);
 
@@ -136,9 +149,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [worldMenu, setWorldMenu] = useState<WorldMenu | null>(null);
   const [battleHistory, setBattleHistory] = useState<string[]>([]);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
-  const [showBattleSkills, setShowBattleSkills] = useState(false);
   const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
   const [battle, setBattle] = useState<BattleState | null>(null);
+  const activePet = playerSave.party[0];
+  const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
+  const skillArtId = battle ? ELEMENT_SKILL_SPRITES[activePetInfo?.element ?? -1] : undefined;
+  const skillSprite = skillArt?.id === skillArtId ? skillArt?.sprite : undefined;
+  useEffect(() => {
+    if (skillArtId === undefined) return;
+    let cancelled = false;
+    void loadFullSprite(skillArtId).then((sprite) => {
+      if (!cancelled && sprite) setSkillArt({ id: skillArtId, sprite });
+    });
+    return () => { cancelled = true; };
+  }, [skillArtId]);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const battleLog = battle?.log;
   useEffect(() => {
@@ -161,8 +185,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     showToast(`Đã đổi ${petName} ra trận!`);
     if (battle) {
       setShowBattleSwitch(false);
-      setBattleEffect({ type: 'attack', step: 0 });
       const result = counterattack(nextSave, battle);
+      setBattleEffect({ type: 'attack', step: 0, hit: { damage: Math.min(chosen.hp, result.damage), target: 'ally' } });
       commitTurn(result.save, battle, `Đổi sang ${petName}. Địch gây ${result.damage} sát thương.`);
     } else {
       onUpdateSave(nextSave);
@@ -262,10 +286,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         i.onload = () => res(i);
         i.src = src;
       });
-    Promise.all([
-      Promise.all(['fire0', 'fire1', 'fire2'].map((n) => loadTex(`/assets/tex/${n}.png`))),
-      Promise.all(['star0', 'star1', 'star2', 'star3'].map((n) => loadTex(`/assets/tex/${n}.png`))),
-    ]).then(([fire, star]) => setFxImgs({ fire, star }));
+    Promise.all(['star0', 'star1', 'star2', 'star3'].map((n) => loadTex(`/assets/tex/${n}.png`))).then(setStars);
   }, []);
 
   // Animation ticker (~5.5 FPS like J2ME sprite anim)
@@ -430,7 +451,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
     if (enemySprite) {
       const shakeX =
-        battleEffect?.type === 'attack' && battleEffect.step >= 3 && battleEffect.step <= 7
+        battleEffect?.hit?.target === 'enemy' && !battleEffect.hit.guard && battleEffect.step >= 3 && battleEffect.step <= 7
           ? (battleEffect.step % 2 === 0 ? -4 : 4)
           : 0;
       const hideForCapture = battleEffect?.type === 'capture' && battleEffect.caught && battleEffect.step >= 6;
@@ -439,27 +460,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       }
     }
     if (myPetSprite) {
-      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x, PLAYER_ANCHOR.y, true);
+      const step = battleEffect?.step ?? 0;
+      const lunging = battleEffect?.hit?.target === 'enemy' && !battleEffect.hit.guard && !battleEffect.hit.color;
+      const shift = lunging && step <= 5 ? Math.round(Math.sin(Math.PI * step / 5) * 22) : 0;
+      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + shift, PLAYER_ANCHOR.y, true);
     }
 
     // Draw Battle Effects (attack fire, capture ball throw, heal stars)
     if (battleEffect) {
       const s = battleEffect.step;
       if (battleEffect.type === 'attack') {
-        if (skillEffectSprite && skillEffectSprite.def.frames && skillEffectSprite.def.frames.length > 0) {
-          const frameCount = skillEffectSprite.def.frames.length;
-          // The skill sprite's own negative offset places it above the target anchor.
-          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, ENEMY_ANCHOR.x, ENEMY_ANCHOR.y + 42);
-        } else {
-          const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
-          if (fireImg) {
-            ctx.drawImage(fireImg, ENEMY_ANCHOR.x - 27, ENEMY_ANCHOR.y - 44, 54, 54);
-          }
-          const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
-          if (starImg && s >= 2) {
-            ctx.drawImage(starImg, ENEMY_ANCHOR.x - 13, ENEMY_ANCHOR.y - 30, 28, 28);
-          }
-        }
+        if (battleEffect.hit) drawBattleHit(ctx, battleEffect.hit, s);
       } else if (battleEffect.type === 'capture') {
         const icon = battle.captureIcon ?? 25;
         const ballSx = (icon % 8) * 14;
@@ -477,21 +488,21 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           if (itemSheetImg) {
             ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, ENEMY_ANCHOR.x - 10 + wobble, ENEMY_ANCHOR.y - 22, 20, 20);
           }
-          const spark = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+          const spark = stars[s % stars.length];
           if (spark) {
             ctx.drawImage(spark, ENEMY_ANCHOR.x - 23, ENEMY_ANCHOR.y - 38, 18, 18);
             ctx.drawImage(spark, ENEMY_ANCHOR.x + 9, ENEMY_ANCHOR.y - 34, 18, 18);
           }
         }
       } else if (battleEffect.type === 'heal') {
-        const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+        const starImg = stars[s % stars.length];
         if (starImg) {
           ctx.drawImage(starImg, PLAYER_ANCHOR.x - 15, PLAYER_ANCHOR.y - 18 - s * 3, 24, 24);
           ctx.drawImage(starImg, PLAYER_ANCHOR.x + 7, PLAYER_ANCHOR.y - 11 - s * 3, 20, 20);
         }
       }
     }
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs, itemSheetImg, skillEffectSprite]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, stars, itemSheetImg]);
 
   const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
@@ -701,16 +712,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [movePlayer, handleActionA, gameScreen, battle, dialogText]);
 
-  const ELEMENT_SKILL_SPRITES: Record<number, number> = {
-    0: 262, // Hỏa
-    1: 265, // Mộc
-    2: 264, // Thổ
-    3: 266, // Thủy
-    4: 267, // Điện
-    5: 268, // Quỷ
-    6: 263, // Phong
-  };
-
   const finishBattle = (message: string, delay = 0) => {
     battleAction.current = true;
     const finish = () => {
@@ -718,7 +719,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setBattle(null);
       setBattleEffect(null);
       setBattleInventory(undefined);
-      setShowBattleSkills(false);
       setShowBattleSwitch(false);
       battleAction.current = false;
       showToast(message);
@@ -764,6 +764,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
   };
 
+  const moveDamage = (slot: PartyPetSlot, own?: CustomPet, enemy?: CustomPet, power = 75) => {
+    if (power === 0) return 0;
+    const item = mods.items.find((entry) => entry.id === slot.equippedItemId && entry.category === 'equipment');
+    const { atk } = petStats(own?.atk ?? 20, own?.def ?? 0, slot, item);
+    return Math.max(1, Math.round((atk * power / 100 - (enemy?.def ?? 0) / 3)
+      * elementalMultiplier(own?.element ?? -1, enemy?.element ?? -1)));
+  };
+
   const handleUseSkill = (skillId?: number) => {
     if (!battle || battleEffect || battleAction.current) return;
     const active = playerSave.party[0];
@@ -773,18 +781,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const skill = skillId === undefined ? undefined
       : skillsForElement(myPet?.element).find((entry) => entry.id === skillId && active.level >= entry.requiredLevel);
     if (skillId !== undefined && (!skill || (active.skillUses?.[skill.id] ?? 0) >= skill.row[5])) return;
-    setShowBattleSkills(false);
-    setSkillEffectSprite(null);
-    setBattleEffect({ type: 'attack', step: 0 });
-    const effect = ELEMENT_SKILL_SPRITES[myPet?.element ?? 0] ?? 262;
-    void loadFullSprite(effect).then(setSkillEffectSprite);
-
     const guard = skill?.row[3] === 0;
-    const ailmentTypes = { 0: 'burn', 1: 'stun', 2: 'bind', 10: 'stun' } as const;
-    const ailmentType = skill?.row[6] === 2 ? ailmentTypes[skill.row[7] as keyof typeof ailmentTypes] : undefined;
-    const ailment = ailmentType && (ailmentType !== 'stun' || Math.random() * 100 < (skill?.row[8] ?? 0))
-      ? { type: ailmentType, rounds: ailmentType === 'stun' ? 1 : 3 }
-      : battle.ailment;
+    const ailmentType = skillAilment(skill?.row);
+    const inflicted = ailmentType && (ailmentType !== 'stun' || Math.random() * 100 < (skill?.row[8] ?? 0))
+      ? { type: ailmentType, rounds: ailmentType === 'stun' ? 1 : 3 } : undefined;
+    const ailment = inflicted ?? battle.ailment;
     const faster = (myPet?.spd ?? 0) + active.level >= (enemy?.spd ?? 0) + battle.enemyLevel;
     let save = playerSave;
     let counter = 0;
@@ -793,6 +794,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       save = result.save;
       counter = result.damage;
       if (save.party[0].hp === 0) {
+        setBattleEffect({ type: 'attack', step: 0, hit: { damage: active.hp, target: 'ally' } });
         commitTurn(save, battle, 'Địch ra đòn trước.');
         return;
       }
@@ -801,13 +803,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const slot = save.party[0];
       save = { ...save, party: [{ ...slot, skillUses: { ...slot.skillUses, [skill.id]: (slot.skillUses?.[skill.id] ?? 0) + 1 } }, ...save.party.slice(1)] };
     }
-    const item = mods.items.find((entry) => entry.id === active.equippedItemId && entry.category === 'equipment');
-    const { atk } = petStats(myPet?.atk ?? 20, myPet?.def ?? 0, active, item);
-    const defense = (enemy?.def ?? 0) / 3;
-    const damage = guard ? 0 : Math.max(1, Math.round((atk * (skill?.row[3] ?? 75) / 100 - defense)
-      * elementalMultiplier(myPet?.element ?? -1, enemy?.element ?? -1)));
-    const burn = ailment?.type === 'burn' ? Math.max(1, Math.floor(battle.enemyMaxHp * 0.05)) : 0;
+    const damage = moveDamage(active, myPet, enemy, skill?.row[3]);
+    const burn = ailment?.type === 'burn' ? burnDamage(battle.enemyMaxHp) : 0;
     const enemyHp = Math.max(0, battle.enemyHp - damage - burn);
+    setBattleEffect({ type: 'attack', step: 0, hit: {
+      target: guard ? 'ally' : 'enemy', guard, damage: battle.enemyHp - enemyHp,
+      sprite: skill && !guard ? skillSprite : undefined,
+      color: skill ? ELEMENT_COLORS[skill.row[0]] : undefined,
+      status: inflicted?.type,
+    } });
 
     if (enemyHp === 0) {
       const gold = battle.enemyLevel * 25;
@@ -889,8 +893,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
     const chance = Math.min(0.9, Math.max(0.2, 0.65 + ((own?.spd ?? 0) - (enemy?.spd ?? 0)) / 100));
     if (Math.random() < chance) return finishBattle('Đã chạy thoát.');
-    setBattleEffect({ type: 'attack', step: 0 });
     const result = counterattack(playerSave, battle);
+    setBattleEffect({ type: 'attack', step: 0, hit: { damage: Math.min(active?.hp ?? 0, result.damage), target: 'ally' } });
     commitTurn(result.save, battle, 'Chạy trốn thất bại. Địch gây ' + result.damage + ' sát thương.');
   };
 
@@ -923,11 +927,27 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     reader.readAsText(file);
   };
 
-  const activePet = playerSave.party[0];
-  const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
-  const battleSkills = showBattleSkills ? skillsForElement(activePetInfo?.element) : [];
+  const battleSkills = battle ? skillsForElement(activePetInfo?.element) : [];
   const lockedBattleSkills = battleSkills.filter(({ requiredLevel }) => requiredLevel > (activePet?.level ?? 0));
-  const SkillIcon = SKILL_ICONS[activePetInfo?.element ?? -1] ?? Swords;
+  const enemyInfo = battle ? mods.pets.find((pet) => pet.id === battle.enemyPetId) : undefined;
+  const battleMoves: BattleMove[] = battle && activePet ? [
+    { name: 'Đánh thường', damage: Math.min(battle.enemyHp, moveDamage(activePet, activePetInfo, enemyInfo)), detail: 'Đòn đánh cơ bản, không dùng lượt kỹ năng.' },
+    ...battleSkills.filter(({ requiredLevel }) => requiredLevel <= activePet.level).map(({ row, id, name }, index) => {
+      const guard = row[3] === 0;
+      const ailment = skillAilment(row);
+      const effects = [];
+      if (guard) effects.push('Giảm 50% sát thương khi bị đánh trong lượt này.');
+      if (ailment === 'burn') effects.push(`Gây bỏng, trừ thêm ${burnDamage(battle.enemyMaxHp)} HP mỗi lượt trong 3 lượt, tính từ lượt trúng đòn.`);
+      if (ailment === 'bind') effects.push('Trói trong 3 lượt, giảm 25% sát thương địch khi hiệu ứng có tác dụng.');
+      if (ailment === 'stun') effects.push(`${row[8]}% cơ hội làm choáng trong lượt này khi ra đòn trước.`);
+      return {
+        id, name, guard, frame: index + 1,
+        damage: Math.min(battle.enemyHp, moveDamage(activePet, activePetInfo, enemyInfo, row[3])),
+        detail: effects.join(' ') || 'Gây sát thương trực tiếp lên đối thủ.',
+        remaining: Math.max(0, row[5] - (activePet.skillUses?.[id] ?? 0)),
+      };
+    }),
+  ] : [];
   const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
   const quests = mods.npcs.flatMap((npc) => {
     const status = playerSave.questProgress?.[npc.id];
@@ -1015,11 +1035,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </div>
             <div className="section-heading">
               <h2>{battleInventory === 'capture' ? 'Chọn cầu bắt' : battleInventory === 'consumable' ? 'Chọn vật phẩm'
-                : showBattleSkills ? 'Chọn kỹ năng' : showBattleSwitch ? 'Chọn sủng vật' : 'Chọn hành động'}</h2>
-              {(battleInventory || showBattleSkills || showBattleSwitch) &&
+                : showBattleSwitch ? 'Chọn sủng vật' : 'Ra đòn'}</h2>
+              {(battleInventory || showBattleSwitch) &&
                 <button className="btn btn-quiet" onClick={() => {
                   setBattleInventory(undefined);
-                  setShowBattleSkills(false);
                   setShowBattleSwitch(false);
                 }}>Quay lại</button>}
             </div>
@@ -1046,40 +1065,24 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   </button>;
                 })}
               </div>
-            ) : showBattleSkills ? (
-              <div className="game-list">
-                <div className="game-card-grid">
-                {battleSkills.filter(({ requiredLevel }) => requiredLevel <= (activePet?.level ?? 0)).map(({ row, id, name }) => {
-                  const remaining = Math.max(0, row[5] - (activePet?.skillUses?.[id] ?? 0));
-                  return <button key={id} className="play-list-button" disabled={!remaining || Boolean(battleEffect)}
-                    onClick={() => handleUseSkill(id)}>
-                    <span className="game-card-icon skill-icon" data-element={row[0]}><SkillIcon size={20} aria-hidden="true" /></span>
-                    <span><strong>{name}</strong><small>Còn {remaining}/{row[5]} lượt</small></span>
-                    <small className="skill-description">{gameDb.chs[row[2]]}</small>
-                  </button>;
-                })}
-                </div>
-                {!battleSkills.length && <p className="muted">Sủng vật chưa có kỹ năng khả dụng.</p>}
-                {!!lockedBattleSkills.length && <details className="locked-skills">
-                  <summary>Kỹ năng chưa mở ({lockedBattleSkills.length})</summary>
-                  <div className="game-card-grid">
-                    {lockedBattleSkills.map(({ id, name, requiredLevel }) => <div className="game-row" key={id}>
-                      <span className="game-card-icon"><LockKeyhole size={17} aria-hidden="true" /></span>
-                      <div><strong>{name}</strong><small>Mở ở cấp {requiredLevel}</small></div>
-                    </div>)}
-                  </div>
-                </details>}
-              </div>
             ) : (
               <div className="battle-controls">
+                <BattleMoveBar key={activePet?.petId} moves={battleMoves} sprite={skillSprite}
+                  busy={Boolean(battleEffect || !activePet?.hp)} onAttack={handleUseSkill} />
                 <div className="action-grid">
-                  <button className="btn btn-primary" disabled={Boolean(battleEffect)} onClick={() => handleUseSkill()}><Swords size={17} /> Tấn công</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSkills(true)}><Flame size={17} /> Kỹ năng</button>
                   <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}><CircleDot size={17} /> Bắt Sủng Vật</button>
                   <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}><FlaskConical size={17} /> Dùng Thuốc</button>
                   <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}><Repeat2 size={17} /> Đổi Pet</button>
                   <button className="btn btn-quiet" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}><Footprints size={17} /> Chạy trốn</button>
                 </div>
+                {!!lockedBattleSkills.length && <details className="locked-skills">
+                  <summary>Kỹ năng chưa mở ({lockedBattleSkills.length})</summary>
+                  <div className="game-list game-card-grid">
+                    {lockedBattleSkills.map(({ id, name, requiredLevel }) => <div className="quest-row" key={id}>
+                      <strong>{name}</strong><small>Mở ở cấp {requiredLevel}</small>
+                    </div>)}
+                  </div>
+                </details>}
                 {battle.trainerId && <p className="muted">Trận đấu tập khóa bắt thú và chạy trốn.</p>}
               </div>
             )}
@@ -1267,6 +1270,57 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   );
 };
 
+
+function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, color, sprite, status }: BattleHit, step: number) {
+  const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
+  ctx.save();
+  ctx.strokeStyle = color ?? '#d7efff';
+  if (guard) {
+    ctx.globalAlpha = 1 - step * 0.07;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, y - 28, 29 + step, 36 + step, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (sprite?.def.frames?.length) {
+    const frame = Math.floor(step * (sprite.def.frames.length - 1) / 9);
+    drawSpriteFrame(ctx, sprite, frame, x, y + 30);
+  } else if (step >= 2 && step <= 6) {
+    ctx.globalAlpha = 1 - (step - 2) * 0.15;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x - 23, y - 17);
+    ctx.lineTo(x + 19, y - 58);
+    ctx.moveTo(x - 8, y - 14);
+    ctx.lineTo(x + 24, y - 45);
+    ctx.stroke();
+  }
+  if (step >= 3) {
+    const text = guard ? 'Đỡ đòn' : `−${damage} HP`;
+    const textY = y - 48 - step * 3;
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#151420';
+    ctx.fillStyle = guard ? '#bfdbfe' : '#ffe4a3';
+    ctx.strokeText(text, x, textY);
+    ctx.fillText(text, x, textY);
+  }
+  if (status && step >= 4) {
+    const statusLabel = { burn: 'Bỏng', stun: 'Choáng', bind: 'Trói' }[status];
+    const statusColor = { burn: '#ffad70', stun: '#ffe579', bind: '#a7f3b7' }[status];
+    const statusX = ENEMY_ANCHOR.x;
+    const statusY = ENEMY_ANCHOR.y + 20;
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = '#151420';
+    ctx.lineWidth = 3;
+    ctx.fillStyle = statusColor;
+    ctx.strokeText(statusLabel, statusX, statusY);
+    ctx.fillText(statusLabel, statusX, statusY);
+  }
+  ctx.restore();
+}
 
 function HealthBar({ label, hp, max, enemy = false }: { label: string; hp: number; max: number; enemy?: boolean }) {
   return <div className={enemy ? 'health health-enemy' : 'health'}>
