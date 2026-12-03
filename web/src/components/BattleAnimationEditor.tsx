@@ -57,6 +57,8 @@ export function BattleAnimationEditor({ pose, sequence, images, onChange, onUplo
     {pending && <p role="status">Đang kiểm tra khung hình…</p>}
     {!frames.length && <p className="muted">Tư thế này sẽ dùng hình chiến đấu mặc định hoặc bộ khung Đứng nếu có.</p>}
     {frames.length > 0 && <>
+      <button type="button" className="btn btn-secondary" disabled={pending}
+        onClick={() => onChange([], frameMs)}>Bỏ bộ khung {label}</button>
       <p className="muted">Bỏ khung giữ ảnh trong kho. Xóa ảnh sẽ xóa ảnh khỏi kho khi lưu hồ sơ.</p>
       <label className="pet-frame-speed">Thời gian mỗi khung · {frameMs} ms
         <input type="range" min={MIN_FRAME_MS} max={MAX_FRAME_MS} step={10} value={frameMs} disabled={pending}

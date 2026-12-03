@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
-import { imageSource, readArtwork } from '../services/studioArtwork';
+import { cleanCheckerboardArtwork, imageSource, readArtwork } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
 import { SpritePreview } from './SpritePreview';
 
@@ -21,11 +21,12 @@ interface Props {
   onDelete?: (assetId: string) => void;
   onPendingChange?: (pending: boolean) => void;
   resetLabel?: string;
+  cleanBackground?: boolean;
 }
 
 const PAGE_SIZE = 16;
 
-export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel }: Props) {
+export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel, cleanBackground }: Props) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'sprite' | 'upload'>(assetId ? 'upload' : 'sprite');
   const [table, setTable] = useState<number[]>();
@@ -88,6 +89,23 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
     }
   }
 
+  async function cleanCurrentBackground() {
+    const source = imageSource(images, assetId);
+    if (!source) return;
+    setBusy(true);
+    setError('');
+    try {
+      const data = await cleanCheckerboardArtwork(source);
+      if (!active.current) return;
+      if (data) pick({ fileName: assetId + '-nen-trong.png', data });
+      else setError('Không nhận diện được nền caro đều để tách an toàn.');
+    } catch (error) {
+      if (active.current) setError(error instanceof Error ? error.message : 'Không tách được nền.');
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+
   const phrase = search.trim().toLocaleLowerCase('vi');
   const sprites = (table ?? []).filter((id) => ('#' + id + ' ' + (names?.get(id) ?? '')).toLocaleLowerCase('vi').includes(phrase))
     .sort((left, right) => Number(names?.has(right) ?? false) - Number(names?.has(left) ?? false) || left - right);
@@ -106,9 +124,12 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
       </button>
       {resetLabel && (assetId !== undefined || open) && <button type="button" className="btn btn-quiet"
         disabled={busy} onClick={() => pick(undefined)}>{resetLabel}</button>}
+      {cleanBackground && imageSource(images, assetId) && <button type="button" className="btn btn-secondary"
+        disabled={busy} onClick={() => void cleanCurrentBackground()}>Tách nền caro</button>}
       {assetId && onDelete && <button type="button" className="btn btn-danger" aria-label={'Xóa ảnh · ' + label}
         disabled={busy} onClick={() => onDelete(assetId)}><Trash2 size={16} /> Xóa ảnh</button>}
     </div>
+    {!open && error && <p role="alert">{error}</p>}
     {open && <div className="artwork-picker-panel">
       <div className="sheet-actions">
         <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sprite'} disabled={busy}

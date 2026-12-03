@@ -1,6 +1,7 @@
 import type { BattlePose, CustomPet, StudioModState } from '../types/game.ts';
 import { battleFrameIds } from './battleAnimation.ts';
 import { skillArtworkIds } from './skillArtwork.ts';
+import { removeCheckerboard } from './checkerboard.ts';
 
 export type StudioImages = StudioModState['customAssets'];
 export type PetArtworkSlot = 'portrait' | 'battle' | { pose: BattlePose; index: number };
@@ -75,6 +76,37 @@ export async function decodeArtwork(url: string): Promise<HTMLImageElement | nul
   } catch {
     return null;
   }
+}
+
+export async function cleanCheckerboardArtwork(url: string): Promise<string | undefined> {
+  const image = await decodeArtwork(url);
+  if (!image) throw new Error('Không mở được ảnh.');
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Trình duyệt không đọc được pixel ảnh.');
+  ctx.drawImage(image, 0, 0);
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const cleaned = removeCheckerboard(frame);
+  if (!cleaned) return;
+  frame.data.set(cleaned.data);
+  ctx.putImageData(frame, 0, 0);
+  const { left, top, right, bottom } = cleaned.bounds;
+  const span = Math.max(right - left, bottom - top);
+  const padding = Math.ceil(span * .04);
+  const scale = Math.min(1, 384 / (span + padding * 2));
+  const inset = Math.ceil(padding * scale);
+  const width = Math.round((right - left) * scale);
+  const height = Math.round((bottom - top) * scale);
+  const result = document.createElement('canvas');
+  result.width = width + inset * 2;
+  result.height = height + inset * 2;
+  const output = result.getContext('2d');
+  if (!output) throw new Error('Trình duyệt không xuất được PNG.');
+  output.imageSmoothingEnabled = false;
+  output.drawImage(canvas, left, top, right - left, bottom - top, inset, inset, width, height);
+  return result.toDataURL('image/png');
 }
 
 export async function readArtwork(file: File): Promise<string> {

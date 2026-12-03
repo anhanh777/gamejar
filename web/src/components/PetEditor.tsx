@@ -73,6 +73,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const [level, setLevel] = useState(5);
   const [opponentId, setOpponentId] = useState<number>();
   const [motion, setMotion] = useState<BattlePose>('idle');
+  const [staticPreviewId, setStaticPreviewId] = useState<number>();
   const [replay, setReplay] = useState(0);
   const [loadingFrames, setLoadingFrames] = useState<BattlePose>();
   const pendingFrames = useRef<AbortController>();
@@ -100,6 +101,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const number = (key: NumericField) => draft?.numbers[key].trim() ? Number(draft.numbers[key]) : NaN;
   const profile = draft ? { ...draft.base, name: draft.name.trim(), element: draft.element, wild: draft.wild,
     hp: number('hp'), atk: number('atk'), def: number('def'), spd: number('spd'), spriteId: number('spriteId') } : selected;
+  const staticPreview = profile !== undefined && staticPreviewId === profile.id;
   const availableImages = omitArtwork({ ...mods.customAssets, ...draft?.images }, draft?.deletedImages);
   const petSpriteNames = new Map(originals.map((entry) => [entry.spriteId, entry.name]));
   const profileMods = profile ? { ...mods, customAssets: omitArtwork({ ...mods.customAssets,
@@ -108,6 +110,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const changeProfile = (change: Partial<CustomPet>) => setDraft((current) => current
     ? { ...current, base: { ...current.base, ...change } } : undefined);
   function chooseArtwork(role: 'portrait' | 'battle', choice: ArtworkChoice) {
+    if (role === 'battle' && profile) setStaticPreviewId(profile.id);
     setDraft((current) => {
       if (!current) return current;
       const upload = choice && 'fileName' in choice ? choice : undefined;
@@ -173,6 +176,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         battleAnimations[pose] = { frames, frameMs: frameMs ?? previous?.frameMs ?? DEFAULT_FRAME_MS };
         return { ...current, images, base: { ...current.base, battleAnimations } };
       });
+      setStaticPreviewId(undefined);
       setReplay((previous) => previous + 1);
       if (frameMs !== undefined) {
         const label = BATTLE_POSES.find(([key]) => key === pose)?.[1];
@@ -407,19 +411,24 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 <div><h3>Chân dung đội hình</h3>{previewId !== undefined && Number.isSafeInteger(previewId) &&
                   <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
-                  animations={profile.battleAnimations} images={profileMods.customAssets} motion={motion} replay={replay} />
+                  animations={staticPreview ? undefined : profile.battleAnimations} images={profileMods.customAssets}
+                  motion={staticPreview ? 'idle' : motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
                 {BATTLE_POSES.map(([key, label]) =>
-                  <button type="button" key={key} className="btn btn-secondary" aria-pressed={motion === key} disabled={Boolean(loadingFrames)}
-                    onClick={() => { setMotion(key); setReplay(replay + 1); }}>{label}</button>)}
+                  <button type="button" key={key} className="btn btn-secondary" aria-pressed={!staticPreview && motion === key}
+                    disabled={Boolean(loadingFrames)}
+                    onClick={() => { setStaticPreviewId(undefined); setMotion(key); setReplay(replay + 1); }}>{label}</button>)}
+                {battleFrameIds(profile.battleAnimations).length > 0 && <button type="button" className="btn btn-secondary"
+                  aria-pressed={staticPreview} disabled={Boolean(loadingFrames)}
+                  onClick={() => setStaticPreviewId(staticPreview ? undefined : profile.id)}>Xem ảnh tĩnh</button>}
               </div>
               {draft ? <>
                 <ArtworkPicker label="Chân dung" spriteId={previewId ?? profile.spriteId} assetId={profile.portraitAssetId}
-                  images={availableImages} names={petSpriteNames} resetLabel="Theo ảnh chiến đấu" onPendingChange={artworkPending}
+                  images={availableImages} names={petSpriteNames} resetLabel="Theo ảnh chiến đấu" onPendingChange={artworkPending} cleanBackground
                   onChange={(choice) => chooseArtwork('portrait', choice)} onDelete={(id) => deleteArtwork(id, 'portrait')} />
                 <ArtworkPicker label="Hình chiến đấu" spriteId={profile.spriteId} assetId={profile.battleAssetId}
-                  images={availableImages} names={petSpriteNames} resetLabel="Dùng sprite JAR" onPendingChange={artworkPending}
+                  images={availableImages} names={petSpriteNames} resetLabel="Dùng sprite JAR" onPendingChange={artworkPending} cleanBackground
                   onChange={(choice) => chooseArtwork('battle', choice)} onDelete={(id) => deleteArtwork(id, 'battle')} />
                 <BattleAnimationEditor key={motion} pose={motion} sequence={profile.battleAnimations?.[motion]}
                   images={availableImages} pending={Boolean(loadingFrames)} onChange={(frames, frameMs) => changeSequence(motion, frames, frameMs)}
