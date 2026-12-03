@@ -170,11 +170,12 @@ summary { cursor: pointer; }
 .battle-moves { position: relative; min-width: 0; }
 .battle-move-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(96px,1fr); gap: 5px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
 .battle-move { position: relative; min-width: 0; }
-.battle-move-button { display: grid; grid-template-rows: 34px 1fr auto; justify-items: center; align-items: center; gap: 2px; width: 100%; height: 100%; min-height: 77px; padding: 4px 3px; background: #1e3048; border: 1px solid #45617c; border-radius: 8px; font-size: 12px; line-height: 1.15; }
+.battle-move-button { display: grid; grid-template-rows: 38px 1fr; justify-items: center; align-items: center; gap: 2px; width: 100%; height: 100%; min-height: 65px; padding: 4px 5px; background: #1e3048; border: 1px solid #45617c; border-radius: 8px; font-size: 12px; line-height: 1.15; }
 .battle-move-button[data-basic="true"] { background: #673718; border-color: #d48246; }
 .battle-move-button:hover, .battle-move-button:focus-visible { border-color: var(--info); outline-offset: -2px; }
 .battle-move-button[aria-disabled="true"] { opacity: .52; cursor: not-allowed; }
-.battle-move-image { display: grid; place-items: center; width: 34px; height: 34px; color: #e5f4fd; }
+.battle-move-image { display: grid; place-items: center; width: 38px; height: 38px; color: #e5f4fd; }
+.battle-move-charge { position: absolute; inset: 6px auto auto 6px; min-width: 16px; padding: 1px 3px; border-radius: 4px; background: #0c1727; color: #dbeafe; font-size: 10px; font-variant-numeric: tabular-nums; }
 .battle-move-info { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: #b1cce5; }
 .battle-move-info:hover, .battle-move-info:focus-visible { background: #0d1b2d; outline-offset: -2px; }
 .battle-move-tooltip { position: absolute; z-index: 3; inset: auto auto calc(100% + 5px) 0; width: max-content; max-width: min(100%,390px); padding: 7px 10px; color: #f8fafc; background: #0b1220; border: 1px solid var(--info); border-radius: 8px; font-size: 12px; pointer-events: none; }
@@ -257,7 +258,8 @@ summary { cursor: pointer; }
 }
 @container (max-width: 460px) {
   .battle-sidebar .btn { padding-inline: 6px; }
-  .action-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+  .action-grid { gap: 4px; }
+  .action-grid .btn { gap: 3px; padding-inline: 2px; font-size: 12px; }
   .fighter-name { gap: 4px; font-size: 13px; }
   .fighter-name span, .fighter-context { font-size: 11px; }
   .battle-hud .health span { font-size: 10px; }

@@ -46,31 +46,6 @@ export async function loadFullSprite(spriteId: number): Promise<LoadedSprite | n
   }
 }
 
-export function drawSpriteThumbnail(ctx: CanvasRenderingContext2D, sprite: LoadedSprite, frameIndex: number, size: number) {
-  const { parts, frames } = sprite.def;
-  if (!parts || !frames?.length) return;
-  const frame = frames[frameIndex % frames.length];
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (let index = 0; index < frame.length; index += 4) {
-    const [part, x, y, transform] = frame.slice(index, index + 4);
-    const width = parts[part * 5 + 3];
-    const height = parts[part * 5 + 4];
-    if (!width || !height) continue;
-    const rotated = [1, 3, 5, 7].includes(transform);
-    left = Math.min(left, x);
-    top = Math.min(top, y);
-    right = Math.max(right, x + (rotated ? height : width));
-    bottom = Math.max(bottom, y + (rotated ? width : height));
-  }
-  if (!Number.isFinite(left)) return;
-  const scale = Math.min(2, (size - 4) / Math.max(right - left, bottom - top));
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
-  ctx.scale(scale, scale);
-  drawSpriteFrame(ctx, sprite, frameIndex, -(right + left) / 2, -(bottom + top) / 2);
-  ctx.restore();
-}
-
 export function drawSpriteFrame(
   ctx: CanvasRenderingContext2D,
   sprite: LoadedSprite,

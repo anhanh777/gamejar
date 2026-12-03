@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Info, Shield, Sparkles, Swords } from 'lucide-react';
-import { drawSpriteThumbnail, LoadedSprite } from '../services/spriteRenderer';
+import { Info, Swords } from 'lucide-react';
+import { drawSkillEffect } from '../services/skillEffects';
 
 export interface BattleMove {
   id?: number;
@@ -9,12 +9,10 @@ export interface BattleMove {
   detail: string;
   guard?: boolean;
   remaining?: number;
-  frame?: number;
 }
 
-export function BattleMoveBar({ moves, sprite, busy, onAttack }: {
+export function BattleMoveBar({ moves, busy, onAttack }: {
   moves: BattleMove[];
-  sprite?: LoadedSprite;
   busy: boolean;
   onAttack: (id?: number) => void;
 }) {
@@ -32,7 +30,6 @@ export function BattleMoveBar({ moves, sprite, busy, onAttack }: {
     <div className="battle-move-strip" role="group" aria-label="Đánh thường và kỹ năng">
       {moves.map((move) => {
         const key = move.id ?? 'basic';
-        const Icon = move.guard ? Shield : move.id === undefined ? Swords : Sparkles;
         const detail = `${describe(move)}. ${move.detail}${move.remaining === undefined ? '' : ` Còn ${move.remaining} lượt.`}`;
         return <div key={key} className="battle-move" onPointerEnter={(event) => {
           if (event.pointerType === 'mouse') setPreview(key);
@@ -42,17 +39,17 @@ export function BattleMoveBar({ moves, sprite, busy, onAttack }: {
           if (!event.currentTarget.contains(event.relatedTarget)) setPreview(undefined);
         }}>
           <button type="button" className="battle-move-button" data-basic={move.id === undefined}
-            aria-description={detail} aria-disabled={busy || move.remaining === 0}
+            aria-label={move.name} aria-description={detail} aria-disabled={busy || move.remaining === 0}
             onFocus={() => setPreview(key)} onClick={() => {
               if (busy || move.remaining === 0) return;
               setPreview(undefined);
               onAttack(move.id);
             }}>
             <span className="battle-move-image">
-              {sprite && !move.guard && move.frame !== undefined ? <MoveThumbnail sprite={sprite} frame={move.frame} /> : <Icon size={21} aria-hidden="true" />}
+              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <MoveThumbnail id={move.id} />}
             </span>
             <strong>{move.name}</strong>
-            <small>{move.remaining === undefined ? 'Không tốn lượt' : `${move.remaining} lượt`}</small>
+            <small className="battle-move-charge" aria-hidden="true">{move.remaining ?? '∞'}</small>
           </button>
           <button type="button" className="battle-move-info" aria-label={`Thông tin ${move.name}`} aria-description={detail}
             onFocus={() => setPreview(key)} onClick={() => setPreview(key)}><Info size={15} aria-hidden="true" /></button>
@@ -62,14 +59,14 @@ export function BattleMoveBar({ moves, sprite, busy, onAttack }: {
   </div>;
 }
 
-function MoveThumbnail({ sprite, frame }: { sprite: LoadedSprite; frame: number }) {
+function MoveThumbnail({ id }: { id: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    context.imageSmoothingEnabled = false;
-    context.clearRect(0, 0, 34, 34);
-    drawSpriteThumbnail(context, sprite, frame, 34);
-  }, [sprite, frame]);
-  return <canvas ref={ref} width={34} height={34} className="pixel-canvas" aria-hidden="true" />;
+    context.clearRect(0, 0, 38, 38);
+    const center = { x: 19, y: 19 };
+    drawSkillEffect(context, id, center, center, 0.58, 12, true);
+  }, [id]);
+  return <canvas ref={ref} width={38} height={38} aria-hidden="true" />;
 }
