@@ -1,5 +1,3 @@
-export type ScreenScaleMode = '1x' | '2x' | '3x' | 'fit';
-
 export type StudioTab =
   | 'player'
   | 'items'

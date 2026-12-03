@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, Flame, ShoppingBag, X,
+  BookOpen, Flame, Minus, Plus, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -19,7 +19,6 @@ import {
   CustomPet,
   GameMap,
   PlayerSaveState,
-  ScreenScaleMode,
   StudioModState,
   TileDef,
 } from '../types/game';
@@ -41,8 +40,16 @@ interface GamePlayerProps {
   onUpdateSave: (save: PlayerSaveState) => void;
 }
 
-const NATIVE_W = 240;
-const NATIVE_H = 320;
+const SCREEN_FORMATS = [
+  { label: 'Rộng 16:9', ratio: 16 / 9 },
+  { label: 'Cân đối 16:10', ratio: 16 / 10 },
+  { label: 'Siêu rộng 21:9', ratio: 21 / 9 },
+];
+const MAP_ZOOM = [60, 75, 100, 125, 150, 175, 200];
+const BATTLE_WIDTH = 384;
+const BATTLE_HEIGHT = 152;
+const PLAYER_ANCHOR = { x: 105, y: 127 };
+const ENEMY_ANCHOR = { x: 282, y: 113 };
 
 type GameScreen = 'title' | 'overworld' | 'help';
 
@@ -69,6 +76,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLElement>(null);
   const gameBodyRef = useRef<HTMLDivElement>(null);
   const movingBetweenMaps = useRef(false);
   const battleAction = useRef(false);
@@ -77,7 +85,22 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const [gameScreen, setGameScreen] = useState<GameScreen>('overworld');
   const [titleMenuIdx, setTitleMenuIdx] = useState(0);
-  const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
+  const [format, setFormat] = useState(0);
+  const [zoomIndex, setZoomIndex] = useState(2);
+  const [viewportRatio, setViewportRatio] = useState(SCREEN_FORMATS[0].ratio);
+  const zoom = MAP_ZOOM[zoomIndex];
+  const mapViewHeight = Math.round(21600 / zoom);
+  const mapViewWidth = Math.round(mapViewHeight * viewportRatio);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) setViewportRatio(width / height);
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [tiles, setTiles] = useState<TileDef[]>([]);
@@ -305,7 +328,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
   }, [battle?.enemyPetId, battle?.enemySpriteId, playerSave.party, mods.pets]);
 
-  // Draw Title Screen or Overworld frame on main 240x320 canvas
+  // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -320,12 +343,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const mapPxW = currentMap.width * ts;
     const mapPxH = currentMap.height * ts;
 
-    let camX = playerSave.x * ts + ts / 2 - NATIVE_W / 2;
-    let camY = playerSave.y * ts + ts / 2 - NATIVE_H / 2;
-    camX = Math.max(0, Math.min(Math.max(0, mapPxW - NATIVE_W), camX));
-    camY = Math.max(0, Math.min(Math.max(0, mapPxH - NATIVE_H), camY));
+    const cameraOffset = (player: number, mapSize: number, viewSize: number) => Math.floor(
+      mapSize < viewSize ? (mapSize - viewSize) / 2
+        : Math.max(0, Math.min(mapSize - viewSize, player * ts + ts / 2 - viewSize / 2))
+    );
+    const camX = cameraOffset(playerSave.x, mapPxW, mapViewWidth);
+    const camY = cameraOffset(playerSave.y, mapPxH, mapViewHeight);
 
-    renderMapToCanvas(ctx, currentMap, tiles, tileImages, camX, camY, NATIVE_W, NATIVE_H);
+    renderMapToCanvas(ctx, currentMap, tiles, tileImages, camX, camY, mapViewWidth, mapViewHeight);
 
     // Draw Portals on current map
     const mapPortals = mods.portals.filter((p) => p.fromMapId === currentMap.id);
@@ -367,6 +392,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   }, [
     gameScreen,
+    mapViewWidth,
+    mapViewHeight,
     currentMap,
     tiles,
     tileImages,
@@ -387,13 +414,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.beginPath();
-    ctx.ellipse(175, 78, 36, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(65, 138, 40, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
+    for (const { x, y } of [PLAYER_ANCHOR, ENEMY_ANCHOR]) {
+      ctx.beginPath();
+      ctx.ellipse(x, y + 3, 43, 10, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(7,14,29,0.58)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(187,220,244,0.27)';
+      ctx.stroke();
+    }
 
     if (enemySprite) {
       const shakeX =
@@ -402,11 +430,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           : 0;
       const hideForCapture = battleEffect?.type === 'capture' && battleEffect.caught && battleEffect.step >= 6;
       if (!hideForCapture) {
-        drawSpriteFrame(ctx, enemySprite, animTick % 4, 175 + shakeX, 76);
+        drawSpriteFrame(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + shakeX, ENEMY_ANCHOR.y);
       }
     }
     if (myPetSprite) {
-      drawSpriteFrame(ctx, myPetSprite, animTick % 4, 65, 136, true);
+      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x, PLAYER_ANCHOR.y, true);
     }
 
     // Draw Battle Effects (attack fire, capture ball throw, heal stars)
@@ -415,16 +443,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (battleEffect.type === 'attack') {
         if (skillEffectSprite && skillEffectSprite.def.frames && skillEffectSprite.def.frames.length > 0) {
           const frameCount = skillEffectSprite.def.frames.length;
-          // Skill sprites (262..268) are anchored with negative oy (~ -90), so draw anchored at y=118 to center over enemy at y=76
-          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, 175, 118);
+          // The skill sprite's own negative offset places it above the target anchor.
+          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, ENEMY_ANCHOR.x, ENEMY_ANCHOR.y + 42);
         } else {
           const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
           if (fireImg) {
-            ctx.drawImage(fireImg, 148, 32, 54, 54);
+            ctx.drawImage(fireImg, ENEMY_ANCHOR.x - 27, ENEMY_ANCHOR.y - 44, 54, 54);
           }
           const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
           if (starImg && s >= 2) {
-            ctx.drawImage(starImg, 162, 46, 28, 28);
+            ctx.drawImage(starImg, ENEMY_ANCHOR.x - 13, ENEMY_ANCHOR.y - 30, 28, 28);
           }
         }
       } else if (battleEffect.type === 'capture') {
@@ -432,10 +460,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         const ballSx = (icon % 8) * 14;
         const ballSy = Math.floor(icon / 8) * 14;
         if (s <= 5) {
-          // Parabolic ball throw from (65, 118) -> (175, 60)
           const t = s / 5;
-          const bx = 65 + (175 - 65) * t;
-          const by = 118 + (60 - 118) * t - Math.sin(t * Math.PI) * 42;
+          const bx = PLAYER_ANCHOR.x + (ENEMY_ANCHOR.x - PLAYER_ANCHOR.x) * t;
+          const by = PLAYER_ANCHOR.y - 18 + (ENEMY_ANCHOR.y - PLAYER_ANCHOR.y) * t - Math.sin(t * Math.PI) * 42;
           if (itemSheetImg) {
             ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, bx - 10, by - 10, 20, 20);
           }
@@ -443,19 +470,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           // Impact & capture wobble stars
           const wobble = s % 2 === 0 ? -4 : 4;
           if (itemSheetImg) {
-            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, 175 - 10 + wobble, 56, 20, 20);
+            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, ENEMY_ANCHOR.x - 10 + wobble, ENEMY_ANCHOR.y - 22, 20, 20);
           }
           const spark = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
           if (spark) {
-            ctx.drawImage(spark, 152, 38, 18, 18);
-            ctx.drawImage(spark, 184, 42, 18, 18);
+            ctx.drawImage(spark, ENEMY_ANCHOR.x - 23, ENEMY_ANCHOR.y - 38, 18, 18);
+            ctx.drawImage(spark, ENEMY_ANCHOR.x + 9, ENEMY_ANCHOR.y - 34, 18, 18);
           }
         }
       } else if (battleEffect.type === 'heal') {
         const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
         if (starImg) {
-          ctx.drawImage(starImg, 50, 118 - s * 3, 24, 24);
-          ctx.drawImage(starImg, 72, 125 - s * 3, 20, 20);
+          ctx.drawImage(starImg, PLAYER_ANCHOR.x - 15, PLAYER_ANCHOR.y - 18 - s * 3, 24, 24);
+          ctx.drawImage(starImg, PLAYER_ANCHOR.x + 7, PLAYER_ANCHOR.y - 11 - s * 3, 20, 20);
         }
       }
     }
@@ -914,7 +941,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   }, [inGameMenuOpen]);
   const interactionBlocked = Boolean(battle || inGameMenuOpen);
   const mapSelectionBlocked = interactionBlocked || Boolean(dialogText);
-  const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '540px' }[scaleMode] } as React.CSSProperties;
+  const sceneStyle = { '--screen-ratio': SCREEN_FORMATS[format].ratio } as React.CSSProperties;
 
   const openBag = () => {
     setShowGameMenu(false);
@@ -940,13 +967,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   return (
-    <div className="play-shell" data-scale={scaleMode} style={sceneStyle}>
+    <div className="play-shell" style={sceneStyle}>
       <div className="play-toolbar panel" aria-label="Công cụ màn hình">
-        <div className="screen-scale" role="group" aria-label="Kích cỡ màn hình">
-          <span className="muted">Kích cỡ màn hình:</span>
-          {(['1x', '2x', '3x', 'fit'] as const).map((mode) => (
-            <button className="btn btn-secondary" type="button" key={mode} aria-pressed={scaleMode === mode}
-              onClick={() => setScaleMode(mode)}>{mode === 'fit' ? 'Fit' : mode.toUpperCase()}</button>
+        <div className="screen-scale" role="group" aria-label="Tỷ lệ màn hình">
+          {SCREEN_FORMATS.map(({ label }, index) => (
+            <button className="btn btn-secondary" type="button" key={label} aria-pressed={format === index}
+              onClick={() => setFormat(index)}>{label}</button>
           ))}
           <button className="btn btn-secondary" type="button" onClick={() => {
             if (document.fullscreenElement) void document.exitFullscreen();
@@ -981,22 +1007,25 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       </div>
 
       <div ref={stageRef} className="game-stage panel">
-      <section className="game-console" aria-label="Màn hình game">
+      <section ref={viewportRef} className={battle ? "game-console game-console-battle" : "game-console"} aria-label="Màn hình game">
         <div ref={gameBodyRef} className="game-screen">
       {battle ? (
         <div className="battle-layout">
           <section className="battle-field" aria-label="Sân đấu">
-            <div className="fighter fighter-enemy">
-              <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
-              <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
-              <HealthBar label={'HP ' + battle.enemyName} hp={battle.enemyHp} max={battle.enemyMaxHp} enemy />
+            <div className="battle-hud">
+              {activePet && <div className="fighter fighter-ally">
+                <div className="fighter-name"><strong>{activePetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {activePet.level}</span></div>
+                <span className="fighter-context">Đang xuất trận</span>
+                <HealthBar label={'HP ' + (activePetInfo?.name ?? 'sủng vật')} hp={activePet.hp} max={activePet.maxHp} />
+              </div>}
+              <div className="fighter fighter-enemy">
+                <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
+                <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
+                <HealthBar label={'HP ' + battle.enemyName} hp={battle.enemyHp} max={battle.enemyMaxHp} enemy />
+              </div>
             </div>
-            <canvas ref={battleCanvasRef} width={240} height={155} className="battle-canvas pixel-canvas" aria-label="Hiệu ứng trận đấu" />
-            {activePet && <div className="fighter">
-              <div className="fighter-name"><strong>{activePetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {activePet.level}</span></div>
-              <span className="fighter-context">Đang xuất trận</span>
-              <HealthBar label={'HP ' + (activePetInfo?.name ?? 'sủng vật')} hp={activePet.hp} max={activePet.maxHp} />
-            </div>}
+            <canvas ref={battleCanvasRef} width={BATTLE_WIDTH} height={BATTLE_HEIGHT} className="battle-canvas pixel-canvas"
+              aria-label="Hai sủng vật và hiệu ứng trận đấu" />
           </section>
 
           <aside className="battle-sidebar" aria-label="Điều khiển trận đấu">
@@ -1070,11 +1099,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               <div className="world-frame">
                 {gameScreen === 'overworld' ? (
                   <>
-                    <canvas ref={canvasRef} width={NATIVE_W} height={NATIVE_H} className="pixel-canvas world-canvas"
+                    <canvas ref={canvasRef} width={mapViewWidth} height={mapViewHeight} className="pixel-canvas world-canvas"
                       aria-label={areaName + '. Vị trí ' + playerSave.x + ', ' + playerSave.y} />
                     <div className="retro-hud">
                       <strong title={areaName}>{areaName}</strong>
                       <span aria-label={playerSave.gold + ' vàng'}><img className="pixel-canvas" src="/assets/tex/gold.png" alt="" />{playerSave.gold}</span>
+                      <div className="map-zoom" role="group" aria-label="Zoom bản đồ">
+                        <button type="button" aria-label="Thu nhỏ bản đồ" disabled={zoomIndex === 0}
+                          onClick={() => setZoomIndex(zoomIndex - 1)}><Minus size={16} /></button>
+                        <button type="button" aria-label={'Đặt zoom về 100%, hiện tại ' + zoom + '%'} onClick={() => setZoomIndex(MAP_ZOOM.indexOf(100))}>{zoom}%</button>
+                        <button type="button" aria-label="Phóng to bản đồ" disabled={zoomIndex === MAP_ZOOM.length - 1}
+                          onClick={() => setZoomIndex(zoomIndex + 1)}><Plus size={16} /></button>
+                      </div>
                     </div>
                     <div className="retro-softkeys">
                       <button onClick={() => setShowGameMenu(true)} disabled={mapSelectionBlocked}>Menu (Esc)</button>
