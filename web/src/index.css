@@ -333,6 +333,13 @@ summary { cursor: pointer; }
 .pet-frame-list img { width: 54px; height: 54px; object-fit: contain; }
 .pet-frame-list span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pet-frame-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.battle-video-import { order: 1; flex: 1 0 100%; min-width: 0; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.battle-video-import header { overflow-wrap: anywhere; }
+.battle-video-import header small { display: block; }
+.battle-video-import video { width: min(100%, 440px); max-height: 250px; background: #0b1220; border-radius: 6px; }
+.battle-video-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: 8px; }
+.battle-video-fields input { min-width: 0; width: 100%; }
+.pet-catalog-form .battle-video-import .battle-video-check { display: flex; align-items: center; gap: 6px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }
 .map-studio { display: grid; grid-template-columns: minmax(132px,18%) minmax(0,1fr) minmax(190px,26%); gap: 10px; align-items: start; }

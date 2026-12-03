@@ -4,6 +4,8 @@ import type { BattleAnimations, BattlePose } from '../types/game';
 import { BATTLE_POSES, DEFAULT_FRAME_MS, MAX_FRAME_MS, MIN_FRAME_MS } from '../services/battleAnimation';
 import { imageSource } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
+import type { VideoFrameOptions } from '../services/videoFrames';
+import { BattleVideoImport } from './BattleVideoImport';
 
 interface Props {
   pose: BattlePose;
@@ -11,10 +13,11 @@ interface Props {
   images: StudioImages;
   onChange: (frames: string[], frameMs: number) => void;
   onUpload: (files: File[]) => void;
+  onVideoUpload: (file: File, options: VideoFrameOptions) => Promise<boolean>;
   pending: boolean;
 }
 
-export function BattleAnimationEditor({ pose, sequence, images, onChange, onUpload, pending }: Props) {
+export function BattleAnimationEditor({ pose, sequence, images, onChange, onUpload, onVideoUpload, pending }: Props) {
   const [existing, setExisting] = useState('');
   const label = BATTLE_POSES.find(([key]) => key === pose)?.[1] ?? '';
   const frames = sequence?.frames ?? [];
@@ -40,6 +43,7 @@ export function BattleAnimationEditor({ pose, sequence, images, onChange, onUplo
             if (files.length) onUpload(files);
           }} />
       </label>
+      <BattleVideoImport label={label} pose={pose} pending={pending} hasFrames={frames.length > 0} onExtract={onVideoUpload} />
       {available.length > 0 && <>
         <select aria-label="Ảnh trong kho để thêm khung" value={existing} disabled={pending} onChange={(event) => setExisting(event.target.value)}>
           <option value="">Ảnh trong kho</option>

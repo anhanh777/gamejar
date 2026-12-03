@@ -19,6 +19,8 @@ import { artworkKey, decodeArtwork, draftArtwork, imageSource, petPortraitSource
 import type { StudioImages } from '../services/studioArtwork';
 import { BattleAnimationEditor } from './BattleAnimationEditor';
 import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS } from '../services/battleAnimation';
+import { extractVideoFrames } from '../services/videoFrames';
+import type { VideoFrameOptions } from '../services/videoFrames';
 
 const profileTabs = [
   ['stats', 'Chỉ số'], ['art', 'Hình ảnh'], ['skills', 'Kỹ năng & hiệu ứng'],
@@ -130,34 +132,41 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     });
   }
 
-  async function uploadFrames(pose: BattlePose, files: File[]) {
-    if (!draft || loadingFrames || busy) return;
+  async function loadFrames(pose: BattlePose, prepare: (signal: AbortSignal) =>
+    Promise<{ uploads: { name: string; data: string }[]; frameMs?: number }>) {
+    if (!draft || loadingFrames || busy) return false;
     const request = new AbortController();
     pendingFrames.current = request;
     setLoadingFrames(pose);
     setMessage('');
     try {
-      const uploads = await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) })));
-      if (request.signal.aborted) return;
+      const { uploads, frameMs } = await prepare(request.signal);
+      if (request.signal.aborted) return false;
       setDraft((current) => {
         if (!current) return current;
         const images: StudioImages = Object.assign(Object.create(null), current.images);
         const names: StudioImages = Object.assign(Object.create(null), mods.customAssets, images);
         const battleAnimations = { ...current.base.battleAnimations };
         const previous = battleAnimations[pose];
-        const frames = [...(previous?.frames ?? [])];
+        const frames = frameMs === undefined ? [...(previous?.frames ?? [])] : [];
         for (const upload of uploads) {
           const id = artworkKey(upload.name, names);
           images[id] = upload.data;
           names[id] = upload.data;
           frames.push(id);
         }
-        battleAnimations[pose] = { frames, frameMs: previous?.frameMs ?? DEFAULT_FRAME_MS };
+        battleAnimations[pose] = { frames, frameMs: frameMs ?? previous?.frameMs ?? DEFAULT_FRAME_MS };
         return { ...current, images, base: { ...current.base, battleAnimations } };
       });
       setReplay((previous) => previous + 1);
+      if (frameMs !== undefined) {
+        const label = BATTLE_POSES.find(([key]) => key === pose)?.[1];
+        setMessage('Đã tách ' + uploads.length + ' khung cho bộ ' + label + '.');
+      }
+      return true;
     } catch (error) {
       if (!request.signal.aborted) setMessage(error instanceof Error ? error.message : 'Không tải được bộ khung hình.');
+      return false;
     } finally {
       if (!request.signal.aborted) setLoadingFrames(undefined);
     }
@@ -384,7 +393,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
                 {BATTLE_POSES.map(([key, label]) =>
-                  <button type="button" key={key} className="btn btn-secondary" aria-pressed={motion === key}
+                  <button type="button" key={key} className="btn btn-secondary" aria-pressed={motion === key} disabled={Boolean(loadingFrames)}
                     onClick={() => { setMotion(key); setReplay(replay + 1); }}>{label}</button>)}
               </div>
               {draft ? <>
@@ -396,7 +405,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                   onChange={(choice) => chooseArtwork('battle', choice)} />
                 <BattleAnimationEditor key={motion} pose={motion} sequence={profile.battleAnimations?.[motion]}
                   images={availableImages} pending={Boolean(loadingFrames)} onChange={(frames, frameMs) => changeSequence(motion, frames, frameMs)}
-                  onUpload={(files) => void uploadFrames(motion, files)} />
+                  onUpload={(files) => void loadFrames(motion, async () => ({
+                    uploads: await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) }))),
+                  }))}
+                  onVideoUpload={(file, options) => loadFrames(motion, (signal) => extractVideoFrames(file, options, signal))} />
               </> : <p className="muted">Chân dung {profile.portraitAssetId ?? (profile.portraitSpriteId === undefined ? 'theo ảnh chiến đấu' : '#' + profile.portraitSpriteId)}
                 {' · '} Hình chiến đấu {profile.battleAssetId ?? '#' + profile.spriteId}
                 {' · '}{BATTLE_POSES.map(([key, label]) => label + ' ' + (profile.battleAnimations?.[key]?.frames.length ?? 0)).join(' · ')}</p>}
