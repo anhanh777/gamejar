@@ -47,7 +47,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
               onAttack(move.id);
             }}>
             <span className="battle-move-image">
-              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <MoveThumbnail id={move.id} />}
+              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <SkillThumbnail id={move.id} />}
             </span>
             <strong>{move.name}</strong>
             <small className="battle-move-charge" aria-hidden="true">{move.remaining ?? '∞'}</small>
@@ -60,7 +60,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
   </div>;
 }
 
-function MoveThumbnail({ id }: { id: number }) {
+export function SkillThumbnail({ id }: { id: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = ref.current?.getContext('2d');

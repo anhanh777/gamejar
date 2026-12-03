@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Backpack, Box, Flame, FlaskConical, Heart, Shield, Star, Swords, Zap } from 'lucide-react';
 import type { GameDatabase, PartyPetSlot, PlayerSaveState, StudioModState } from '../types/game';
 import { getPetCombatant } from '../services/battleRules';
-import { applyPetConsumable, availableEquipment, experienceToNextLevel, LEVEL_LIMIT, PARTY_LIMIT, petSkills,
+import { applyPetConsumable, availableEquipment, experienceToNextLevel, LEVEL_LIMIT, PARTY_LIMIT,
   reorderParty, setPetEquipment, STORAGE_LIMIT, storePartyPet, withdrawStoredPet } from '../services/gameplay';
 import { ItemIcon } from './ItemIcon';
 import { resolveItemIconProps } from './ItemEditor';
 import { PetUpgradeOverlay } from './PetUpgradeOverlay';
+import { PetSkillbook } from './PetSkillbook';
 import { SpritePreview } from './SpritePreview';
 
 const ELEMENTS = ['Hỏa', 'Mộc', 'Thổ', 'Thủy', 'Điện', 'Quỷ', 'Phong'];
@@ -177,9 +178,9 @@ export function PetRoster({ gameDb, mods, playerSave, onUpdateSave, onToast }: {
         </details>
         <details className="pet-profile-section" key={`${selected.instanceId}-skills`}>
           <summary><Zap size={16} aria-hidden="true" /> Kỹ năng</summary>
-          <div className="pet-skill-list">{petSkills(gameDb, pet?.element).filter(({ requiredLevel }) => requiredLevel <= selected.level)
-            .map(({ id, row, name: skillName }) => <div key={id}><span>{skillName}</span>
-              <b>{Math.max(0, row[5] - (selected.skillUses?.[id] ?? 0))}/{row[5]}</b></div>)}</div>
+          <PetSkillbook gameDb={gameDb} pet={pet} slot={selected} editable={inParty} onChange={(next) => {
+            onUpdateSave({ ...playerSave, party: playerSave.party.map((entry) => entry.instanceId === next.instanceId ? next : entry) });
+          }} />
         </details>
         {inParty && <details className="pet-profile-section" key={`${selected.instanceId}-items`}>
           <summary><FlaskConical size={16} aria-hidden="true" /> Dùng thuốc</summary>

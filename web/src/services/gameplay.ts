@@ -1,4 +1,4 @@
-import type { CustomItem, CustomNpc, GameDatabase, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
+import type { CustomItem, CustomNpc, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
 
 export const PARTY_LIMIT = 6;
 export const STORAGE_LIMIT = 100;
@@ -129,11 +129,6 @@ export function setPetEquipment(save: PlayerSaveState, instanceId: string, item?
 }
 
 export const experienceToNextLevel = (level: number) => level * 50;
-
-export function petSkills(gameDb: GameDatabase, element: number | undefined) {
-  return gameDb.db[1].flatMap((row, id) => row[0] === element
-    ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
-}
 
 export function applyPetConsumable(save: PlayerSaveState, instanceId: string, item: CustomItem, skillRows: number[][]) {
   const active = save.party.find((pet) => pet.instanceId === instanceId);

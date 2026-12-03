@@ -8,6 +8,7 @@ import { GamePortal } from './components/GamePortal';
 import { GamePlayer } from './components/GamePlayer';
 import { ItemEditor } from './components/ItemEditor';
 import { PetEditor } from './components/PetEditor';
+import { initializePetSkillbooks } from './services/petSkillbook';
 import { MapEditor } from './components/MapEditor';
 import { ScriptEditor } from './components/ScriptEditor';
 import { AssetManager } from './components/AssetManager';
@@ -37,14 +38,17 @@ export function App() {
 
   useEffect(() => {
     loadGameDatabase().then((db) => {
+      const loadedMods = loadStudioMods(db);
+      setPlayerSave((save) => initializePetSkillbooks(save, db, loadedMods));
       setGameDb(db);
-      setMods(loadStudioMods(db));
+      setMods(loadedMods);
     }).catch(() => setLoadFailed(true));
   }, []);
 
   const handleUpdateMods = (next: StudioModState) => {
     saveStudioMods(next);
     setMods(next);
+    if (gameDb) setPlayerSave((save) => initializePetSkillbooks(save, gameDb, next));
   };
 
   const handleUpdateSave = (next: PlayerSaveState) => {

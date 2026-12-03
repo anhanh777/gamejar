@@ -3,6 +3,7 @@ import { Plus, Search, UserPlus } from 'lucide-react';
 import { CustomPet, PlayerSaveState, StudioModState } from '../types/game';
 import { SpritePreview } from './SpritePreview';
 import { receivePet } from '../services/gameplay';
+import { starterSkills } from '../services/petSkillbook';
 
 interface PetEditorProps {
   mods: StudioModState;
@@ -62,7 +63,8 @@ export const PetEditor: React.FC<PetEditorProps> = ({
   };
 
   const handleAddToParty = (pet: CustomPet) => {
-    const next = receivePet(playerSave, { petId: pet.id, level: 5, hp: pet.hp, maxHp: pet.hp, exp: 0 });
+    const next = receivePet(playerSave, { petId: pet.id, level: 5, hp: pet.hp, maxHp: pet.hp, exp: 0,
+      learnedSkillIds: starterSkills(pet.element) });
     if (!next) return notify('Đội hình và ngân hàng đều đầy.');
     onUpdateSave(next);
     notify(`Đã thêm ${pet.name} vào ${next.party.length > playerSave.party.length ? 'đội hình' : 'ngân hàng'}!`);

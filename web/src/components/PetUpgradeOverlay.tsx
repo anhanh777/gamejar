@@ -2,6 +2,7 @@ import React from 'react';
 import { Sparkles, ArrowUpCircle, Shield, Egg, Zap } from 'lucide-react';
 import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { eggWinsNeeded, receivePet } from '../services/gameplay';
+import { starterSkills } from '../services/petSkillbook';
 
 interface PetUpgradeOverlayProps {
   gameDb: GameDatabase;
@@ -71,7 +72,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
     const maxHp = Math.max(1, slot.maxHp + target.hp - petInfo.hp);
     const party = playerSave.party.map((p, idx) => idx === selectedIdx
       ? { ...p, petId: target.id, maxHp, hp: Math.max(1, Math.round(p.hp * maxHp / p.maxHp)),
-          skillUses: target.element === petInfo.element ? p.skillUses : undefined }
+          learnedSkillIds: target.element === petInfo.element ? p.learnedSkillIds : starterSkills(target.element) }
       : p);
     const inventory = playerSave.inventory.map((entry) => entry.itemId === materialId
       ? { ...entry, qty: entry.qty - materialQty } : entry).filter((entry) => entry.qty > 0);
@@ -92,7 +93,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
     const hatched = pool[Math.floor(Math.random() * pool.length)];
     if (!hatched) return;
     const next = receivePet(playerSave, { petId: hatched.id, level: 3,
-      hp: hatched.hp, maxHp: hatched.hp, exp: 0 });
+      hp: hatched.hp, maxHp: hatched.hp, exp: 0, learnedSkillIds: starterSkills(hatched.element) });
     if (!next) return onToast('Đội hình và ngân hàng đều đầy.');
     onUpdateSave({ ...next, eggs: eggs - 1, eggWins: 0, hatchedEggs: (playerSave.hatchedEggs ?? 0) + 1 });
     onToast('Ấp trứng thành công. Nở ra ' + hatched.name + '!');

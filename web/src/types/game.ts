@@ -123,6 +123,8 @@ export interface PartyPetSlot {
   bonusHp?: number;
   equippedItemId?: number;
   skillUses?: Record<number, number>;
+  learnedSkillIds?: number[];
+  legacySkillIds?: number[];
 }
 
 export interface PlayerSaveState {

@@ -26,7 +26,8 @@ import {
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
-  hasWaterAccess, isWaterTile, LEVEL_LIMIT, petSkills, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
+  hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
+import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
@@ -81,6 +82,7 @@ interface BattleState {
   benchStatuses?: BattleStatus[][];
   enemyStatuses?: BattleStatus[];
   enemySkillUses?: Record<number, number>;
+  enemyLearnedSkillIds: number[];
 }
 
 interface BattleHit {
@@ -494,10 +496,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       enemyHp: maxHp,
       enemyMaxHp: maxHp,
       enemySpriteId: pet.spriteId,
+      enemyLearnedSkillIds: encounterSkills(gameDb, pet, lv),
       trainerId: trainer?.id,
       log: trainer ? `${trainer.name} cử ${pet.name} (Lv.${lv}) đấu tập.` : `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
     });
-  }, [battle, playerSave, onUpdateSave]);
+  }, [battle, gameDb, playerSave, onUpdateSave]);
 
   const startWildBattle = useCallback(() => {
     const area = Math.max(0, gameDb.mapIndex.findIndex((map) => map.id === playerSave.mapId));
@@ -749,7 +752,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', 850);
   };
 
-  const skillsForElement = (element: number | undefined) => petSkills(gameDb, element);
   const makeCombatant = (slot: Parameters<typeof getPetCombatant>[2], statuses?: BattleStatus[]) =>
     getPetCombatant(gameDb, mods, slot, statuses);
 
@@ -758,7 +760,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     hp: opponent.enemyHp, maxHp: opponent.enemyMaxHp, exp: 0,
   }, opponent.enemyStatuses);
 
-  const resolveMove = (actor: Combatant, target: Combatant, skill: ReturnType<typeof skillsForElement>[number] | undefined,
+  const resolveMove = (actor: Combatant, target: Combatant, skill: ReturnType<typeof speciesSkills>[number] | undefined,
     log: string[], enemyCast: boolean): BattleHit => {
     const perform = (bonus: boolean) => {
       const result = resolveBattleSkill(actor, target, gameDb.db, skill, Math.random, !bonus);
@@ -790,11 +792,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const enemyMove = (enemy: Combatant, ally: Combatant, opponent: BattleState, log: string[]) => {
     log.push(...advanceCombatant(enemy, gameDb.db, gameDb.chs).map((line) => 'Địch · ' + line + '.'));
     if (!enemy.hp) return { used: opponent.enemySkillUses, hit: undefined };
-    const available = skillsForElement(enemy.element).filter(({ row, id, requiredLevel }) =>
-      enemy.level >= requiredLevel && (opponent.enemySkillUses?.[id] ?? 0) < row[5]);
+    const pet = mods.pets.find((entry) => entry.id === opponent.enemyPetId);
+    const ordered = learnedPetSkills(gameDb, pet, { level: enemy.level, learnedSkillIds: opponent.enemyLearnedSkillIds,
+      skillUses: opponent.enemySkillUses });
+    const available = ordered.filter(({ remaining }) => remaining > 0);
     const odds = [50, 20, 15, 10, 5, 5, 5, 5, 5, 5];
     const roll = Math.random() * 100;
-    const skill = available.find(({ id }) => roll < odds[id % 10]) ?? available[0];
+    const skill = ordered.find(({ remaining }, index) => remaining > 0 && roll < odds[index]) ?? available[0];
     const cost = findStatus(enemy, 'buff', 8) ? 2 : 1;
     const used = skill && { ...opponent.enemySkillUses, [skill.id]: (opponent.enemySkillUses?.[skill.id] ?? 0) + cost };
     return { used: used ?? opponent.enemySkillUses, hit: resolveMove(enemy, ally, skill, log, true) };
@@ -836,8 +840,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!battle || battleEffect || battleAction.current || !activePet?.hp) return;
     const ally = makeCombatant(activePet, battle.allyStatuses);
     const enemy = enemyCombatant(battle);
-    const usable = skillsForElement(ally.element).filter(({ id, row, requiredLevel }) =>
-      ally.level >= requiredLevel && (activePet.skillUses?.[id] ?? 0) < row[5]);
+    const usable = learnedPetSkills(gameDb, activePetInfo, activePet).filter(({ remaining }) => remaining > 0);
     const chosen = skillId === undefined ? undefined : usable.find((entry) => entry.id === skillId);
     if (skillId !== undefined && !chosen) return;
     const allyFirst = ally.gear?.[1] === 8 || ally.agility >= enemy.agility;
@@ -906,6 +909,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const pending = receivePet({ ...turn.save, inventory }, {
         petId: battle.enemyPetId, level: battle.enemyLevel,
         hp: Math.max(1, battle.enemyHp), maxHp: battle.enemyMaxHp, exp: 0,
+        learnedSkillIds: battle.enemyLearnedSkillIds, skillUses: battle.enemySkillUses,
       });
       if (!pending) {
         setBattle({ ...battle, log: 'Đội hình và ngân hàng đều đầy.' });
@@ -967,7 +971,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const parsed = parsePlayerSave(String(reader.result));
+        const parsed = initializePetSkillbooks(parsePlayerSave(String(reader.result)), gameDb, mods);
         if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
         if (await changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false)) {
           setGameScreen('overworld');
@@ -980,13 +984,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     reader.readAsText(file);
   };
 
-  const battleSkills = battle ? skillsForElement(activePetInfo?.element) : [];
-  const lockedBattleSkills = battleSkills.filter(({ requiredLevel }) => requiredLevel > (activePet?.level ?? 0));
+  const battleSkills = battle && activePet ? learnedPetSkills(gameDb, activePetInfo, activePet) : [];
   const allyPreview = battle && activePet && makeCombatant(activePet, battle.allyStatuses);
   const enemyPreview = battle && enemyCombatant(battle);
   const battleMoves: BattleMove[] = allyPreview && enemyPreview ? [
     { name: 'Đánh thường', damage: previewSkillDamage(allyPreview, enemyPreview), detail: 'Sát thương cơ bản trước né và chí mạng.' },
-    ...battleSkills.filter(({ requiredLevel }) => requiredLevel <= allyPreview.level).map(({ row, id, name }) => {
+    ...battleSkills.map(({ row, id, name, remaining }) => {
       const effects = [];
       if (row[6] === 2 && row[7] === 0) {
         const power = Math.max(1, Math.trunc((allyPreview.attack - enemyPreview.defense) / row[8]));
@@ -1013,7 +1016,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return {
         id, name, guard: row[3] === 0,
         damage: previewSkillDamage(allyPreview, enemyPreview, { id, row }),
-        detail: effects.join(' '), remaining: Math.max(0, row[5] - (activePet?.skillUses?.[id] ?? 0)),
+        detail: effects.join(' '), remaining,
       };
     }),
   ] : [];
@@ -1154,14 +1157,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   <button className="btn btn-secondary" aria-label="Đổi sủng vật" title={switchBlocked ? 'Bị khống chế' : 'Đổi sủng vật'} disabled={Boolean(battleEffect || switchBlocked)} onClick={() => setShowBattleSwitch(true)}><Repeat2 size={19} /> Đổi</button>
                   <button className="btn btn-quiet" aria-label="Chạy trốn" title={fleeBlocked ? 'Bị Quấn Quanh' : 'Chạy trốn'} disabled={Boolean(battleEffect || battle.trainerId || fleeBlocked)} onClick={fleeBattle}><Footprints size={19} /> Thoát</button>
                 </div>
-                {!!lockedBattleSkills.length && <details className="locked-skills">
-                  <summary>Kỹ năng chưa mở ({lockedBattleSkills.length})</summary>
-                  <div className="game-list game-card-grid">
-                    {lockedBattleSkills.map(({ id, name, requiredLevel }) => <div className="quest-row" key={id}>
-                      <strong>{name}</strong><small>Mở ở cấp {requiredLevel}</small>
-                    </div>)}
-                  </div>
-                </details>}
                 {battle.trainerId && <p className="muted">Trận đấu tập khóa bắt thú và chạy trốn.</p>}
               </div>
             )}

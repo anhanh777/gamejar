@@ -218,9 +218,6 @@ summary { cursor: pointer; }
 .play-list-button b, .game-row > button { flex: none; }
 .quest-row { flex-wrap: wrap; }
 .quest-row p { width: 100%; }
-.locked-skills { color: var(--text-muted); font-size: 12px; }
-.locked-skills summary { cursor: pointer; padding: 4px 0; }
-.locked-skills[open] .game-card-grid { margin-top: 6px; }
 .game-sheet.game-sheet-inside { position: absolute; inset: 12px; z-index: 5; width: auto; height: auto; max-height: none; margin: 0; border: 2px solid #f59e0b; border-radius: 10px; background: #0f172af5; color: var(--text-main); padding: 0; overflow: auto; overscroll-behavior: contain; }
 .sheet-body { display: grid; gap: 13px; padding: 16px; }
 .sheet-body > header { position: sticky; top: 0; z-index: 2; padding: 4px 0; background: var(--bg-dark); color: var(--text-main); }
@@ -262,8 +259,17 @@ summary { cursor: pointer; }
 .pet-item-grid { display: grid; gap: 5px; grid-template-columns: repeat(auto-fit,minmax(min(100%,140px),1fr)); }
 .pet-item-grid .btn, .pet-care-toggle { justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .pet-item-grid small { display: block; }
-.pet-skill-list { display: grid; gap: 3px; font-size: 12px; }
-.pet-skill-list > div { display: flex; justify-content: space-between; gap: 6px; }
+.pet-skillbook, .learned-skills, .pet-skill-list { display: grid; gap: 5px; font-size: 12px; }
+.learned-skills { list-style: none; }
+.pet-skill-row { display: flex; align-items: center; gap: 5px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: #192a42; }
+.skill-slot-number { min-width: 18px; text-align: center; font-weight: 700; color: var(--info); }
+.pet-skill-name { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pet-skill-actions, .pet-skill-replacement { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.pet-skill-actions .btn { width: 30px; min-height: 32px; }
+.pet-skill-row > .btn { padding-inline: 7px; }
+.learnable-skills > summary { color: var(--info); padding: 4px 0; }
+.pet-skill-replacement { margin-top: 4px; }
+.pet-skill-replacement select { max-width: 100%; }
 
 .studio-shell { max-width: 1390px; min-width: 0; margin: auto; padding: 20px 24px 32px; }
 .studio-content { display: grid; align-content: start; gap: 14px; min-width: 0; }

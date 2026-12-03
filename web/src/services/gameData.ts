@@ -171,6 +171,7 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
     (entry.instanceId === undefined || typeof entry.instanceId === 'string') &&
     Number(entry.level) > 0 && Number(entry.maxHp) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
     ['bonusAtk', 'bonusDef', 'bonusHp', 'equippedItemId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
+    ['learnedSkillIds', 'legacySkillIds'].every((key) => entry[key] === undefined || listOf(entry[key], isInt)) &&
     (entry.skillUses === undefined || (isRecord(entry.skillUses) && Object.values(entry.skillUses).every(isInt)));
   if (!isRecord(value) || !fields(value, ['mapId', 'x', 'y', 'gold', 'steps'], ['playerName', 'savedAt']) ||
       !['up', 'down', 'left', 'right'].includes(String(value.direction)) ||
@@ -313,8 +314,8 @@ export function createPlayerSave(): PlayerSaveState {
     gold: 1500,
     steps: 0,
     party: [
-      { instanceId: 'pet-1', petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0 },
-      { instanceId: 'pet-2', petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
+      { instanceId: 'pet-1', petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0, learnedSkillIds: [0] },
+      { instanceId: 'pet-2', petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0, learnedSkillIds: [0] },
     ],
     inventory: [
       { itemId: 23, qty: 5 },
