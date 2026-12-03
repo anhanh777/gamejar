@@ -77,14 +77,14 @@ export function assignPetInstanceIds(save: PlayerSaveState): PlayerSaveState {
     ...(save.storedPets ? { storedPets: save.storedPets.map(identify) } : {}) };
 }
 
-export function receivePet(save: PlayerSaveState, pet: Omit<PartyPetSlot, 'instanceId'>): PlayerSaveState | undefined {
+export function receivePet(save: PlayerSaveState, pet: Omit<PartyPetSlot, 'instanceId'>, destination: 'auto' | 'bank' = 'auto'): PlayerSaveState | undefined {
   if (!Number.isSafeInteger(pet.maxHp) || pet.maxHp < 1 ||
     !Number.isSafeInteger(pet.hp) || pet.hp < 0 || pet.hp > pet.maxHp) return;
   const used = new Set([...save.party, ...(save.storedPets ?? [])].map((entry) => entry.instanceId));
   let sequence = 1;
   while (used.has(`pet-${sequence}`)) sequence++;
   const identified = { ...pet, instanceId: `pet-${sequence}` };
-  if (save.party.length < PARTY_LIMIT) return { ...save, party: [...save.party, identified] };
+  if (destination === 'auto' && save.party.length < PARTY_LIMIT) return { ...save, party: [...save.party, identified] };
   const stored = save.storedPets ?? [];
   if (stored.length < STORAGE_LIMIT) return { ...save, storedPets: [...stored, identified] };
 }

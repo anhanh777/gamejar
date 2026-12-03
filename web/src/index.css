@@ -345,6 +345,14 @@ summary { cursor: pointer; }
 .skill-library-details .search-field input, .skill-library-fields input, .skill-library-fields select { min-width: 0; width: 100%; }
 .skill-library-details .sheet-actions > select { min-width: 0; max-width: 100%; }
 .skill-library-details .battle-video-check { display: flex; align-items: center; gap: 6px; }
+.save-mod-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 355px), 1fr)); gap: 12px; align-items: start; }
+.save-mod-controls, .save-mod-review, .save-mod-form { display: grid; gap: 12px; }
+.save-mod-controls label { display: grid; gap: 5px; min-width: 0; }
+.save-mod-controls label > input, .save-mod-controls label > select { min-width: 0; width: 100%; }
+.save-mod-form > .btn { justify-self: start; }
+.save-mod-selection { display: flex; align-items: center; gap: 10px; }
+.save-mod-changes { margin: 0; padding-inline-start: 24px; max-height: 225px; overflow: auto; }
+.save-mod-changes li { padding-block: 4px; }
 .pet-catalog-form .battle-video-import .battle-video-check { display: flex; align-items: center; gap: 6px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }

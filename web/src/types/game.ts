@@ -3,6 +3,7 @@ export type StudioTab =
   | 'items'
   | 'pets'
   | 'skills'
+  | 'mod'
   | 'maps'
   | 'scripts'
   | 'assets'

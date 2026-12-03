@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
+import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
 import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
@@ -14,6 +14,7 @@ import { ScriptEditor } from './components/ScriptEditor';
 import { AssetManager } from './components/AssetManager';
 import { DataManager } from './components/DataManager';
 import { SkillLibrary } from './components/SkillLibrary';
+import { SaveModEditor } from './components/SaveModEditor';
 import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
 import type { StudioImages } from './services/studioArtwork';
 
@@ -22,6 +23,7 @@ const WORKSPACE_TABS = [
   { id: 'items', label: 'Vật phẩm', icon: Package },
   { id: 'pets', label: 'Sủng vật', icon: Flame },
   { id: 'skills', label: 'Kho Kỹ năng', icon: BookOpen },
+  { id: 'mod', label: 'Mod', icon: SlidersHorizontal },
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
   { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
@@ -176,6 +178,7 @@ export function App() {
               }} />}
             {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
               onSelect={setStudioSkill} onSave={handleUpdateMods} />}
+            {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}

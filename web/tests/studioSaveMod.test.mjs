@@ -1,0 +1,59 @@
+﻿import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createPlayerSave, createStudioMods, parsePlayerSave } from '../src/services/gameData.ts';
+import { applySaveModChanges, modItemQuantity } from '../src/services/studioSaveMod.ts';
+import { receivePet, STORAGE_LIMIT } from '../src/services/gameplay.ts';
+
+const asset = (name) => JSON.parse(readFileSync(new URL('../public/assets/script/' + name + '.json', import.meta.url)));
+const mods = createStudioMods({ db: asset('db'), chs: asset('chs') });
+const addItem = (itemId, quantity) => ({ category: 'item', itemId, quantity, mode: 'add' });
+const setItem = (itemId, quantity) => ({ category: 'item', itemId, quantity, mode: 'set' });
+const deposit = (petId, level) => ({ category: 'pet', petId, level });
+
+test('adds two separate instances directly to the bank while keeping the active party and skill uses', () => {
+  const save = createPlayerSave();
+  save.party[0].skillUses = { 0: 6 };
+  const oldStored = receivePet(save, { petId: 0, level: 5, hp: 30, maxHp: 40, exp: 12,
+    learnedSkillIds: [0], skillUses: { 0: 8 } }, 'bank');
+  const { save: next } = applySaveModChanges(oldStored, mods, [deposit(0, 27), deposit(0, 28)]);
+  assert.equal(next.party, save.party);
+  assert.deepEqual(next.storedPets.slice(0,1), oldStored.storedPets);
+  assert.notEqual(next.storedPets[1].instanceId, next.storedPets[2].instanceId);
+  assert.deepEqual(next.storedPets.slice(1).map(pet => [pet.level, pet.hp, pet.learnedSkillIds]), [[27, 40, [0]], [28, 40, [0]]]);
+  assert.deepEqual(parsePlayerSave(JSON.stringify(next)), next);
+});
+
+test('changes quantities without duplicating slots, altering other items, or stripping equipment', () => {
+  const save = createPlayerSave();
+  save.party[0].equippedItemId = 1;
+  save.inventory.push({ itemId: 1, qty: 1 });
+  assert.match(applySaveModChanges(save, mods, [setItem(1, 0)]).error, /đang được trang bị/);
+  const { save: edited } = applySaveModChanges(save, mods, [addItem(23, 18), setItem(20, 0)]);
+  assert.equal(edited.inventory.find(item => item.itemId === 23).qty, 23);
+  assert.equal(edited.inventory.filter(item => item.itemId === 23).length, 1);
+  assert.equal(edited.inventory.some(item => item.itemId === 20), false);
+  assert.equal(edited.party[0].equippedItemId, 1);
+  assert.equal(save.inventory.find(item => item.itemId === 23).qty, 5);
+  assert.match(applySaveModChanges(save, mods, [addItem(23, Number.MAX_SAFE_INTEGER)]).error, /giới hạn/);
+});
+
+test('edits eggs through the hatching counter and preserves in-progress wins when adding eggs', () => {
+  const egg = mods.items.find(item => item.id === 1000);
+  const save = { ...createPlayerSave(), eggs: 1, eggWins: 7 };
+  const { save: added } = applySaveModChanges(save, mods, [addItem(1000, 2)]);
+  assert.equal(modItemQuantity(added, egg), 3);
+  assert.equal(added.eggWins, 7);
+  assert.equal(added.inventory, save.inventory);
+  const { save: removed } = applySaveModChanges(added, mods, [setItem(1000, 0)]);
+  assert.equal(removed.eggWins, 0);
+});
+
+test('rejects an invalid queued operation without updating the original save', () => {
+  const save = createPlayerSave();
+  save.storedPets = Array.from({ length: STORAGE_LIMIT }, (_, i) => ({ ...save.party[0], instanceId: 'original-' + i }));
+  assert.match(applySaveModChanges(save, mods, [addItem(23, 2), deposit(0, 5)]).error, /đã đầy/);
+  assert.equal(save.inventory[0].qty, 5);
+  assert.equal(save.storedPets.length, STORAGE_LIMIT);
+  assert.match(applySaveModChanges(save, mods, [deposit(0, 51)]).error, /phải từ 1 đến 50/);
+});
