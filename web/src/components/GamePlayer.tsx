@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, CircleDot, DoorOpen, FlaskConical, Footprints, Hand, Heart, House,
+  BookOpen, CircleDot, DoorOpen, FlaskConical, Footprints, Hand, House, PawPrint,
   Menu, Minus, Play, Plus, Repeat2, ShoppingBag, X,
   Save,
   Upload,
@@ -20,23 +20,22 @@ import {
   CustomPet,
   CustomPortal,
   GameMap,
-  PartyPetSlot,
   PlayerSaveState,
   StudioModState,
   TileDef,
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
-import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, findSpawn,
-  hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
+import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
+  hasWaterAccess, isWaterTile, LEVEL_LIMIT, petSkills, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
-import { PetUpgradeOverlay } from './PetUpgradeOverlay';
+import { PetRoster } from './PetRoster';
 import { SpritePreview } from './SpritePreview';
 import { BattleMove, BattleMoveBar } from './BattleMoveBar';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
-import { advanceCombatant, blocksBattleAction, findStatus, jarCombatStats, previewSkillDamage,
+import { advanceCombatant, blocksBattleAction, findStatus, getPetCombatant, previewSkillDamage,
   resolveBattleSkill, statusName, type BattleStatus, type Combatant } from '../services/battleRules';
 
 interface GamePlayerProps {
@@ -61,10 +60,10 @@ const ENEMY_ANCHOR = { x: 282, y: 113 };
 type GameScreen = 'title' | 'overworld' | 'help';
 const WORLD_MENU = [
   { id: 'menu', label: 'Menu', title: 'Menu (Esc)', Icon: Menu },
-  { id: 'bag', label: 'Túi đồ', title: 'Đội hình & Túi đồ', Icon: Backpack },
+  { id: 'bag', label: 'Túi đồ', title: 'Túi đồ', Icon: Backpack },
   { id: 'quests', label: 'Nhiệm vụ', title: 'Nhật ký nhiệm vụ', Icon: BookOpen },
   { id: 'shop', label: 'Cửa hàng', title: 'Cửa hàng', Icon: ShoppingBag },
-  { id: 'care', label: 'Chăm sóc', title: 'Chăm sóc sủng vật', Icon: Heart },
+  { id: 'pets', label: 'Sủng vật', title: 'Quản lý sủng vật', Icon: PawPrint },
 ] as const;
 type WorldMenu = typeof WORLD_MENU[number]['id'];
 
@@ -201,31 +200,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   const useConsumable = (itemId: number, save = playerSave) => {
-    const item = mods.items.find((i) => i.id === itemId);
-    const inventory = consumeItem(save, itemId);
-    if (!item || item.category !== 'consumable' || !inventory || !save.party.length) return;
-    const active = save.party[0];
-    const effect = item.effect ?? 'heal';
-    if (effect === 'repel' || effect === 'hatch') {
-      if (battle || (effect === 'hatch' && !playerSave.eggs)) return;
-      return { ...playerSave, inventory,
-        ...(effect === 'repel' ? { repelSteps: Math.max(playerSave.repelSteps ?? 0, item.power) }
-          : { eggWins: eggWinsNeeded(playerSave) }),
-      };
+    const item = mods.items.find((entry) => entry.id === itemId);
+    if (!item || item.category !== 'consumable' || !save.party.length) return;
+    if (item.effect === 'repel' || item.effect === 'hatch') {
+      const inventory = consumeItem(save, itemId);
+      if (!inventory || battle || (item.effect === 'hatch' && !save.eggs)) return;
+      return { ...save, inventory, ...(item.effect === 'repel'
+        ? { repelSteps: Math.max(save.repelSteps ?? 0, item.power) }
+        : { eggWins: eggWinsNeeded(save) }) };
     }
-    const revive = effect === 'revive' || effect === 'fullRevive';
-    if ((active.hp === 0) !== revive || effect === 'support') return;
-    const energyOnly = effect === 'energy' || effect === 'fullEnergy';
-    const fullHp = ['fullHeal', 'fullRestore', 'fullRevive'].includes(effect);
-    const restoresEnergy = energyOnly || revive || effect === 'restore' || effect === 'fullRestore';
-    const fullEnergy = ['fullEnergy', 'fullRestore', 'fullRevive'].includes(effect);
-    const hp = energyOnly ? active.hp : fullHp ? active.maxHp : Math.min(active.maxHp, active.hp + item.power);
-    const skillUses = restoresEnergy && active.skillUses
-      ? Object.fromEntries(Object.entries(active.skillUses).map(([id, used]) => [id, fullEnergy ? 0 : Math.max(0, used - Math.max(1, Math.ceil((gameDb.db[1][Number(id)]?.[5] ?? 0) * (energyOnly ? item.power : 20) / 100)))]))
-      : active.skillUses;
-    if (hp === active.hp && !Object.keys(active.skillUses ?? {}).some((id) =>
-      skillUses?.[Number(id)] !== active.skillUses?.[Number(id)])) return;
-    return { ...save, inventory, party: [{ ...active, hp, skillUses }, ...save.party.slice(1)] };
+    return applyPetConsumable(save, save.party[0].instanceId, item, gameDb.db[1]);
   };
 
   const useItemOutOfBattle = (itemId: number) => {
@@ -765,29 +749,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', 850);
   };
 
-  const skillsForElement = (element: number | undefined) => {
-    return gameDb.db[1].flatMap((row, id) => row[0] === element
-      ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
-  };
-
-  const makeCombatant = (slot: PartyPetSlot, statuses: BattleStatus[] = []): Combatant => {
-    const pet = mods.pets.find((entry) => entry.id === slot.petId);
-    const row = !pet?.isCustom ? gameDb.db[0][slot.petId] : undefined;
-    const stats = row ? jarCombatStats(row, slot.level) : {
-      attack: (pet?.atk ?? 20) + slot.level * 3,
-      defense: (pet?.def ?? 0) + slot.level,
-      agility: pet?.spd ?? 5,
-    };
-    const item = mods.items.find((entry) => entry.id === slot.equippedItemId && entry.category === 'equipment');
-    return {
-      hp: slot.hp, maxHp: slot.maxHp, level: slot.level, element: pet?.element ?? -1, form: row?.[22] ?? 0,
-      attack: stats.attack + (row && pet ? pet.atk - row[5] * 2 : 0) + (slot.bonusAtk ?? 0) + (item?.isCustom ? item.power : 0),
-      defense: stats.defense + (row && pet ? pet.def - row[6] * 2 : 0) + (slot.bonusDef ?? 0),
-      agility: stats.agility + (row && pet ? pet.spd - row[8] * 3 : 0),
-      gear: item && !item.isCustom ? gameDb.db[3][item.id - 1] : undefined,
-      statuses,
-    };
-  };
+  const skillsForElement = (element: number | undefined) => petSkills(gameDb, element);
+  const makeCombatant = (slot: Parameters<typeof getPetCombatant>[2], statuses?: BattleStatus[]) =>
+    getPetCombatant(gameDb, mods, slot, statuses);
 
   const enemyCombatant = (opponent: BattleState) => makeCombatant({
     petId: opponent.enemyPetId, level: opponent.enemyLevel,
@@ -849,8 +813,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const slot = save.party[0];
       let level = Math.min(slot.level, LEVEL_LIMIT);
       let remainingExp = slot.exp + exp;
-      while (level < LEVEL_LIMIT && remainingExp >= level * 50) {
-        remainingExp -= level * 50;
+      while (level < LEVEL_LIMIT && remainingExp >= experienceToNextLevel(level)) {
+        remainingExp -= experienceToNextLevel(level);
         level += 1;
       }
       const maxHp = slot.maxHp + Math.max(0, level - slot.level) * 18;
@@ -1172,7 +1136,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               <div className="game-list game-card-grid">
                 {playerSave.party.map((pet, index) => {
                   const info = mods.pets.find((p) => p.id === pet.petId);
-                  return <button key={index} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
+                  return <button key={pet.instanceId} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
                     onClick={() => switchActivePet(index)}>
                     {info && <SpritePreview spriteId={info.spriteId} size={34} />}
                     <span><strong>{info?.name ?? 'Sủng vật'} · Cấp {pet.level}</strong>
@@ -1182,7 +1146,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               </div>
             ) : (
               <div className="battle-controls">
-                <BattleMoveBar key={activePet?.petId} moves={battleMoves}
+                <BattleMoveBar key={activePet?.instanceId} moves={battleMoves}
                   busy={Boolean(battleEffect || !activePet?.hp || !battle.enemyHp)} onAttack={handleUseSkill} />
                 <div className="action-grid">
                   <button className="btn btn-secondary" aria-label="Bắt sủng vật" title="Bắt sủng vật" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}><CircleDot size={19} /> Bắt</button>
@@ -1273,16 +1237,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
       {statusToast && !inGameMenuOpen && <p className="game-toast" role="status">{statusToast}</p>}
 
-      {worldMenu === 'bag' && <GameSheet status={statusToast} title="Đội hình & Túi đồ" onClose={() => setWorldMenu(null)}>
-        <p className="muted">Sủng vật ({playerSave.party.length})</p>
-        <div className="game-card-grid">{playerSave.party.map((slot, index) => {
-            const pet = mods.pets.find((p) => p.id === slot.petId);
-            return <div className="game-row" key={index}>
-              {pet && <SpritePreview spriteId={pet.spriteId} size={48} />}
-              <div><strong>{pet?.name ?? 'Sủng vật'} · Cấp {slot.level}</strong><HealthBar label={'HP ' + (pet?.name ?? 'sủng vật')} hp={slot.hp} max={slot.maxHp} /></div>
-              {index ? <button className="btn btn-secondary" disabled={slot.hp <= 0} onClick={() => switchActivePet(index)}>Ra trận</button> : <span className="badge">Dẫn đầu</span>}
-            </div>;
-          })}</div>
+      {worldMenu === 'bag' && <GameSheet status={statusToast} title="Túi đồ" onClose={() => setWorldMenu(null)}>
         <p className="muted">Vật phẩm</p>
         <div className="game-card-grid">{playerSave.inventory.map((slot) => {
             const item = mods.items.find((entry) => entry.id === slot.itemId);
@@ -1335,8 +1290,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {worldMenu === 'care' && <GameSheet status={statusToast} title="Chăm sóc sủng vật" onClose={() => setWorldMenu(null)}>
-        <PetUpgradeOverlay gameDb={gameDb} mods={mods} playerSave={playerSave}
+      {worldMenu === 'pets' && <GameSheet status={statusToast} title="Quản lý sủng vật" onClose={() => setWorldMenu(null)}>
+        <PetRoster gameDb={gameDb} mods={mods} playerSave={playerSave}
           onUpdateSave={onUpdateSave} onToast={showToast} />
       </GameSheet>}
 

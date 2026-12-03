@@ -1,4 +1,4 @@
-import { CustomItem, CustomNpc, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
+import type { CustomItem, CustomNpc, GameDatabase, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
 
 export const PARTY_LIMIT = 6;
 export const STORAGE_LIMIT = 100;
@@ -61,10 +61,100 @@ export function advanceNpcQuest(save: PlayerSaveState, npc: CustomNpc) {
   };
 }
 
-export function receivePet(save: PlayerSaveState, pet: PartyPetSlot): PlayerSaveState | undefined {
-  if (save.party.length < PARTY_LIMIT) return { ...save, party: [...save.party, pet] };
+export function assignPetInstanceIds(save: PlayerSaveState): PlayerSaveState {
+  const seen = new Set<string>();
+  const reserved = new Set([...save.party, ...(save.storedPets ?? [])].map((pet) => pet.instanceId).filter(Boolean));
+  let sequence = 1;
+  const identify = (pet: PartyPetSlot) => {
+    if (pet.instanceId && !seen.has(pet.instanceId)) {
+      seen.add(pet.instanceId);
+      return pet;
+    }
+    while (reserved.has(`pet-${sequence}`)) sequence++;
+    return { ...pet, instanceId: `pet-${sequence++}` };
+  };
+  return { ...save, party: save.party.map(identify),
+    ...(save.storedPets ? { storedPets: save.storedPets.map(identify) } : {}) };
+}
+
+export function receivePet(save: PlayerSaveState, pet: Omit<PartyPetSlot, 'instanceId'>): PlayerSaveState | undefined {
+  const used = new Set([...save.party, ...(save.storedPets ?? [])].map((entry) => entry.instanceId));
+  let sequence = 1;
+  while (used.has(`pet-${sequence}`)) sequence++;
+  const identified = { ...pet, instanceId: `pet-${sequence}` };
+  if (save.party.length < PARTY_LIMIT) return { ...save, party: [...save.party, identified] };
   const stored = save.storedPets ?? [];
-  if (stored.length < STORAGE_LIMIT) return { ...save, storedPets: [...stored, pet] };
+  if (stored.length < STORAGE_LIMIT) return { ...save, storedPets: [...stored, identified] };
+}
+
+export function reorderParty(save: PlayerSaveState, instanceId: string, position: number) {
+  const index = save.party.findIndex((pet) => pet.instanceId === instanceId);
+  if (index < 0 || position < 0 || position >= save.party.length || index === position) return;
+  const party = [...save.party];
+  const [pet] = party.splice(index, 1);
+  party.splice(position, 0, pet);
+  if (!party[0].hp) return;
+  return { ...save, party };
+}
+
+export function storePartyPet(save: PlayerSaveState, instanceId: string) {
+  const stored = save.storedPets ?? [];
+  const pet = save.party.find((entry) => entry.instanceId === instanceId);
+  if (!pet || stored.length >= STORAGE_LIMIT) return;
+  const party = save.party.filter((entry) => entry.instanceId !== instanceId);
+  const lead = party.findIndex((entry) => entry.hp > 0);
+  if (lead < 0) return;
+  if (lead > 0 && !party[0].hp) party.unshift(...party.splice(lead, 1));
+  return { ...save, party, storedPets: [...stored, { ...pet, equippedItemId: undefined }] };
+}
+
+export function withdrawStoredPet(save: PlayerSaveState, instanceId: string) {
+  const stored = save.storedPets ?? [];
+  const pet = stored.find((entry) => entry.instanceId === instanceId);
+  if (!pet || save.party.length >= PARTY_LIMIT) return;
+  return { ...save, party: [...save.party, pet], storedPets: stored.filter((entry) => entry.instanceId !== instanceId) };
+}
+
+export function availableEquipment(save: PlayerSaveState, itemId: number) {
+  const owned = save.inventory.find((entry) => entry.itemId === itemId)?.qty ?? 0;
+  const equipped = [...save.party, ...(save.storedPets ?? [])].filter((pet) => pet.equippedItemId === itemId).length;
+  return Math.max(0, owned - equipped);
+}
+
+export function setPetEquipment(save: PlayerSaveState, instanceId: string, item?: CustomItem) {
+  const pet = save.party.find((entry) => entry.instanceId === instanceId);
+  if (!pet || (item && (item.category !== 'equipment' || item.id === pet.equippedItemId || !availableEquipment(save, item.id)))) return;
+  return { ...save, party: save.party.map((entry) => entry.instanceId === instanceId
+    ? { ...entry, equippedItemId: item?.id } : entry) };
+}
+
+export const experienceToNextLevel = (level: number) => level * 50;
+
+export function petSkills(gameDb: GameDatabase, element: number | undefined) {
+  return gameDb.db[1].flatMap((row, id) => row[0] === element
+    ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
+}
+
+export function applyPetConsumable(save: PlayerSaveState, instanceId: string, item: CustomItem, skillRows: number[][]) {
+  const active = save.party.find((pet) => pet.instanceId === instanceId);
+  const effect = item.effect ?? 'heal';
+  if (!active || item.category !== 'consumable' || ['repel', 'hatch', 'support'].includes(effect)) return;
+  const revive = effect === 'revive' || effect === 'fullRevive';
+  if ((active.hp === 0) !== revive) return;
+  const inventory = consumeItem(save, item.id);
+  if (!inventory) return;
+  const energyOnly = effect === 'energy' || effect === 'fullEnergy';
+  const fullHp = ['fullHeal', 'fullRestore', 'fullRevive'].includes(effect);
+  const restoresEnergy = energyOnly || revive || effect === 'restore' || effect === 'fullRestore';
+  const fullEnergy = ['fullEnergy', 'fullRestore', 'fullRevive'].includes(effect);
+  const hp = energyOnly ? active.hp : fullHp ? active.maxHp : Math.min(active.maxHp, active.hp + item.power);
+  const skillUses = restoresEnergy && active.skillUses
+    ? Object.fromEntries(Object.entries(active.skillUses).map(([id, used]) => [id, fullEnergy ? 0 : Math.max(0,
+      used - Math.max(1, Math.ceil((skillRows[Number(id)]?.[5] ?? 0) * (energyOnly ? item.power : 20) / 100)))]))
+    : active.skillUses;
+  if (hp === active.hp && !Object.keys(active.skillUses ?? {}).some((id) =>
+    skillUses?.[Number(id)] !== active.skillUses?.[Number(id)])) return;
+  return { ...save, inventory, party: save.party.map((pet) => pet.instanceId === instanceId ? { ...pet, hp, skillUses } : pet) };
 }
 
 export function captureChance(item: CustomItem, hp: number, maxHp: number, level: number) {

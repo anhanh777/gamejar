@@ -8,7 +8,7 @@ import {
   StudioModState,
   TileDef,
 } from '../types/game';
-import { SURVEY_NPC_ID } from './gameplay';
+import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -168,6 +168,7 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
   const value: unknown = JSON.parse(raw);
   const isPet = (entry: unknown) => isRecord(entry) &&
     fields(entry, ['petId', 'level', 'hp', 'maxHp', 'exp'], []) &&
+    (entry.instanceId === undefined || typeof entry.instanceId === 'string') &&
     Number(entry.level) > 0 && Number(entry.maxHp) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
     ['bonusAtk', 'bonusDef', 'bonusHp', 'equippedItemId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
     (entry.skillUses === undefined || (isRecord(entry.skillUses) && Object.values(entry.skillUses).every(isInt)));
@@ -186,7 +187,7 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
   if (new Set(save.inventory.map((slot) => slot.itemId)).size !== save.inventory.length) {
     throw new Error('Save có mã vật phẩm trùng lặp');
   }
-  return save;
+  return assignPetInstanceIds(save);
 }
 
 export function parseStudioMods(raw: string): StudioModState {
@@ -312,8 +313,8 @@ export function createPlayerSave(): PlayerSaveState {
     gold: 1500,
     steps: 0,
     party: [
-      { petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0 },
-      { petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
+      { instanceId: 'pet-1', petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0 },
+      { instanceId: 'pet-2', petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
     ],
     inventory: [
       { itemId: 23, qty: 5 },

@@ -227,6 +227,43 @@ summary { cursor: pointer; }
 .sheet-tabs { justify-self: start; }
 .settings-field { display: grid; gap: 5px; }
 .sheet-status { padding: 8px 10px; border-radius: 7px; background: var(--bg-card); color: var(--info); }
+.pet-roster { display: grid; gap: 10px; }
+.pet-roster-tabs, .pet-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pet-roster-tabs button[aria-pressed="true"] { color: #b9efff; border-color: var(--info); background: #193a53; }
+.pet-roster-tabs small { font-variant-numeric: tabular-nums; }
+.pet-roster-layout { display: grid; grid-template-columns: minmax(168px,1fr) minmax(0,1.65fr); gap: 12px; align-items: start; }
+.pet-roster-list, .pet-profile { min-width: 0; display: grid; gap: 8px; }
+.pet-roster-filters, .pet-slot-list { display: grid; gap: 5px; }
+.pet-slot-list { max-height: 54svh; overflow: auto; padding: 2px; }
+.pet-slot { display: grid; grid-template-columns: 41px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); text-align: left; }
+.pet-slot[aria-pressed="true"], .pet-slot:hover { border-color: var(--info); }
+.pet-slot-copy { display: grid; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; gap: 4px; }
+.pet-slot-copy strong { font-size: 13px; }
+.pet-slot-copy small { font-size: 11px; }
+.pet-slot-lead { color: #fbbf24; }
+.pet-roster progress { width: 100%; height: 6px; accent-color: var(--success); }
+.pet-profile { padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: #131f31; }
+.pet-profile-heading { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.pet-profile-heading p { font-size: 13px; color: var(--text-muted); }
+.pet-profile-meters, .pet-profile-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; font-size: 12px; }
+.pet-profile-meters label { display: grid; gap: 4px; min-width: 0; }
+.pet-profile-meters span, .pet-profile-stats dt, .pet-profile-section summary { display: flex; align-items: center; gap: 5px; }
+.pet-profile-meters span { flex-wrap: wrap; }
+.pet-profile-meters b { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.pet-profile-meters label:last-child progress { accent-color: #60a5fa; }
+.pet-profile-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pet-profile-stats > div { min-width: 0; padding: 5px; background: #1d3047; border-radius: 6px; }
+.pet-profile-stats dd { margin-top: 2px; font-weight: 720; }
+.pet-profile-back { display: none; }
+.pet-profile-section { border-top: 1px solid var(--border); padding-top: 5px; }
+.pet-profile-section summary { min-height: 30px; color: #d8ecff; font-size: 13px; font-weight: 650; }
+.pet-profile-section summary::after { content: '›'; margin-left: auto; }
+.pet-profile-section[open] summary::after { transform: rotate(90deg); }
+.pet-item-grid { display: grid; gap: 5px; grid-template-columns: repeat(auto-fit,minmax(min(100%,140px),1fr)); }
+.pet-item-grid .btn, .pet-care-toggle { justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+.pet-item-grid small { display: block; }
+.pet-skill-list { display: grid; gap: 3px; font-size: 12px; }
+.pet-skill-list > div { display: flex; justify-content: space-between; gap: 6px; }
 
 .studio-shell { max-width: 1390px; min-width: 0; margin: auto; padding: 20px 24px 32px; }
 .studio-content { display: grid; align-content: start; gap: 14px; min-width: 0; }
@@ -276,6 +313,12 @@ summary { cursor: pointer; }
   .world-menu-button { flex-direction: column; gap: 3px; padding-inline: 1px; }
   .world-menu-button svg { width: 16px; height: 16px; }
   .world-menu-button span { text-wrap: balance; }
+}
+@container (max-width: 600px) {
+  .pet-roster-layout { grid-template-columns: minmax(0,1fr); }
+  .pet-roster[data-detail="false"] .pet-profile, .pet-roster[data-detail="true"] .pet-roster-list { display: none; }
+  .pet-profile-back { display: inline-flex; justify-self: start; }
+  .pet-slot { min-height: 50px; }
 }
 @container (max-width: 460px) {
   .battle-sidebar .btn { padding-inline: 6px; }

@@ -1,3 +1,5 @@
+import type { GameDatabase, PartyPetSlot, StudioModState } from '../types/game';
+
 // Ported from game/b.java (B, b, a, q, c) and game/d.java (damage and turn phases).
 type Stat = 'attack' | 'defense' | 'agility';
 export type BattleStatus = { kind: 'buff' | 'debuff'; id: number; turns: number; value: number; extra?: number };
@@ -24,6 +26,26 @@ export function jarCombatStats(row: readonly number[], level: number) {
     attack: row[8] + row[9] * level + row[10],
     defense: row[11] + Math.trunc(row[12] * level / 10) + row[13],
     agility: row[14] + Math.trunc(row[15] * level / 10) + row[16],
+  };
+}
+
+export function getPetCombatant(gameDb: GameDatabase, mods: StudioModState, slot: Omit<PartyPetSlot, 'instanceId'>,
+  statuses: BattleStatus[] = []): Combatant {
+  const pet = mods.pets.find((entry) => entry.id === slot.petId);
+  const row = !pet?.isCustom ? gameDb.db[0][slot.petId] : undefined;
+  const stats = row ? jarCombatStats(row, slot.level) : {
+    attack: (pet?.atk ?? 20) + slot.level * 3,
+    defense: (pet?.def ?? 0) + slot.level,
+    agility: pet?.spd ?? 5,
+  };
+  const item = mods.items.find((entry) => entry.id === slot.equippedItemId && entry.category === 'equipment');
+  return {
+    hp: slot.hp, maxHp: slot.maxHp, level: slot.level, element: pet?.element ?? -1, form: row?.[22] ?? 0,
+    attack: stats.attack + (row && pet ? pet.atk - row[5] * 2 : 0) + (slot.bonusAtk ?? 0) + (item?.isCustom ? item.power : 0),
+    defense: stats.defense + (row && pet ? pet.def - row[6] * 2 : 0) + (slot.bonusDef ?? 0),
+    agility: stats.agility + (row && pet ? pet.spd - row[8] * 3 : 0),
+    gear: item && !item.isCustom ? gameDb.db[3][item.id - 1] : undefined,
+    statuses,
   };
 }
 

@@ -112,6 +112,7 @@ export interface CustomNpc {
 }
 
 export interface PartyPetSlot {
+  instanceId: string;
   petId: number;
   level: number;
   hp: number;
