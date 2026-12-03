@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createPlayerSave, createStudioMods, parsePlayerSave, parseStudioMods } from '../src/services/gameData.ts';
+import { addStudioQuestExample, createPlayerSave, createStudioMods, parsePlayerSave, parseStudioMods } from '../src/services/gameData.ts';
 import { artworkKey, draftArtwork, imageReferences, imageSource, omitArtwork, petPortraitSource, unlinkPetArtwork } from '../src/services/studioArtwork.ts';
 import { npcTestSpawn, withNpcDraft } from '../src/services/studioNpc.ts';
 
 const read = (name) => JSON.parse(readFileSync(new URL('../public/assets/' + name + '.json', import.meta.url)));
-const defaults = createStudioMods({ db: read('script/db'), chs: read('script/chs') });
+const defaults = addStudioQuestExample(createStudioMods({ db: read('script/db'), chs: read('script/chs') }));
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRz8AAAAASUVORK5CYII=';
 
 test('old mod and player save parse unchanged with optional artwork fields', () => {

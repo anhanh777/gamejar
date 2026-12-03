@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createPlayerSave, createStudioMods, hasPlayerSave, loadPlayerSave, loadStudioMods, parsePlayerSave,
+import { addStudioQuestExample, createPlayerSave, createStudioMods, hasPlayerSave, loadPlayerSave, loadStudioMods, parsePlayerSave,
   parseStudioMods, readSaveRecovery, savePlayerSave, saveStudioMods } from '../src/services/gameData.ts';
 import { receivePet } from '../src/services/gameplay.ts';
 import { missingOwnedSpecies, nextSpeciesId, petReferences, replacePetCatalog } from '../src/services/petCatalog.ts';
@@ -28,6 +28,20 @@ function withStorage(run) {
   globalThis.localStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
   try { run(values); } finally { globalThis.localStorage = previous; }
 }
+
+test('keeps the example quest and its portals out of defaults and preserves opt-in Studio edits', () => withStorage(() => {
+  assert.deepEqual(defaults.npcs, []);
+  assert.deepEqual(defaults.portals, []);
+  const example = addStudioQuestExample(defaults);
+  assert.equal(example.npcs.length, 2);
+  assert.equal(example.portals.length, 2);
+  example.npcs[0] = { ...example.npcs[0], dialog: 'Hội thoại đã chỉnh' };
+  assert.deepEqual(addStudioQuestExample(example), example);
+  saveStudioMods(example);
+  const loaded = loadStudioMods(db);
+  assert.deepEqual(loaded.npcs, example.npcs);
+  assert.deepEqual(loaded.portals, example.portals);
+}));
 
 test('repairs legacy zero-health grants in party and bank without changing progress or per-pet skillbooks', () => withStorage((values) => {
   const save = { ...twoOwned(), gold: 9876 };
@@ -68,7 +82,8 @@ test('validates imported catalogs and repairs legacy zero species HP without dis
   assert.deepEqual(loaded.npcs, defaults.npcs);
   assert.throws(() => parseStudioMods(JSON.stringify(oldMods)), /HP/);
   assert.throws(() => parseStudioMods(JSON.stringify({ ...mods, pets: [...mods.pets, species] })), /trùng/);
-  assert.throws(() => parseStudioMods(JSON.stringify({ ...mods, npcs: [{ ...mods.npcs[0], challenge: { petId: 999, level: 5 } }] })), /NPC/);
+  const npc = addStudioQuestExample(defaults).npcs[0];
+  assert.throws(() => parseStudioMods(JSON.stringify({ ...mods, npcs: [{ ...npc, challenge: { petId: 999, level: 5 } }] })), /NPC/);
 }));
 
 test('updates and archives a shared species without changing individual HP, skill order or remaining uses', () => {

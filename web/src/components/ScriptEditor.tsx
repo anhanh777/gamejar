@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { BookOpen, MessageSquare, Search } from 'lucide-react';
+import { BookOpen, Database, MessageSquare, Search } from 'lucide-react';
 import { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { NpcInspector } from './NpcInspector';
 import { withNpcDraft } from '../services/studioNpc';
+import { addStudioQuestExample } from '../services/gameData';
+import { OriginalDataBrowser } from './OriginalDataBrowser';
 import type { StudioImages } from '../services/studioArtwork';
 
 interface ScriptEditorProps {
@@ -13,7 +15,7 @@ interface ScriptEditorProps {
 }
 
 export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEditorProps) {
-  const [view, setView] = useState<'quest' | 'dialog'>('quest');
+  const [view, setView] = useState<'original' | 'quest' | 'dialog'>('original');
   const [search, setSearch] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [selectedNpc, setSelectedNpc] = useState(mods.npcs[0]?.id);
@@ -27,10 +29,11 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEd
 
   return <div className="script-editor">
     <nav className="mode-switch sheet-tabs" aria-label="Nội dung">
+      <button className="mode-button" aria-pressed={view === 'original'} onClick={() => setView('original')}><Database size={16} /> Dữ liệu gốc</button>
       <button className="mode-button" aria-pressed={view === 'quest'} onClick={() => { setView('quest'); setSearch(''); }}><BookOpen size={16} /> Nhiệm vụ</button>
       <button className="mode-button" aria-pressed={view === 'dialog'} onClick={() => { setView('dialog'); setSearch(''); }}><MessageSquare size={16} /> Hội thoại</button>
     </nav>
-    <div className="editor-layout">
+    {view === 'original' ? <OriginalDataBrowser /> : <div className="editor-layout">
       <aside className="studio-card panel editor-browser">
         <label className="search-field"><Search size={17} aria-hidden="true" />
           <input type="search" aria-label={view === 'quest' ? 'Tìm NPC hoặc nhiệm vụ' : 'Tìm hội thoại'}
@@ -50,7 +53,12 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEd
           <h2>{npc.name} · Map #{npc.mapId}</h2>
           <NpcInspector key={npc.id} initial={npc} exists gameDb={gameDb} mods={mods}
             onSave={(next, images) => onUpdateMods(withNpcDraft(mods, next, images))} onTest={onTestNpc} />
-        </> : <p className="muted">Đặt NPC trong mục Bản đồ và NPC để tạo nhiệm vụ.</p> : current ? <>
+        </> : <>
+          <p className="muted">Đặt NPC trong mục Bản đồ và NPC để tạo nhiệm vụ.</p>
+          {!mods.npcs.length && <button className="btn btn-secondary" onClick={() => onUpdateMods(addStudioQuestExample(mods))}>
+            Thêm nhiệm vụ mẫu của Studio
+          </button>}
+        </> : current ? <>
           <h2>Hội thoại #{current.idx}</h2>
           {current.lines.map((line, index) => <label className="settings-field" key={index}>Dòng {index + 1}
             <textarea rows={2} value={line} onChange={(event) => {
@@ -62,6 +70,6 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEd
           <div className="dialog-preview"><strong>{linkedNpcs.map((entry) => entry.name).join(', ') || 'NPC'}</strong><p>{current.lines.join('\n') || '(Trống)'}</p></div>
         </> : <p className="muted">Chọn một hội thoại để chỉnh sửa.</p>}
       </section>
-    </div>
+    </div>}
   </div>;
 }

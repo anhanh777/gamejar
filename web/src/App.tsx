@@ -37,6 +37,8 @@ export function App() {
   const [hasSave, setHasSave] = useState(hasPlayerSave);
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
+  const [playJar, setPlayJar] = useState(false);
+  const [browserJar, setBrowserJar] = useState<{ jar: string; revision: string }>();
   const [studioTab, setStudioTab] = useState<StudioTab>('items');
   const [studioMap, setStudioMap] = useState(0);
   const [studioSkill, setStudioSkill] = useState(0);
@@ -59,6 +61,18 @@ export function App() {
     }).catch(() => setLoadFailed(true));
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/j2me-runtime/ready.json', { signal: controller.signal }).then(async (response) => {
+      if (!response.ok) return;
+      const manifest = await response.json();
+      if (manifest.runtime === 'freej2me-web' && typeof manifest.jar === 'string' && /^[a-f0-9]{40}$/.test(manifest.revision)) {
+        setBrowserJar({ jar: manifest.jar, revision: manifest.revision });
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const handleUpdateMods = (next: StudioModState) => {
     saveStudioMods(next);
     setMods(next);
@@ -72,12 +86,13 @@ export function App() {
     setHasSave(true);
   };
 
-  const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio') => {
+  const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio' | 'jar') => {
     if (mode === 'new') {
       if (hasSave && !window.confirm('Chơi mới sẽ thay thế tiến trình đang lưu. Bạn muốn tiếp tục?')) return;
       handleUpdateSave(createPlayerSave());
     }
     setActiveGame(game);
+    setPlayJar(mode === 'jar');
     setActiveTab(mode === 'studio' ? studioTab : 'player');
   };
 
@@ -125,7 +140,8 @@ export function App() {
   }
 
   if (!activeGame) {
-    return <GamePortal games={GAMES_CATALOG} gameDb={gameDb} playerSave={playerSave} hasSave={hasSave} onOpen={play} />;
+    return <GamePortal games={GAMES_CATALOG} gameDb={gameDb} playerSave={playerSave} hasSave={hasSave}
+      hasBrowserJar={Boolean(browserJar)} onOpen={play} />;
   }
 
   const currentTab = WORKSPACE_TABS.find((tab) => tab.id === activeTab);
@@ -162,9 +178,20 @@ export function App() {
       </header>
       {activeTab === 'player' ? (
         <main className="play-page">
-          <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
+          {browserJar && !practiceSave && <nav className="mode-switch sheet-tabs" aria-label="Chế độ chơi">
+            <button type="button" className="mode-button" aria-pressed={playJar} onClick={() => setPlayJar(true)}>Chạy JAR</button>
+            <button type="button" className="mode-button" aria-pressed={!playJar} onClick={() => setPlayJar(false)}>Chơi bản web</button>
+          </nav>}
+          {playJar && browserJar && !practiceSave ? <section className="panel jar-player" aria-label="Chạy JAR">
+            <div className="jar-player-header">
+              <strong>{browserJar.jar}</strong>
+              <a href={'https://github.com/zb3/freej2me-web/tree/' + browserJar.revision}>FreeJ2ME Web</a>
+              <a href="https://cheerpj.com/">Built with CheerpJ</a>
+            </div>
+            <iframe title="Màn chơi JAR" src="/j2me-runtime/run.html?fractionScale=1&mobile=1" />
+          </section> : <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
             testing={Boolean(practiceSave)} playerSave={practiceSave ?? playerSave}
-            onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />
+            onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />}
         </main>
       ) : (
         <main className="studio-shell">

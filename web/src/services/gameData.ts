@@ -50,12 +50,6 @@ const SAVE_RECOVERY_KEY = 'vqsv_player_save_recovery_v1';
 let cachedDb: GameDatabase | null = null;
 const mapCache = new Map<number, GameMap>();
 const modTileCache = new Map<number, TileDef[]>();
-const surveyTrainer = {
-  id: 'npc-survey-trainer', mapId: 1, x: 7, y: 5, name: 'Người gác đường',
-  spriteId: 1, dialog: 'Bạn có muốn đấu tập trước khi quay về không?',
-  challenge: { petId: 4, level: 4 },
-};
-
 async function fetchData<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Không thể tải ${url} (${response.status})`);
@@ -321,35 +315,36 @@ export function createStudioMods(gameDb: GameDatabase): StudioModState {
     itemSchema: 2,
     items: extractDefaultItems(gameDb),
     pets: extractDefaultPets(gameDb),
-    portals: [
-      {
-        id: 'p-0-1',
-        fromMapId: 0,
-        x: 9,
-        y: 7,
-        toMapId: 1,
-        toX: 5,
-        toY: 5,
-        label: 'Sang Map 1',
-      },
-      { id: 'p-1-0', fromMapId: 1, x: 5, y: 5, toMapId: 0, toX: 8, toY: 7, label: 'Quay về' },
-    ],
-    npcs: [
-      {
-        id: SURVEY_NPC_ID,
-        mapId: 0,
-        x: 8,
-        y: 6,
-        name: 'Giáo Sư Hỏa Diệm',
-        spriteId: 1,
-        dialog: 'Chào mừng bạn đến với Vương Quốc Sủng Vật phiên bản Web Studio!',
-        quest: { title: 'Khảo sát khu vực lân cận', targetMapId: 1, gold: 200 },
-      },
-      surveyTrainer,
-    ],
+    portals: [],
+    npcs: [],
     editedMaps: {},
     editedDialogs: {},
     customAssets: {},
+  };
+}
+
+export function addStudioQuestExample(mods: StudioModState): StudioModState {
+  const examplePortals: StudioModState['portals'] = [
+    { id: 'p-0-1', fromMapId: 0, x: 9, y: 7, toMapId: 1, toX: 5, toY: 5, label: 'Sang Map 1' },
+    { id: 'p-1-0', fromMapId: 1, x: 5, y: 5, toMapId: 0, toX: 8, toY: 7, label: 'Quay về' },
+  ];
+  const exampleNpcs: StudioModState['npcs'] = [
+    {
+      id: SURVEY_NPC_ID, mapId: 0, x: 8, y: 6, name: 'Giáo Sư Hỏa Diệm', spriteId: 1,
+      dialog: 'Chào mừng bạn đến với Vương Quốc Sủng Vật phiên bản Web Studio!',
+      quest: { title: 'Khảo sát khu vực lân cận', targetMapId: 1, gold: 200 },
+    },
+    {
+      id: 'npc-survey-trainer', mapId: 1, x: 7, y: 5, name: 'Người gác đường', spriteId: 1,
+      dialog: 'Bạn có muốn đấu tập trước khi quay về không?', challenge: { petId: 4, level: 4 },
+    },
+  ];
+  return {
+    ...mods,
+    portals: [...mods.portals, ...examplePortals.filter((portal) => !mods.portals.some((existing) =>
+      existing.id === portal.id || (existing.fromMapId === portal.fromMapId && existing.x === portal.x && existing.y === portal.y)))],
+    npcs: [...mods.npcs, ...exampleNpcs.filter((npc) => !mods.npcs.some((existing) =>
+      existing.id === npc.id || (existing.mapId === npc.mapId && existing.x === npc.x && existing.y === npc.y)))],
   };
 }
 
