@@ -59,14 +59,18 @@ async function fetchData<T>(url: string): Promise<T> {
 
 export async function loadGameDatabase(): Promise<GameDatabase> {
   if (cachedDb) return cachedDb;
-  const [chs, npcDialog, db, modInfo, mapIndex] = await Promise.all([
+  const [chs, npcDialog, db, modInfo, mapIndex, routes] = await Promise.all([
     fetchData<GameDatabase['chs']>('/assets/script/chs.json'),
     fetchData<GameDatabase['npcDialog']>('/assets/script/npcDialog.json'),
     fetchData<GameDatabase['db']>('/assets/script/db.json'),
     fetchData<GameDatabase['modInfo']>('/assets/mod/modInfo.json'),
     fetchData<GameDatabase['mapIndex']>('/assets/map/index.json'),
+    fetchData<[number, number, number, number, number, number][]>('/assets/map/portals.json'),
   ]);
-  cachedDb = { chs, npcDialog, db, modInfo, mapIndex };
+  const originalPortals = routes.map(([fromMapId, x, y, toMapId, toX, toY]) => ({
+    id: `door-${fromMapId}-${x}-${y}`, fromMapId, x, y, toMapId, toX, toY, label: '',
+  }));
+  cachedDb = { chs, npcDialog, db, modInfo, mapIndex, originalPortals };
   return cachedDb;
 }
 

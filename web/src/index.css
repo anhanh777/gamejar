@@ -103,7 +103,9 @@ summary { cursor: pointer; }
 .world-frame { position: relative; overflow: hidden; }
 .world-canvas { width: 100%; height: 100%; display: block; }
 .retro-hud { position: absolute; display: flex; align-items: center; justify-content: space-between; inset-inline: 0; padding-inline: clamp(7px,2cqw,16px); color: #f8fafc; font-size: clamp(12px,1.8cqw,16px); line-height: 1.2; }
-.retro-hud { top: 0; min-height: 34px; gap: 8px; background: #0f172ae8; }
+.retro-hud { top: 0; z-index: 2; min-height: 34px; gap: 8px; background: #0f172ae8; }
+.world-door { position: absolute; z-index: 1; display: grid; place-items: center; width: clamp(27px,4cqw,39px); aspect-ratio: 1; transform: translate(-50%,-50%); border: 2px solid #7be8ee; border-radius: 5px; color: #dbfeff; background: #12344beb; box-shadow: 0 2px 0 #071621,0 0 0 1px #12344b; }
+.world-door:hover:not(:disabled), .world-door[data-selected="true"] { color: #fff6c4; border-color: #fbd36f; background: #544126; }
 .retro-hud > strong { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .retro-hud > span { display: flex; align-items: center; gap: 3px; color: #fde047; font-weight: 700; }
 .retro-hud img { width: 16px; height: 16px; }
@@ -128,7 +130,7 @@ summary { cursor: pointer; }
 .section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .section-heading h2 { display: flex; gap: 8px; align-items: center; }
 .section-heading h2 > svg { color: var(--info); }
-.npc-dialog, .map-feedback { position: absolute; inset: auto 8px 8px; padding: 10px; background: #0f172af5; border: 2px solid #facc15; border-radius: 8px; font-size: 13px; }
+.npc-dialog, .map-feedback { position: absolute; z-index: 3; inset: auto 8px 8px; padding: 10px; background: #0f172af5; border: 2px solid #facc15; border-radius: 8px; font-size: 13px; }
 .npc-dialog p { white-space: pre-line; overflow: auto; max-height: 30vh; }
 .npc-actions { display: flex; justify-content: end; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .game-toast { position: absolute; inset: 46px 8px auto; z-index: 4; width: fit-content; max-width: calc(100% - 16px); margin-inline: auto; background: #0f172aeb; border: 1px solid var(--accent); border-radius: 8px; padding: 6px 12px; font-size: 12px; text-align: center; pointer-events: none; }
@@ -138,6 +140,13 @@ summary { cursor: pointer; }
 .side-help p, .map-selector .muted, .map-select-field { color: var(--text-muted); font-size: 12px; }
 .map-select-field { display: grid; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
 .map-select-field select { width: 100%; }
+.map-exits { display: grid; gap: 6px; }
+.map-exits h2 { font-size: 14px; }
+.map-exit-list { display: grid; gap: 5px; }
+.map-exit-card { justify-content: flex-start; text-align: left; min-width: 0; }
+.map-exit-card span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.map-exit-card svg { color: #7be8ee; }
+.map-exit-card[data-selected="true"] { border-color: #fbd36f; }
 .dpad { display: grid; grid-template: repeat(3,44px) / repeat(3,48px); justify-content: center; gap: 6px; }
 .dpad > button { width: 100%; height: 100%; padding: 0; }
 .dpad-up { grid-area: 1/2; }

@@ -151,6 +151,7 @@ export interface GameDatabase {
   db: number[][][];
   modInfo: number[][];
   mapIndex: MapSummary[];
+  originalPortals: CustomPortal[];
 }
 
 export interface StudioModState {

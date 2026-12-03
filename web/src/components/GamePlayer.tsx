@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, CircleDot, FlaskConical, Footprints, Hand, Heart, House,
+  BookOpen, CircleDot, DoorOpen, FlaskConical, Footprints, Hand, Heart, House,
   Menu, Minus, Play, Plus, Repeat2, ShoppingBag, X,
   Save,
   Upload,
@@ -18,6 +18,7 @@ import {
   GameDatabase,
   CustomNpc,
   CustomPet,
+  CustomPortal,
   GameMap,
   PartyPetSlot,
   PlayerSaveState,
@@ -129,6 +130,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => observer.disconnect();
   }, []);
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
+  const [selectedPortal, setSelectedPortal] = useState<string>();
+  const mapPortals = React.useMemo(() => {
+    const mapId = playerSave.mapId;
+    const custom = mods.portals.filter((portal) => portal.fromMapId === mapId);
+    const overridden = new Set(custom.map((portal) => `${portal.x}:${portal.y}`));
+    return [...custom, ...gameDb.originalPortals.filter((portal) => portal.fromMapId === mapId &&
+      !overridden.has(`${portal.x}:${portal.y}`))];
+  }, [gameDb.originalPortals, mods.portals, playerSave.mapId]);
+  const tileSize = currentMap?.tileSize || 16;
+  const cameraX = mapCameraOffset(playerSave.x, (currentMap?.width ?? 0) * tileSize, mapViewWidth, tileSize);
+  const cameraY = mapCameraOffset(playerSave.y, (currentMap?.height ?? 0) * tileSize, mapViewHeight, tileSize);
   const [mapError, setMapError] = useState(false);
   const [tiles, setTiles] = useState<TileDef[]>([]);
   const [tileImages, setTileImages] = useState<HTMLImageElement[]>([]);
@@ -361,32 +373,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (gameScreen !== 'overworld') return;
     if (!currentMap || currentMap.id !== playerSave.mapId || tiles.length === 0 || tileImages.length === 0) return;
 
-    const ts = currentMap.tileSize || 16;
-    const mapPxW = currentMap.width * ts;
-    const mapPxH = currentMap.height * ts;
-
-    const cameraOffset = (player: number, mapSize: number, viewSize: number) => Math.floor(
-      mapSize < viewSize ? (mapSize - viewSize) / 2
-        : Math.max(0, Math.min(mapSize - viewSize, player * ts + ts / 2 - viewSize / 2))
-    );
-    const camX = cameraOffset(playerSave.x, mapPxW, mapViewWidth);
-    const camY = cameraOffset(playerSave.y, mapPxH, mapViewHeight);
+    const ts = tileSize;
+    const camX = cameraX;
+    const camY = cameraY;
 
     renderMapToCanvas(ctx, currentMap, tiles, tileImages, camX, camY, mapViewWidth, mapViewHeight);
-
-    // Draw Portals on current map
-    const mapPortals = mods.portals.filter((p) => p.fromMapId === currentMap.id);
-    for (const p of mapPortals) {
-      const px = p.x * ts - camX;
-      const py = p.y * ts - camY;
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
-      ctx.beginPath();
-      ctx.arc(px + ts / 2, py + ts / 2, ts / 2 - 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
 
     // Draw NPCs on current map
     const mapNpcs = mods.npcs.filter((n) => n.mapId === currentMap.id);
@@ -420,7 +411,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     tiles,
     tileImages,
     playerSave,
-    mods.portals,
+    tileSize,
+    cameraX,
+    cameraY,
     mods.npcs,
     playerSprite,
     npcSprites,
@@ -556,6 +549,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (!spawn) throw new Error('Không có ô trống');
       const next = { ...save, mapId, ...spawn };
       onUpdateSave(countForQuest ? visitMap(next, mods.npcs) : next);
+      setSelectedPortal(undefined);
+      if (countForQuest) showToast(`Đã đến ${gameDb.chs[384 + mapId] ?? `Map #${mapId}`}.`);
       return true;
     } catch {
       showToast('Không thể chuyển bản đồ.');
@@ -563,7 +558,27 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     } finally {
       movingBetweenMaps.current = false;
     }
-  }, [gameDb.mapIndex, mods.editedMaps, mods.npcs, onUpdateSave, showToast]);
+  }, [gameDb.chs, gameDb.mapIndex, mods.editedMaps, mods.npcs, onUpdateSave, showToast]);
+
+  const usePortal = useCallback((portal: CustomPortal) => {
+    if (battle || dialogText || worldMenu || gameScreen !== 'overworld' || !currentMap ||
+        currentMap.id !== playerSave.mapId || portal.fromMapId !== playerSave.mapId || movingBetweenMaps.current) return;
+    if (!gameDb.mapIndex.some((map) => map.id === portal.toMapId)) {
+      showToast('Bản đồ đích của cổng này không tồn tại.');
+      return;
+    }
+    if (!canEnterTile(currentMap, portal.x, portal.y, hasWaterAccess(playerSave)) ||
+        mods.npcs.some((npc) => npc.mapId === currentMap.id && npc.x === portal.x && npc.y === portal.y)) {
+      showToast('Hiện chưa thể đi vào ô chuyển map này.');
+      return;
+    }
+    if (Math.abs(playerSave.x - portal.x) + Math.abs(playerSave.y - portal.y) > 1) {
+      setSelectedPortal(portal.id);
+      showToast(`Đi đến ô (${portal.x}, ${portal.y}) để qua cổng.`);
+      return;
+    }
+    void changeMap(portal.toMapId, portal.toX, portal.toY, playerSave, true);
+  }, [battle, dialogText, worldMenu, gameScreen, currentMap, playerSave, gameDb.mapIndex, mods.npcs, changeMap, showToast]);
 
   const movePlayer = useCallback(
     (dx: number, dy: number, dir: PlayerSaveState['direction']) => {
@@ -594,11 +609,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         repelSteps: Math.max(0, (playerSave.repelSteps ?? 0) - 1),
       };
 
-      const portal = mods.portals.find(
-        (p) => p.fromMapId === currentMap.id && p.x === nx && p.y === ny
-      );
+      const portal = mapPortals.find((p) => p.x === nx && p.y === ny);
       if (portal) {
-        void changeMap(portal.toMapId, portal.toX, portal.toY, moving, true);
+        if (!gameDb.mapIndex.some((map) => map.id === portal.toMapId)) showToast('Bản đồ đích của cổng này không tồn tại.');
+        else void changeMap(portal.toMapId, portal.toX, portal.toY, moving, true);
         return;
       }
 
@@ -614,7 +628,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       dialogText,
       worldMenu,
       playerSave,
-      mods.portals,
+      mapPortals,
+      gameDb.mapIndex,
       mods.npcs,
       changeMap,
       onUpdateSave,
@@ -658,7 +673,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setDialogText(`${npc.name}: ${lines?.join('\n') || npc.dialog}${extra}${defeated ? '\nĐã hoàn thành trận đấu tập.' : ''}`);
       return;
     }
-    showToast('Không có NPC ở gần.');
+    const ahead = mapPortals.find((portal) => portal.x === playerSave.x + dx && portal.y === playerSave.y + dy);
+    const here = mapPortals.find((portal) => portal.x === playerSave.x && portal.y === playerSave.y);
+    const portal = ahead ?? here;
+    if (portal) usePortal(portal);
+    else showToast('Không có NPC hoặc cổng ở phía trước.');
   }, [
     gameScreen,
     titleMenuIdx,
@@ -672,6 +691,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     mods.editedDialogs,
     onUpdateSave,
     worldMenu,
+    mapPortals,
+    usePortal,
   ]);
 
   // Keyboard support
@@ -1042,6 +1063,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     </span>)}
   </div> : null;
   const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
+  const portalName = (portal: CustomPortal) => gameDb.chs[384 + portal.toMapId] || `Map #${portal.toMapId}`;
   const quests = mods.npcs.flatMap((npc) => {
     const status = playerSave.questProgress?.[npc.id];
     return npc.quest && status ? [{ npc, quest: npc.quest, status }] : [];
@@ -1189,6 +1211,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   <>
                     <canvas ref={canvasRef} width={mapViewWidth} height={mapViewHeight} className="pixel-canvas world-canvas"
                       aria-label={areaName + '. Vị trí ' + playerSave.x + ', ' + playerSave.y} />
+                    {currentMap?.id === playerSave.mapId && mapPortals.map((portal) => {
+                      const x = (portal.x + 0.5) * tileSize - cameraX;
+                      const y = (portal.y + 0.5) * tileSize - cameraY;
+                      if (x < 0 || y < 0 || x >= mapViewWidth || y >= mapViewHeight) return null;
+                      return <button key={portal.id} type="button" className="world-door"
+                        style={{ left: `${100 * x / mapViewWidth}%`, top: `${100 * y / mapViewHeight}%` }}
+                        aria-label={`Qua cổng đến ${portalName(portal)}`} title={portalName(portal)}
+                        data-selected={selectedPortal === portal.id}
+                        disabled={mapSelectionBlocked} onClick={() => usePortal(portal)}>
+                        <DoorOpen size={18} aria-hidden="true" />
+                      </button>;
+                    })}
                     <div className="retro-hud">
                       <strong title={areaName}>{areaName}</strong>
                       <span aria-label={playerSave.gold + ' vàng'}><img className="pixel-canvas" src="/assets/tex/gold.png" alt="" />{playerSave.gold}</span>
@@ -1347,6 +1381,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           <button className="dpad-right btn btn-secondary" aria-label="Phải" disabled={mapSelectionBlocked} onClick={() => movePlayer(1, 0, 'right')}><ChevronRight size={18} /></button>
           <button className="dpad-down btn btn-secondary" aria-label="Xuống" disabled={mapSelectionBlocked} onClick={() => movePlayer(0, 1, 'down')}><ChevronDown size={18} /></button>
         </div>
+        {gameScreen === 'overworld' && !battle && <section className="map-exits" aria-label="Lối chuyển map">
+          <h2>Lối chuyển map</h2>
+          <div className="map-exit-list">
+            {mapPortals.map((portal) => {
+              const nearby = Math.abs(portal.x - playerSave.x) + Math.abs(portal.y - playerSave.y) <= 1;
+              return <button key={portal.id} type="button" className="btn btn-secondary map-exit-card"
+                data-selected={selectedPortal === portal.id} disabled={mapSelectionBlocked} onClick={() => usePortal(portal)}>
+                <DoorOpen size={17} aria-hidden="true" />
+                <span><strong>{portalName(portal)}</strong><small>{nearby ? 'Có thể đi qua' : `Ô ${portal.x}, ${portal.y}`}</small></span>
+              </button>;
+            })}
+          </div>
+          {!mapPortals.length && <p className="muted">Chưa có lối chuyển map ở khu vực này.</p>}
+        </section>}
         <button className="btn btn-primary" disabled={mapSelectionBlocked} onClick={() => {
           setGameScreen('overworld');
           startWildBattle();
@@ -1363,6 +1411,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   );
 };
 
+function mapCameraOffset(player: number, mapSize: number, viewSize: number, tileSize: number) {
+  return Math.floor(mapSize < viewSize ? (mapSize - viewSize) / 2
+    : Math.max(0, Math.min(mapSize - viewSize, player * tileSize + tileSize / 2 - viewSize / 2)));
+}
 
 function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, status, enemyCast }: BattleHit, step: number) {
   const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
