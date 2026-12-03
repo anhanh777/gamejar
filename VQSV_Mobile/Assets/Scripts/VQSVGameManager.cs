@@ -53,7 +53,6 @@ namespace VQSV
 
         // UI references
         private Font uiFont;
-        private Sprite whiteSprite;
         private Canvas rootCanvas;
         private GameObject loginPanel, overworldPanel, battlePanel, modalPanel;
         private InputField userInput, passInput, chatInput;
@@ -646,6 +645,23 @@ namespace VQSV
                     }, true);
                 }
             }
+            else if (activeModal == "maps")
+            {
+                modalTitleText.text = $"Chọn Bản Đồ ({loader.MapIds.Count} khu vực)";
+                foreach (int mid in loader.MapIds)
+                {
+                    int targetId = mid;
+                    int tIdx = 384 + mid;
+                    string mName = (tIdx >= 0 && tIdx < loader.Chs.Count) ? loader.Chs[tIdx] : $"Khu vực #{mid}";
+                    AddModalRow($"Map #{mid} — {mName}", mid == mapId ? "Đang ở đây" : "Đi tới", () =>
+                    {
+                        if (targetId == mapId) return;
+                        mapId = targetId; playerX = 5; playerY = 5;
+                        activeModal = ""; modalPanel.SetActive(false);
+                        StartCoroutine(LoadCurrentMap());
+                    }, true);
+                }
+            }
             else if (activeModal == "chat")
             {
                 modalTitleText.text = $"Online Map #{mapId} ({online.RemotePlayers.Count + 1} người)";
@@ -674,11 +690,14 @@ namespace VQSV
         {
             var row = new GameObject("Row");
             row.transform.SetParent(modalBodyRect, false);
-            row.AddComponent<LayoutElement>().preferredHeight = 44;
-            row.AddComponent<Image>().color = new Color(0.15f, 0.2f, 0.29f, 1f);
+            row.AddComponent<LayoutElement>().preferredHeight = 46;
+            var rImg = row.AddComponent<Image>();
+            rImg.sprite = UITheme.RoundedSprite;
+            rImg.type = Image.Type.Sliced;
+            rImg.color = new Color(0.13f, 0.18f, 0.28f, 0.95f);
             var hlg = row.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(12, 12, 6, 6);
-            hlg.spacing = 8;
+            hlg.padding = new RectOffset(14, 12, 6, 6);
+            hlg.spacing = 10;
 
             var tGo = new GameObject("Text");
             tGo.transform.SetParent(row.transform, false);
@@ -697,7 +716,6 @@ namespace VQSV
         // ==================== PROCEDURAL LANDSCAPE UI ====================
         private void BuildUI()
         {
-            whiteSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, Texture2D.whiteTexture.width, Texture2D.whiteTexture.height), new Vector2(0.5f, 0.5f));
             if (FindAnyObjectByType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem");
@@ -834,50 +852,69 @@ namespace VQSV
             playerActorRect.sizeDelta = new Vector2(84, 84);
             playerRawImage = pGo.AddComponent<RawImage>();
 
-            // Top HUD Bar
-            var hud = CreatePanel(overworldPanel.transform, "TopHUD", new Vector2(0, 0.91f), new Vector2(1, 1), new Color(0.06f, 0.09f, 0.16f, 0.85f));
-            hudTitleText = CreateText(hud.transform, "Khu vực #0", 18, Color.white, TextAnchor.MiddleLeft);
-            hudTitleText.rectTransform.offsetMin = new Vector2(20, 0);
-            hudGoldText = CreateText(hud.transform, "1500G", 18, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleRight);
-            hudGoldText.rectTransform.offsetMax = new Vector2(-20, 0);
+            // Top HUD Bar (Sleek translucent dark glass + quick pill menu)
+            var hud = CreatePanel(overworldPanel.transform, "TopHUD", new Vector2(0, 0.90f), new Vector2(1, 1), new Color(0.05f, 0.08f, 0.14f, 0.82f), false);
+            hudTitleText = CreateText(hud.transform, "Khu vực #0", 16, Color.white, TextAnchor.MiddleLeft);
+            hudTitleText.rectTransform.anchorMin = new Vector2(0.015f, 0);
+            hudTitleText.rectTransform.anchorMax = new Vector2(0.32f, 1);
 
-            // LEFT TOUCH D-PAD (Hold to move!)
-            var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.04f), new Vector2(0.24f, 0.44f), new Color(0, 0, 0, 0));
-            AddHoldDirBtn(dpad.transform, "▲", new Vector2(0.33f, 0.66f), new Vector2(0.67f, 1f), () => MovePlayer(0, -1, "up"));
-            AddHoldDirBtn(dpad.transform, "▼", new Vector2(0.33f, 0f), new Vector2(0.67f, 0.34f), () => MovePlayer(0, 1, "down"));
-            AddHoldDirBtn(dpad.transform, "◀", new Vector2(0f, 0.33f), new Vector2(0.34f, 0.67f), () => MovePlayer(-1, 0, "left"));
-            AddHoldDirBtn(dpad.transform, "▶", new Vector2(0.66f, 0.33f), new Vector2(1f, 0.67f), () => MovePlayer(1, 0, "right"));
+            hudGoldText = CreateText(hud.transform, "1500G", 16, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleLeft);
+            hudGoldText.rectTransform.anchorMin = new Vector2(0.33f, 0);
+            hudGoldText.rectTransform.anchorMax = new Vector2(0.52f, 1);
 
-            // RIGHT TOUCH ACTION PAD
-            var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.68f, 0.04f), new Vector2(0.98f, 0.44f), new Color(0, 0, 0, 0));
-            AddAnchoredBtn(rpad.transform, "OK", new Vector2(0.66f, 0.52f), new Vector2(1f, 1f), new Color(0.98f, 0.45f, 0.09f, 0.9f), InteractNearby);
-            AddAnchoredBtn(rpad.transform, "Gặp Quái", new Vector2(0.32f, 0.52f), new Vector2(0.64f, 1f), new Color(0.86f, 0.15f, 0.15f, 0.9f), StartWildBattle);
-            AddAnchoredBtn(rpad.transform, "Túi đồ", new Vector2(0f, 0.52f), new Vector2(0.3f, 1f), new Color(0.15f, 0.25f, 0.38f, 0.9f), () => OpenModal("bag"));
-            AddAnchoredBtn(rpad.transform, "Nâng cấp", new Vector2(0f, 0f), new Vector2(0.32f, 0.46f), new Color(0.49f, 0.23f, 0.93f, 0.9f), () => OpenModal("upgrade"));
-            AddAnchoredBtn(rpad.transform, "Shop", new Vector2(0.34f, 0f), new Vector2(0.65f, 0.46f), new Color(0.85f, 0.55f, 0.06f, 0.9f), () => OpenModal("shop"));
-            AddAnchoredBtn(rpad.transform, "Chat", new Vector2(0.67f, 0f), new Vector2(1f, 0.46f), new Color(0.08f, 0.55f, 0.45f, 0.9f), () => OpenModal("chat"));
+            var topNav = CreatePanel(hud.transform, "TopNav", new Vector2(0.53f, 0.14f), new Vector2(0.99f, 0.86f), new Color(0, 0, 0, 0), false);
+            var hNav = topNav.AddComponent<HorizontalLayoutGroup>();
+            hNav.spacing = 6;
+            CreateBtn(topNav.transform, "Túi đồ", new Color(0.16f, 0.24f, 0.36f, 0.92f), () => OpenModal("bag"));
+            CreateBtn(topNav.transform, "Nâng cấp", new Color(0.45f, 0.22f, 0.82f, 0.92f), () => OpenModal("upgrade"));
+            CreateBtn(topNav.transform, "Shop", new Color(0.78f, 0.48f, 0.07f, 0.92f), () => OpenModal("shop"));
+            CreateBtn(topNav.transform, "Map", new Color(0.14f, 0.45f, 0.68f, 0.92f), () => OpenModal("maps"));
+            CreateBtn(topNav.transform, "Chat", new Color(0.08f, 0.52f, 0.42f, 0.92f), () => OpenModal("chat"));
+            CreateBtn(topNav.transform, "Lưu", new Color(0.15f, 0.58f, 0.30f, 0.92f), () =>
+            {
+                if (supa.IsLoggedIn) SaveToCloudIfLoggedIn();
+                else ShowToast("Chế độ Khách: tiến trình tạm lưu trong phiên chơi.");
+            });
+
+            // LEFT COMPACT ROUNDED D-PAD (Hold to move!)
+            var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.04f), new Vector2(0.19f, 0.36f), new Color(0, 0, 0, 0), false);
+            var hub = CreatePanel(dpad.transform, "Hub", new Vector2(0.36f, 0.36f), new Vector2(0.64f, 0.64f), new Color(0.08f, 0.12f, 0.20f, 0.65f), false);
+            hub.GetComponent<Image>().sprite = UITheme.CircleSprite;
+            AddHoldDirBtn(dpad.transform, "▲", new Vector2(0.34f, 0.66f), new Vector2(0.66f, 1f), () => MovePlayer(0, -1, "up"));
+            AddHoldDirBtn(dpad.transform, "▼", new Vector2(0.34f, 0f), new Vector2(0.66f, 0.34f), () => MovePlayer(0, 1, "down"));
+            AddHoldDirBtn(dpad.transform, "◀", new Vector2(0f, 0.34f), new Vector2(0.34f, 0.66f), () => MovePlayer(-1, 0, "left"));
+            AddHoldDirBtn(dpad.transform, "▶", new Vector2(0.66f, 0.34f), new Vector2(1f, 0.66f), () => MovePlayer(1, 0, "right"));
+
+            // RIGHT CIRCULAR TOUCH ACTION BUTTONS (Handheld RPG style)
+            var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.75f, 0.04f), new Vector2(0.98f, 0.34f), new Color(0, 0, 0, 0), false);
+            CreateCircleBtn(rpad.transform, "OK", new Vector2(0.50f, 0.05f), new Vector2(0.98f, 0.92f), new Color(0.96f, 0.44f, 0.10f, 0.92f), InteractNearby);
+            CreateCircleBtn(rpad.transform, "Quái", new Vector2(0.04f, 0.05f), new Vector2(0.46f, 0.78f), new Color(0.84f, 0.16f, 0.20f, 0.90f), StartWildBattle);
         }
 
         private void BuildBattlePanel(Transform parent)
         {
-            battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.08f, 0.14f, 0.25f, 1f));
+            battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.07f, 0.12f, 0.22f, 1f), false);
 
-            // Arena Sky & Ground Backdrop
-            CreatePanel(battlePanel.transform, "ArenaGround", new Vector2(0f, 0f), new Vector2(0.66f, 0.42f), new Color(0.11f, 0.18f, 0.28f, 1f));
-            CreatePanel(battlePanel.transform, "HorizonLine", new Vector2(0f, 0.415f), new Vector2(0.66f, 0.425f), new Color(0.28f, 0.42f, 0.58f, 0.7f));
-            CreatePanel(battlePanel.transform, "EnemyShadow", new Vector2(0.41f, 0.36f), new Vector2(0.59f, 0.41f), new Color(0f, 0f, 0f, 0.35f));
-            CreatePanel(battlePanel.transform, "AllyShadow", new Vector2(0.08f, 0.22f), new Vector2(0.26f, 0.27f), new Color(0f, 0f, 0f, 0.35f));
+            // Rich 3-band Arena Sky, Horizon, Grassy Field & Soft Oval Shadows
+            CreatePanel(battlePanel.transform, "ArenaHorizon", new Vector2(0f, 0.42f), new Vector2(0.66f, 0.50f), new Color(0.12f, 0.21f, 0.34f, 0.85f), false);
+            CreatePanel(battlePanel.transform, "ArenaGround", new Vector2(0f, 0f), new Vector2(0.66f, 0.42f), new Color(0.09f, 0.20f, 0.19f, 1f), false);
+            CreatePanel(battlePanel.transform, "HorizonLine", new Vector2(0f, 0.417f), new Vector2(0.66f, 0.424f), new Color(0.24f, 0.50f, 0.46f, 0.65f), false);
+
+            var eShad = CreatePanel(battlePanel.transform, "EnemyShadow", new Vector2(0.39f, 0.34f), new Vector2(0.61f, 0.43f), Color.white, false);
+            eShad.GetComponent<Image>().sprite = UITheme.OvalShadowSprite;
+            var aShad = CreatePanel(battlePanel.transform, "AllyShadow", new Vector2(0.05f, 0.20f), new Vector2(0.27f, 0.29f), Color.white, false);
+            aShad.GetComponent<Image>().sprite = UITheme.OvalShadowSprite;
 
             // Enemy HUD Card (Top-Right of Battle Stage)
             var eCard = CreatePanel(battlePanel.transform, "EnemyCard", new Vector2(0.30f, 0.79f), new Vector2(0.64f, 0.95f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
             AddOutline(eCard, new Color(0.96f, 0.62f, 0.04f, 0.8f));
             enemyInfoText = CreateText(eCard.transform, "Enemy", 17, Color.white, TextAnchor.UpperLeft);
-            enemyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
+            enemyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.46f);
             enemyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
-            var eBarBg = CreatePanel(eCard.transform, "EnemyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
-            var eFill = CreatePanel(eBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.94f, 0.27f, 0.27f, 1f));
+            var eBarBg = CreatePanel(eCard.transform, "EnemyHPBg", new Vector2(0.05f, 0.15f), new Vector2(0.95f, 0.37f), new Color(0.16f, 0.20f, 0.28f, 1f));
+            var eFill = CreatePanel(eBarBg.transform, "Fill", new Vector2(0.01f, 0.1f), new Vector2(0.99f, 0.9f), new Color(0.94f, 0.27f, 0.27f, 1f), false);
             enemyHpFill = eFill.GetComponent<Image>();
-            enemyHpFill.sprite = whiteSprite;
+            enemyHpFill.sprite = UITheme.WhiteSprite;
             enemyHpFill.type = Image.Type.Filled;
             enemyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
@@ -885,12 +922,12 @@ namespace VQSV
             var aCard = CreatePanel(battlePanel.transform, "AllyCard", new Vector2(0.03f, 0.04f), new Vector2(0.37f, 0.20f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
             AddOutline(aCard, new Color(0.13f, 0.77f, 0.37f, 0.8f));
             allyInfoText = CreateText(aCard.transform, "Ally", 17, new Color(0.52f, 0.94f, 0.67f, 1f), TextAnchor.UpperLeft);
-            allyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
+            allyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.46f);
             allyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
-            var aBarBg = CreatePanel(aCard.transform, "AllyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
-            var aFill = CreatePanel(aBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.13f, 0.77f, 0.37f, 1f));
+            var aBarBg = CreatePanel(aCard.transform, "AllyHPBg", new Vector2(0.05f, 0.15f), new Vector2(0.95f, 0.37f), new Color(0.16f, 0.20f, 0.28f, 1f));
+            var aFill = CreatePanel(aBarBg.transform, "Fill", new Vector2(0.01f, 0.1f), new Vector2(0.99f, 0.9f), new Color(0.13f, 0.77f, 0.37f, 1f), false);
             allyHpFill = aFill.GetComponent<Image>();
-            allyHpFill.sprite = whiteSprite;
+            allyHpFill.sprite = UITheme.WhiteSprite;
             allyHpFill.type = Image.Type.Filled;
             allyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
@@ -990,7 +1027,7 @@ namespace VQSV
             sr.content = modalBodyRect;
         }
 
-        private GameObject CreatePanel(Transform parent, string name, Vector2 min, Vector2 max, Color col)
+        private GameObject CreatePanel(Transform parent, string name, Vector2 min, Vector2 max, Color col, bool rounded = true)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -998,6 +1035,11 @@ namespace VQSV
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var img = go.AddComponent<Image>();
+            if (rounded)
+            {
+                img.sprite = UITheme.RoundedSprite;
+                img.type = Image.Type.Sliced;
+            }
             img.color = col;
             return go;
         }
@@ -1018,19 +1060,42 @@ namespace VQSV
         {
             var o = go.AddComponent<Outline>();
             o.effectColor = col;
-            o.effectDistance = new Vector2(2, -2);
+            o.effectDistance = new Vector2(1.5f, -1.5f);
         }
 
         private Button CreateBtn(Transform parent, string label, Color col, Action onClick)
         {
             var go = new GameObject("Btn_" + label);
             go.transform.SetParent(parent, false);
-            go.AddComponent<Image>().color = col;
-            AddOutline(go, new Color(1f, 1f, 1f, 0.22f));
+            var img = go.AddComponent<Image>();
+            img.sprite = UITheme.RoundedSprite;
+            img.type = Image.Type.Sliced;
+            img.color = col;
+            AddOutline(go, new Color(1f, 1f, 1f, 0.2f));
             var btn = go.AddComponent<Button>();
             if (onClick != null) btn.onClick.AddListener(() => onClick());
-            CreateText(go.transform, label, 16, Color.white, TextAnchor.MiddleCenter);
+            CreateText(go.transform, label, 15, Color.white, TextAnchor.MiddleCenter);
             return btn;
+        }
+
+        private void CreateCircleBtn(Transform parent, string label, Vector2 min, Vector2 max, Color col, Action onClick)
+        {
+            var box = CreatePanel(parent, "CircleBox_" + label, min, max, new Color(0, 0, 0, 0), false);
+            var go = new GameObject("CircleBtn_" + label);
+            go.transform.SetParent(box.transform, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var img = go.AddComponent<Image>();
+            img.sprite = UITheme.CircleSprite;
+            img.color = col;
+            var fit = go.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 1f;
+            AddOutline(go, new Color(1f, 1f, 1f, 0.3f));
+            var btn = go.AddComponent<Button>();
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            CreateText(go.transform, label, 18, Color.white, TextAnchor.MiddleCenter);
         }
 
         private void AddAnchoredBtn(Transform parent, string label, Vector2 min, Vector2 max, Color col, Action onClick)
@@ -1048,18 +1113,25 @@ namespace VQSV
             var rt = go.AddComponent<RectTransform>();
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
-            go.AddComponent<Image>().color = new Color(0.12f, 0.18f, 0.29f, 0.85f);
-            AddOutline(go, new Color(0.96f, 0.62f, 0.04f, 0.65f));
+            var img = go.AddComponent<Image>();
+            img.sprite = UITheme.RoundedSprite;
+            img.type = Image.Type.Sliced;
+            img.color = new Color(0.08f, 0.12f, 0.20f, 0.78f);
+            AddOutline(go, new Color(0.96f, 0.62f, 0.04f, 0.55f));
             var hold = go.AddComponent<TouchHoldButton>();
             hold.onStep = onStep;
-            CreateText(go.transform, label, 22, Color.white, TextAnchor.MiddleCenter);
+            CreateText(go.transform, label, 20, Color.white, TextAnchor.MiddleCenter);
         }
 
         private InputField CreateInput(Transform parent, string placeholder, bool password)
         {
             var go = new GameObject("Input");
             go.transform.SetParent(parent, false);
-            go.AddComponent<Image>().color = new Color(0.12f, 0.17f, 0.27f, 1f);
+            var img = go.AddComponent<Image>();
+            img.sprite = UITheme.RoundedSprite;
+            img.type = Image.Type.Sliced;
+            img.color = new Color(0.12f, 0.17f, 0.27f, 1f);
+            AddOutline(go, new Color(0.3f, 0.4f, 0.55f, 0.6f));
             var inp = go.AddComponent<InputField>();
             if (password) inp.contentType = InputField.ContentType.Password;
             var ph = CreateText(go.transform, placeholder, 16, new Color(0.6f, 0.67f, 0.78f, 1f), TextAnchor.MiddleLeft);
