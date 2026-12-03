@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info, Swords } from 'lucide-react';
-import { drawSkillEffect } from '../services/skillEffects';
+import { drawSkillIcon, loadSkillArt } from '../services/skillEffects';
 
 export interface BattleMove {
   id?: number;
@@ -18,7 +18,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
 }) {
   const [preview, setPreview] = useState<string | number>();
   const active = busy ? undefined : moves.find((move) => (move.id ?? 'basic') === preview);
-  const describe = (move: BattleMove) => move.guard ? 'Đỡ đòn' : `Dự kiến trừ ${move.damage} HP`;
+  const describe = (move: BattleMove) => move.guard ? 'Hiệu ứng trạng thái' : `Dự kiến trừ ${move.damage} HP`;
 
   return <div className="battle-moves" onKeyDown={(event) => {
     if (event.key === 'Escape') setPreview(undefined);
@@ -39,6 +39,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
           if (!event.currentTarget.contains(event.relatedTarget)) setPreview(undefined);
         }}>
           <button type="button" className="battle-move-button" data-basic={move.id === undefined}
+            data-element={move.id === undefined ? undefined : Math.floor(move.id / 10)}
             aria-label={move.name} aria-description={detail} aria-disabled={busy || move.remaining === 0}
             onFocus={() => setPreview(key)} onClick={() => {
               if (busy || move.remaining === 0) return;
@@ -64,9 +65,14 @@ function MoveThumbnail({ id }: { id: number }) {
   useEffect(() => {
     const context = ref.current?.getContext('2d');
     if (!context) return;
-    context.clearRect(0, 0, 38, 38);
-    const center = { x: 19, y: 19 };
-    drawSkillEffect(context, id, center, center, 0.58, 12, true);
+    let cancelled = false;
+    drawSkillIcon(context, id, null);
+    void loadSkillArt(Math.floor(id / 10)).then((sprite) => {
+      if (cancelled) return;
+      context.clearRect(0, 0, 32, 32);
+      drawSkillIcon(context, id, sprite);
+    });
+    return () => { cancelled = true; };
   }, [id]);
-  return <canvas ref={ref} width={38} height={38} aria-hidden="true" />;
+  return <canvas ref={ref} width={32} height={32} className="pixel-canvas" aria-hidden="true" />;
 }

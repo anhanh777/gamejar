@@ -25,8 +25,8 @@ import {
   TileDef,
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
-import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, elementalMultiplier, findSpawn,
-  hasWaterAccess, isWaterTile, LEVEL_LIMIT, petStats, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
+import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, findSpawn,
+  hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
@@ -34,7 +34,9 @@ import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { PetUpgradeOverlay } from './PetUpgradeOverlay';
 import { SpritePreview } from './SpritePreview';
 import { BattleMove, BattleMoveBar } from './BattleMoveBar';
-import { drawSkillEffect } from '../services/skillEffects';
+import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
+import { advanceCombatant, blocksBattleAction, findStatus, jarCombatStats, previewSkillDamage,
+  resolveBattleSkill, statusName, type BattleStatus, type Combatant } from '../services/battleRules';
 
 interface GamePlayerProps {
   gameDb: GameDatabase;
@@ -54,9 +56,6 @@ const BATTLE_WIDTH = 384;
 const BATTLE_HEIGHT = 152;
 const PLAYER_ANCHOR = { x: 105, y: 127 };
 const ENEMY_ANCHOR = { x: 282, y: 113 };
-const SKILL_AILMENTS = { 0: 'burn', 1: 'stun', 2: 'bind', 10: 'stun' } as const;
-const skillAilment = (row?: number[]) => row?.[6] === 2 ? SKILL_AILMENTS[row[7] as keyof typeof SKILL_AILMENTS] : undefined;
-const burnDamage = (maxHp: number) => Math.max(1, Math.floor(maxHp * 0.05));
 
 type GameScreen = 'title' | 'overworld' | 'help';
 const WORLD_MENU = [
@@ -78,14 +77,20 @@ interface BattleState {
   log: string;
   trainerId?: string;
   captureIcon?: number;
-  ailment?: { type: 'burn' | 'bind' | 'stun'; rounds: number };
+  allyStatuses?: BattleStatus[];
+  benchStatuses?: BattleStatus[][];
+  enemyStatuses?: BattleStatus[];
+  enemySkillUses?: Record<number, number>;
 }
 
 interface BattleHit {
   damage: number;
   guard?: boolean;
   skillId?: number;
-  status?: NonNullable<BattleState['ailment']>['type'];
+  status?: string;
+  missed?: boolean;
+  enemyCast?: boolean;
+  delayed?: boolean;
   target: 'ally' | 'enemy';
 }
 
@@ -164,27 +169,30 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const switchActivePet = (idx: number) => {
     if (battleAction.current || battleEffect || idx <= 0 || idx >= playerSave.party.length || playerSave.party[idx].hp <= 0) return;
-    const nextParty = [...playerSave.party];
+    const turn = battle ? prepareUtilityTurn('switch') : undefined;
+    if (battle && !turn) return;
+    const nextParty = [...(turn?.save ?? playerSave).party];
     const [chosen] = nextParty.splice(idx, 1);
     nextParty.unshift(chosen);
-    const nextSave = { ...playerSave, party: nextParty };
+    const nextSave = { ...(turn?.save ?? playerSave), party: nextParty };
     const petName = mods.pets.find((p) => p.id === chosen.petId)?.name || `Pet #${chosen.petId}`;
     showToast(`Đã đổi ${petName} ra trận!`);
-    if (battle) {
+    if (turn) {
       setShowBattleSwitch(false);
-      const result = counterattack(nextSave, battle);
-      setBattleEffect({ type: 'attack', step: 0, hit: { damage: Math.min(chosen.hp, result.damage), target: 'ally' } });
-      commitTurn(result.save, battle, `Đổi sang ${petName}. Địch gây ${result.damage} sát thương.`);
+      const effects = nextParty.map((_, index) => index === 0 ? turn.opponent.allyStatuses ?? []
+        : turn.opponent.benchStatuses?.[index - 1] ?? []);
+      const [allyStatuses] = effects.splice(idx, 1);
+      finishUtilityTurn(nextSave, { ...turn.opponent, allyStatuses, benchStatuses: effects }, [...turn.log, `Đổi sang ${petName}.`]);
     } else {
       onUpdateSave(nextSave);
     }
   };
 
-  const useConsumable = (itemId: number) => {
+  const useConsumable = (itemId: number, save = playerSave) => {
     const item = mods.items.find((i) => i.id === itemId);
-    const inventory = consumeItem(playerSave, itemId);
-    if (!item || item.category !== 'consumable' || !inventory || !playerSave.party.length) return;
-    const active = playerSave.party[0];
+    const inventory = consumeItem(save, itemId);
+    if (!item || item.category !== 'consumable' || !inventory || !save.party.length) return;
+    const active = save.party[0];
     const effect = item.effect ?? 'heal';
     if (effect === 'repel' || effect === 'hatch') {
       if (battle || (effect === 'hatch' && !playerSave.eggs)) return;
@@ -205,7 +213,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       : active.skillUses;
     if (hp === active.hp && !Object.keys(active.skillUses ?? {}).some((id) =>
       skillUses?.[Number(id)] !== active.skillUses?.[Number(id)])) return;
-    return { ...playerSave, inventory, party: [{ ...active, hp, skillUses }, ...playerSave.party.slice(1)] };
+    return { ...save, inventory, party: [{ ...active, hp, skillUses }, ...save.party.slice(1)] };
   };
 
   const useItemOutOfBattle = (itemId: number) => {
@@ -264,6 +272,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   // Load UI textures & sprites once
   useEffect(() => {
     loadFullSprite(0).then(setPlayerSprite);
+    for (let element = 0; element < 7; element++) void loadSkillArt(element);
 
     loadItemSheet().then(setItemSheetImg).catch(() => {});
 
@@ -288,7 +297,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const id = setTimeout(() => {
       if (battleEffect.step >= 9) setBattleEffect(null);
       else setBattleEffect({ ...battleEffect, step: battleEffect.step + 1 });
-    }, 85);
+    }, battleEffect.hit?.delayed ? 115 : 85);
     return () => clearTimeout(id);
   }, [battleEffect]);
 
@@ -714,19 +723,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     else finish();
   };
 
-  const counterattack = (save: PlayerSaveState, opponent: BattleState, guard = false) => {
-    const active = save.party[0];
-    if (!active) return { save, damage: 0 };
-    const own = mods.pets.find((pet) => pet.id === active.petId);
-    const enemy = mods.pets.find((pet) => pet.id === opponent.enemyPetId);
-    const equipped = mods.items.find((entry) => entry.id === active.equippedItemId);
-    const { def } = petStats(own?.atk ?? 20, own?.def ?? 0, active, equipped);
-    const damage = Math.max(1, Math.round(((enemy?.atk ?? 12) / 2 + opponent.enemyLevel * 3 - def / 3)
-      * elementalMultiplier(enemy?.element ?? -1, own?.element ?? -1)
-      * (guard ? 0.5 : 1) * (opponent.ailment?.type === 'bind' ? 0.75 : 1)));
-    return { save: { ...save, party: [{ ...active, hp: Math.max(0, active.hp - damage) }, ...save.party.slice(1)] }, damage };
-  };
-
   const commitTurn = (save: PlayerSaveState, opponent: BattleState, log: string) => {
     if ((save.party[0]?.hp ?? 0) > 0) {
       onUpdateSave(save);
@@ -738,7 +734,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const party = [...save.party];
       party.unshift(...party.splice(next, 1));
       onUpdateSave({ ...save, party });
-      setBattle({ ...opponent, log: log + ' Sủng vật gục. Đã đưa đồng đội vào trận.' });
+      const effects = save.party.slice(1).map((_, index) => opponent.benchStatuses?.[index] ?? []);
+      const [allyStatuses] = effects.splice(next - 1, 1);
+      setBattle({ ...opponent, allyStatuses, benchStatuses: [[], ...effects], log: log + ' Sủng vật gục. Đã đưa đồng đội vào trận.' });
       return;
     }
     onUpdateSave({ ...save, gold: Math.floor(save.gold * 0.9),
@@ -751,55 +749,80 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
   };
 
-  const moveDamage = (slot: PartyPetSlot, own?: CustomPet, enemy?: CustomPet, power = 75) => {
-    if (power === 0) return 0;
+  const makeCombatant = (slot: PartyPetSlot, statuses: BattleStatus[] = []): Combatant => {
+    const pet = mods.pets.find((entry) => entry.id === slot.petId);
+    const row = !pet?.isCustom ? gameDb.db[0][slot.petId] : undefined;
+    const stats = row ? jarCombatStats(row, slot.level) : {
+      attack: (pet?.atk ?? 20) + slot.level * 3,
+      defense: (pet?.def ?? 0) + slot.level,
+      agility: pet?.spd ?? 5,
+    };
     const item = mods.items.find((entry) => entry.id === slot.equippedItemId && entry.category === 'equipment');
-    const { atk } = petStats(own?.atk ?? 20, own?.def ?? 0, slot, item);
-    return Math.max(1, Math.round((atk * power / 100 - (enemy?.def ?? 0) / 3)
-      * elementalMultiplier(own?.element ?? -1, enemy?.element ?? -1)));
+    return {
+      hp: slot.hp, maxHp: slot.maxHp, level: slot.level, element: pet?.element ?? -1, form: row?.[22] ?? 0,
+      attack: stats.attack + (row && pet ? pet.atk - row[5] * 2 : 0) + (slot.bonusAtk ?? 0) + (item?.isCustom ? item.power : 0),
+      defense: stats.defense + (row && pet ? pet.def - row[6] * 2 : 0) + (slot.bonusDef ?? 0),
+      agility: stats.agility + (row && pet ? pet.spd - row[8] * 3 : 0),
+      gear: item && !item.isCustom ? gameDb.db[3][item.id - 1] : undefined,
+      statuses,
+    };
   };
 
-  const handleUseSkill = (skillId?: number) => {
-    if (!battle || battleEffect || battleAction.current) return;
-    const active = playerSave.party[0];
-    if (!active?.hp) return;
-    const myPet = mods.pets.find((pet) => pet.id === active.petId);
-    const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
-    const skill = skillId === undefined ? undefined
-      : skillsForElement(myPet?.element).find((entry) => entry.id === skillId && active.level >= entry.requiredLevel);
-    if (skillId !== undefined && (!skill || (active.skillUses?.[skill.id] ?? 0) >= skill.row[5])) return;
-    const guard = skill?.row[3] === 0;
-    const ailmentType = skillAilment(skill?.row);
-    const inflicted = ailmentType && (ailmentType !== 'stun' || Math.random() * 100 < (skill?.row[8] ?? 0))
-      ? { type: ailmentType, rounds: ailmentType === 'stun' ? 1 : 3 } : undefined;
-    const ailment = inflicted ?? battle.ailment;
-    const faster = (myPet?.spd ?? 0) + active.level >= (enemy?.spd ?? 0) + battle.enemyLevel;
-    let save = playerSave;
-    let counter = 0;
-    if (!faster && battle.ailment?.type !== 'stun') {
-      const result = counterattack(save, battle, guard);
-      save = result.save;
-      counter = result.damage;
-      if (save.party[0].hp === 0) {
-        setBattleEffect({ type: 'attack', step: 0, hit: { damage: active.hp, target: 'ally' } });
-        commitTurn(save, battle, 'Địch ra đòn trước.');
-        return;
-      }
-    }
-    if (skill) {
-      const slot = save.party[0];
-      save = { ...save, party: [{ ...slot, skillUses: { ...slot.skillUses, [skill.id]: (slot.skillUses?.[skill.id] ?? 0) + 1 } }, ...save.party.slice(1)] };
-    }
-    const damage = moveDamage(active, myPet, enemy, skill?.row[3]);
-    const burn = ailment?.type === 'burn' ? burnDamage(battle.enemyMaxHp) : 0;
-    const enemyHp = Math.max(0, battle.enemyHp - damage - burn);
-    setBattleEffect({ type: 'attack', step: 0, hit: {
-      target: guard ? 'ally' : 'enemy', guard, damage: battle.enemyHp - enemyHp,
-      skillId: skill?.id,
-      status: inflicted?.type,
-    } });
+  const enemyCombatant = (opponent: BattleState) => makeCombatant({
+    petId: opponent.enemyPetId, level: opponent.enemyLevel,
+    hp: opponent.enemyHp, maxHp: opponent.enemyMaxHp, exp: 0,
+  }, opponent.enemyStatuses);
 
-    if (enemyHp === 0) {
+  const resolveMove = (actor: Combatant, target: Combatant, skill: ReturnType<typeof skillsForElement>[number] | undefined,
+    log: string[], enemyCast: boolean): BattleHit => {
+    const perform = (bonus: boolean) => {
+      const result = resolveBattleSkill(actor, target, gameDb.db, skill, Math.random, !bonus);
+      const name = (enemyCast ? 'Địch dùng ' : '') + (skill?.name ?? 'Đánh thường') + (bonus ? ' lần nữa' : '');
+      const status = result.applied && statusName(gameDb.db, gameDb.chs, result.applied);
+      const parts = [
+        result.missed ? 'đánh hụt' : result.damage ? '−' + result.damage + ' HP' + (result.critical ? ' (chí mạng)' : '') : '',
+        result.healed ? 'hồi ' + result.healed + ' HP' : '',
+        result.reflected ? 'dội lại ' + result.reflected + ' HP' : '',
+        status && result.applied ? status + ' (' + result.applied.turns + ' lượt)' : '',
+      ].filter(Boolean);
+      log.push(name + (parts.length ? ' · ' + parts.join(', ') : '') + '.');
+      return { result, status };
+    };
+    const first = perform(false);
+    const repeated = first.result.repeat ? perform(true) : undefined;
+    const support = skill?.row[3] === 0 && skill.row[9] === 1;
+    return {
+      target: support === enemyCast ? 'enemy' : 'ally',
+      skillId: skill?.id, enemyCast,
+      guard: support,
+      damage: first.result.damage + (repeated?.result.damage ?? 0),
+      missed: first.result.missed && (!repeated || repeated.result.missed),
+      delayed: Boolean(findStatus(actor, 'debuff', 10)),
+      status: repeated?.status || first.status || undefined,
+    };
+  };
+
+  const enemyMove = (enemy: Combatant, ally: Combatant, opponent: BattleState, log: string[]) => {
+    log.push(...advanceCombatant(enemy, gameDb.db, gameDb.chs).map((line) => 'Địch · ' + line + '.'));
+    if (!enemy.hp) return { used: opponent.enemySkillUses, hit: undefined };
+    const available = skillsForElement(enemy.element).filter(({ row, id, requiredLevel }) =>
+      enemy.level >= requiredLevel && (opponent.enemySkillUses?.[id] ?? 0) < row[5]);
+    const odds = [50, 20, 15, 10, 5, 5, 5, 5, 5, 5];
+    const roll = Math.random() * 100;
+    const skill = available.find(({ id }) => roll < odds[id % 10]) ?? available[0];
+    const cost = findStatus(enemy, 'buff', 8) ? 2 : 1;
+    const used = skill && { ...opponent.enemySkillUses, [skill.id]: (opponent.enemySkillUses?.[skill.id] ?? 0) + cost };
+    return { used: used ?? opponent.enemySkillUses, hit: resolveMove(enemy, ally, skill, log, true) };
+  };
+
+  const updateCombatants = (opponent: BattleState, ally: Combatant, enemy: Combatant, used?: Record<number, number>) => ({
+    ...opponent, enemyHp: enemy.hp, allyStatuses: ally.statuses, enemyStatuses: enemy.statuses, enemySkillUses: used,
+  });
+
+  const finishResolvedTurn = (save: PlayerSaveState, opponent: BattleState, log: string[]) => {
+    const { enemyHp } = opponent;
+    const battle = opponent;
+    if (enemyHp === 0 && save.party.some((slot) => slot.hp > 0)) {
       const gold = battle.enemyLevel * 25;
       const exp = battle.enemyLevel * 35;
       const slot = save.party[0];
@@ -818,18 +841,72 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         defeatedTrainers: battle.trainerId ? [...(save.defeatedTrainers ?? []), battle.trainerId] : save.defeatedTrainers,
         eggWins: eggProgress ? Math.min(eggWinsNeeded(save), (save.eggWins ?? 0) + 1) : save.eggWins });
       setBattle({ ...battle, enemyHp, log: battle.trainerId ? 'Đã thắng trận đấu tập.' : 'Đã hạ sủng vật hoang dã.' });
-      finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', 850);
+      finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', 1050);
       return;
     }
-    if (faster && ailment?.type !== 'stun') {
-      const result = counterattack(save, { ...battle, ailment }, guard);
-      save = result.save;
-      counter = result.damage;
+    commitTurn(save, opponent, log.join(' '));
+  };
+
+  const handleUseSkill = (skillId?: number) => {
+    if (!battle || battleEffect || battleAction.current || !activePet?.hp) return;
+    const ally = makeCombatant(activePet, battle.allyStatuses);
+    const enemy = enemyCombatant(battle);
+    const usable = skillsForElement(ally.element).filter(({ id, row, requiredLevel }) =>
+      ally.level >= requiredLevel && (activePet.skillUses?.[id] ?? 0) < row[5]);
+    const chosen = skillId === undefined ? undefined : usable.find((entry) => entry.id === skillId);
+    if (skillId !== undefined && !chosen) return;
+    const allyFirst = ally.gear?.[1] === 8 || ally.agility >= enemy.agility;
+    const log: string[] = [];
+    let response: ReturnType<typeof enemyMove> | undefined;
+    if (!allyFirst) response = enemyMove(enemy, ally, battle, log);
+    let hit: BattleHit | undefined;
+    let skillUses = activePet.skillUses;
+    if (ally.hp && enemy.hp) {
+      const confused = Boolean(findStatus(ally, 'debuff', 9));
+      const skill = confused ? usable[Math.floor(Math.random() * usable.length)] : chosen;
+      log.push(...advanceCombatant(ally, gameDb.db, gameDb.chs).map((line) => line + '.'));
+      if (ally.hp) {
+        if (confused) log.push('Hỗn Loạn · Tự chọn chiêu.');
+        if (skill) {
+          const cost = findStatus(ally, 'buff', 8) ? 2 : 1;
+          skillUses = { ...skillUses, [skill.id]: Math.min(skill.row[5], (skillUses?.[skill.id] ?? 0) + cost) };
+        }
+        hit = resolveMove(ally, enemy, skill, log, false);
+      }
     }
-    const nextAilment = ailment && ailment.rounds > 1 ? { ...ailment, rounds: ailment.rounds - 1 } : undefined;
-    const action = guard ? 'Tăng phòng thủ.' : (skill?.name ?? 'Đòn đánh thường') + ' gây ' + damage + ' sát thương.';
-    commitTurn(save, { ...battle, enemyHp, ailment: nextAilment }, action
-      + (burn ? ' Bỏng: -' + burn + ' HP.' : '') + (counter ? ' Địch gây ' + counter + ' sát thương.' : ''));
+    if (allyFirst && ally.hp && enemy.hp) response = enemyMove(enemy, ally, battle, log);
+    setBattleEffect({ type: 'attack', step: 0, hit: hit ?? response?.hit });
+    const save = { ...playerSave, party: [{ ...activePet, hp: ally.hp, skillUses }, ...playerSave.party.slice(1)] };
+    finishResolvedTurn(save, updateCombatants(battle, ally, enemy, response?.used ?? battle.enemySkillUses), log);
+  };
+
+  const prepareUtilityTurn = (action?: 'item' | 'switch' | 'flee') => {
+    if (!battle || !activePet?.hp) return;
+    const ally = makeCombatant(activePet, battle.allyStatuses);
+    if (action && blocksBattleAction(ally, action, true)) {
+      setBattle({ ...battle, log: 'Đang bị Quấn Quanh hoặc Hỗn Loạn.' });
+      return;
+    }
+    const log = advanceCombatant(ally, gameDb.db, gameDb.chs).map((line) => line + '.');
+    const save = { ...playerSave, party: [{ ...activePet, hp: ally.hp }, ...playerSave.party.slice(1)] };
+    const opponent = { ...battle, allyStatuses: ally.statuses };
+    if (!ally.hp) {
+      setBattleInventory(undefined);
+      setShowBattleSwitch(false);
+      setBattleEffect({ type: 'attack', step: 0, hit: { target: 'ally', damage: activePet.hp } });
+      commitTurn(save, opponent, log.join(' '));
+      return;
+    }
+    return { save, opponent, log };
+  };
+
+  const finishUtilityTurn = (save: PlayerSaveState, opponent: BattleState, log: string[], effect?: NonNullable<typeof battleEffect>) => {
+    const ally = makeCombatant(save.party[0], opponent.allyStatuses);
+    const enemy = enemyCombatant(opponent);
+    const response = enemyMove(enemy, ally, opponent, log);
+    setBattleEffect(effect ?? { type: 'attack', step: 0, hit: response.hit });
+    finishResolvedTurn({ ...save, party: [{ ...save.party[0], hp: ally.hp }, ...save.party.slice(1)] },
+      updateCombatants(opponent, ally, enemy, response.used), log);
   };
 
   const handleUseItemInBattle = (itemId: number) => {
@@ -839,7 +916,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!inventory) return;
     if (item.category === 'capture') {
       if (battle.trainerId) return;
-      const pending = receivePet({ ...playerSave, inventory }, {
+      const turn = prepareUtilityTurn();
+      if (!turn) return;
+      const pending = receivePet({ ...turn.save, inventory }, {
         petId: battle.enemyPetId, level: battle.enemyLevel,
         hp: Math.max(1, battle.enemyHp), maxHp: battle.enemyMaxHp, exp: 0,
       });
@@ -850,38 +929,41 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setBattleInventory(undefined);
       const caught = Math.random() < captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel);
       setBattleEffect({ type: 'capture', step: 0, caught });
-      const nextBattle = { ...battle, captureIcon: item.iconIdx };
+      const nextBattle = { ...turn.opponent, captureIcon: item.iconIdx };
       if (caught) {
         onUpdateSave(pending);
         setBattle({ ...nextBattle, log: 'Đã thu phục ' + battle.enemyName + '!' });
         finishBattle('Thu phục thành công ' + battle.enemyName + '!', 850);
         return;
       }
-      const result = counterattack({ ...playerSave, inventory }, battle);
-      commitTurn(result.save, nextBattle, battle.enemyName + ' thoát khỏi cầu và gây ' + result.damage + ' sát thương.');
+      finishUtilityTurn({ ...turn.save, inventory }, nextBattle, [...turn.log, battle.enemyName + ' thoát khỏi cầu.'],
+        { type: 'capture', step: 0, caught });
       return;
     }
-    const next = useConsumable(itemId);
+    const turn = prepareUtilityTurn('item');
+    if (!turn) return;
+    const next = useConsumable(itemId, turn.save);
     if (!next) {
       setBattle({ ...battle, log: 'Không thể dùng vật phẩm lúc này.' });
       return;
     }
     setBattleInventory(undefined);
-    setBattleEffect({ type: 'heal', step: 0 });
-    const result = counterattack(next, battle);
-    commitTurn(result.save, battle, 'Đã dùng ' + item.name + '. Địch gây ' + result.damage + ' sát thương.');
+    finishUtilityTurn(next, turn.opponent, [...turn.log, 'Đã dùng ' + item.name + '.'], { type: 'heal', step: 0 });
   };
 
   const fleeBattle = () => {
     if (!battle || battle.trainerId || battleEffect || battleAction.current) return;
+    const turn = prepareUtilityTurn('flee');
+    if (!turn) return;
     const active = playerSave.party[0];
     const own = mods.pets.find((pet) => pet.id === active?.petId);
     const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
     const chance = Math.min(0.9, Math.max(0.2, 0.65 + ((own?.spd ?? 0) - (enemy?.spd ?? 0)) / 100));
-    if (Math.random() < chance) return finishBattle('Đã chạy thoát.');
-    const result = counterattack(playerSave, battle);
-    setBattleEffect({ type: 'attack', step: 0, hit: { damage: Math.min(active?.hp ?? 0, result.damage), target: 'ally' } });
-    commitTurn(result.save, battle, 'Chạy trốn thất bại. Địch gây ' + result.damage + ' sát thương.');
+    if (Math.random() < chance) {
+      onUpdateSave(turn.save);
+      return finishBattle('Đã chạy thoát.');
+    }
+    finishUtilityTurn(turn.save, turn.opponent, [...turn.log, 'Chạy trốn thất bại.']);
   };
 
   const handleExportSave = () => {
@@ -915,25 +997,50 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const battleSkills = battle ? skillsForElement(activePetInfo?.element) : [];
   const lockedBattleSkills = battleSkills.filter(({ requiredLevel }) => requiredLevel > (activePet?.level ?? 0));
-  const enemyInfo = battle ? mods.pets.find((pet) => pet.id === battle.enemyPetId) : undefined;
-  const battleMoves: BattleMove[] = battle && activePet ? [
-    { name: 'Đánh thường', damage: Math.min(battle.enemyHp, moveDamage(activePet, activePetInfo, enemyInfo)), detail: 'Đòn đánh cơ bản, không dùng lượt kỹ năng.' },
-    ...battleSkills.filter(({ requiredLevel }) => requiredLevel <= activePet.level).map(({ row, id, name }) => {
-      const guard = row[3] === 0;
-      const ailment = skillAilment(row);
+  const allyPreview = battle && activePet && makeCombatant(activePet, battle.allyStatuses);
+  const enemyPreview = battle && enemyCombatant(battle);
+  const battleMoves: BattleMove[] = allyPreview && enemyPreview ? [
+    { name: 'Đánh thường', damage: previewSkillDamage(allyPreview, enemyPreview), detail: 'Sát thương cơ bản trước né và chí mạng.' },
+    ...battleSkills.filter(({ requiredLevel }) => requiredLevel <= allyPreview.level).map(({ row, id, name }) => {
       const effects = [];
-      if (guard) effects.push('Giảm 50% sát thương khi bị đánh trong lượt này.');
-      if (ailment === 'burn') effects.push(`Gây bỏng, trừ thêm ${burnDamage(battle.enemyMaxHp)} HP mỗi lượt trong 3 lượt, tính từ lượt trúng đòn.`);
-      if (ailment === 'bind') effects.push('Trói trong 3 lượt, giảm 25% sát thương địch khi hiệu ứng có tác dụng.');
-      if (ailment === 'stun') effects.push(`${row[8]}% cơ hội làm choáng trong lượt này khi ra đòn trước.`);
+      if (row[6] === 2 && row[7] === 0) {
+        const power = Math.max(1, Math.trunc((allyPreview.attack - enemyPreview.defense) / row[8]));
+        effects.push(`Bỏng trong ${gameDb.db[7][0][2]} lượt của mục tiêu, khoảng ${power} HP mỗi lượt trước chí mạng và tăng giảm chỉ số.`);
+      } else if (row[6] === 2 && row[7] === 1) {
+        effects.push(`${row[8]}% cơ hội gây Mê Muội trong ${gameDb.db[7][1][2]} lượt. Nham băng và Thổ Chi Loạn Vũ gây thêm sát thương lên mục tiêu này.`);
+      } else if (row[6] === 2 && row[7] === 2) {
+        effects.push(`Quấn Quanh ${gameDb.db[7][2][2]} lượt. Khi còn hiệu lực, không thể dùng thuốc, đổi sủng vật hoặc chạy trốn.`);
+      } else if (row[6] === 2 && row[7] === 10) {
+        effects.push(`${row[8]}% cơ hội gây Tê Liệt trong ${gameDb.db[7][10][2]} lượt. Hiệu ứng ra đòn chậm hơn.`);
+      } else if (id === 54) {
+        effects.push('Gây Quỷ Mị 4 lượt. Bản web đấu 1 chọi 1 chỉ có một mục tiêu để chọn.');
+      } else if (id === 55) {
+        effects.push('Gây Hỗn Loạn 1 lượt. Mục tiêu tự chọn chiêu và không thể đổi sủng vật.');
+      } else if (id === 53 || id === 59) {
+        effects.push('HP của sủng vật ra đòn càng thấp, đòn đánh càng mạnh.');
+      } else if (id === 62 || id === 68) {
+        effects.push(`Tăng ${gameDb.db[6][10][3]}% lực đánh trong ${gameDb.db[6][10][2]} lượt.`);
+      } else if (id === 44) {
+        effects.push(`Tăng ${gameDb.db[6][8][3]}% sát thương và dùng gấp đôi lượt kỹ năng trong ${gameDb.db[6][8][2]} lượt.`);
+      } else {
+        effects.push(gameDb.chs[row[2]] ?? 'Gây sát thương trực tiếp lên đối thủ.');
+      }
       return {
-        id, name, guard,
-        damage: Math.min(battle.enemyHp, moveDamage(activePet, activePetInfo, enemyInfo, row[3])),
-        detail: effects.join(' ') || 'Gây sát thương trực tiếp lên đối thủ.',
-        remaining: Math.max(0, row[5] - (activePet.skillUses?.[id] ?? 0)),
+        id, name, guard: row[3] === 0,
+        damage: previewSkillDamage(allyPreview, enemyPreview, { id, row }),
+        detail: effects.join(' '), remaining: Math.max(0, row[5] - (activePet?.skillUses?.[id] ?? 0)),
       };
     }),
   ] : [];
+  const itemBlocked = Boolean(allyPreview && blocksBattleAction(allyPreview, 'item', true));
+  const switchBlocked = Boolean(allyPreview && blocksBattleAction(allyPreview, 'switch', true));
+  const fleeBlocked = Boolean(allyPreview && blocksBattleAction(allyPreview, 'flee', true));
+  const statusTags = (statuses?: BattleStatus[]) => statuses?.length ? <div className="battle-statuses">
+    {statuses.map((status) => <span key={status.kind + status.id} data-kind={status.kind}
+      title={statusName(gameDb.db, gameDb.chs, status) + ' · Còn ' + status.turns + ' lần xử lý đầu lượt'}>
+      {statusName(gameDb.db, gameDb.chs, status)} <b>{status.turns}</b>
+    </span>)}
+  </div> : null;
   const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
   const quests = mods.npcs.flatMap((npc) => {
     const status = playerSave.questProgress?.[npc.id];
@@ -1001,11 +1108,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 <div className="fighter-name"><strong>{activePetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {activePet.level}</span></div>
                 <span className="fighter-context">Đang xuất trận</span>
                 <HealthBar label={'HP ' + (activePetInfo?.name ?? 'sủng vật')} hp={activePet.hp} max={activePet.maxHp} />
+                {statusTags(battle.allyStatuses)}
               </div>}
               <div className="fighter fighter-enemy">
                 <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
                 <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
                 <HealthBar label={'HP ' + battle.enemyName} hp={battle.enemyHp} max={battle.enemyMaxHp} enemy />
+                {statusTags(battle.enemyStatuses)}
               </div>
             </div>
             <canvas ref={battleCanvasRef} width={BATTLE_WIDTH} height={BATTLE_HEIGHT} className="battle-canvas pixel-canvas"
@@ -1052,12 +1161,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             ) : (
               <div className="battle-controls">
                 <BattleMoveBar key={activePet?.petId} moves={battleMoves}
-                  busy={Boolean(battleEffect || !activePet?.hp)} onAttack={handleUseSkill} />
+                  busy={Boolean(battleEffect || !activePet?.hp || !battle.enemyHp)} onAttack={handleUseSkill} />
                 <div className="action-grid">
                   <button className="btn btn-secondary" aria-label="Bắt sủng vật" title="Bắt sủng vật" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}><CircleDot size={19} /> Bắt</button>
-                  <button className="btn btn-secondary" aria-label="Dùng thuốc" title="Dùng thuốc" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}><FlaskConical size={19} /> Thuốc</button>
-                  <button className="btn btn-secondary" aria-label="Đổi sủng vật" title="Đổi sủng vật" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}><Repeat2 size={19} /> Đổi</button>
-                  <button className="btn btn-quiet" aria-label="Chạy trốn" title="Chạy trốn" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}><Footprints size={19} /> Thoát</button>
+                  <button className="btn btn-secondary" aria-label="Dùng thuốc" title={itemBlocked ? 'Bị Quấn Quanh' : 'Dùng thuốc'} disabled={Boolean(battleEffect || itemBlocked)} onClick={() => setBattleInventory('consumable')}><FlaskConical size={19} /> Thuốc</button>
+                  <button className="btn btn-secondary" aria-label="Đổi sủng vật" title={switchBlocked ? 'Bị khống chế' : 'Đổi sủng vật'} disabled={Boolean(battleEffect || switchBlocked)} onClick={() => setShowBattleSwitch(true)}><Repeat2 size={19} /> Đổi</button>
+                  <button className="btn btn-quiet" aria-label="Chạy trốn" title={fleeBlocked ? 'Bị Quấn Quanh' : 'Chạy trốn'} disabled={Boolean(battleEffect || battle.trainerId || fleeBlocked)} onClick={fleeBattle}><Footprints size={19} /> Thoát</button>
                 </div>
                 {!!lockedBattleSkills.length && <details className="locked-skills">
                   <summary>Kỹ năng chưa mở ({lockedBattleSkills.length})</summary>
@@ -1255,14 +1364,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 };
 
 
-function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, skillId, status }: BattleHit, step: number) {
+function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, status, enemyCast }: BattleHit, step: number) {
   const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
   ctx.save();
   ctx.strokeStyle = '#d7efff';
   if (skillId !== undefined) {
-    const from = { x: PLAYER_ANCHOR.x, y: PLAYER_ANCHOR.y - 39 };
-    const to = { x: ENEMY_ANCHOR.x, y: ENEMY_ANCHOR.y - 39 };
-    drawSkillEffect(ctx, skillId, from, to, step / 9, 29);
+    const from = enemyCast ? ENEMY_ANCHOR : PLAYER_ANCHOR;
+    const to = enemyCast ? PLAYER_ANCHOR : ENEMY_ANCHOR;
+    drawSkillEffect(ctx, skillId, from, to, step / 9, Boolean(guard));
   } else if (step >= 2 && step <= 6) {
     ctx.globalAlpha = 1 - (step - 2) * 0.15;
     ctx.lineWidth = 4;
@@ -1273,8 +1382,8 @@ function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, s
     ctx.lineTo(x + 24, y - 45);
     ctx.stroke();
   }
-  if (step >= 3) {
-    const text = guard ? 'Đỡ đòn' : `−${damage} HP`;
+  if (step >= 4 && (damage || missed)) {
+    const text = damage ? `−${damage} HP` : 'Né';
     const textY = y - 48 - step * 3;
     ctx.globalAlpha = 1;
     ctx.font = 'bold 13px sans-serif';
@@ -1286,17 +1395,15 @@ function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, s
     ctx.fillText(text, x, textY);
   }
   if (status && step >= 4) {
-    const statusLabel = { burn: 'Bỏng', stun: 'Choáng', bind: 'Trói' }[status];
-    const statusColor = { burn: '#ffad70', stun: '#ffe579', bind: '#a7f3b7' }[status];
-    const statusX = ENEMY_ANCHOR.x;
-    const statusY = ENEMY_ANCHOR.y + 20;
+    const statusX = x;
+    const statusY = y + 18;
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.strokeStyle = '#151420';
     ctx.lineWidth = 3;
-    ctx.fillStyle = statusColor;
-    ctx.strokeText(statusLabel, statusX, statusY);
-    ctx.fillText(statusLabel, statusX, statusY);
+    ctx.fillStyle = '#ffd8a5';
+    ctx.strokeText(status, statusX, statusY);
+    ctx.fillText(status, statusX, statusY);
   }
   ctx.restore();
 }

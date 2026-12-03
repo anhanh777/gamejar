@@ -97,7 +97,7 @@ summary { cursor: pointer; }
 .game-stage:fullscreen { overflow: auto; align-content: start; border-radius: 0; }
 .game-console { position: relative; display: grid; grid-template-rows: minmax(0,1fr) auto; width: 100%; min-width: 0; aspect-ratio: var(--screen-ratio, 16/9); min-height: 145px; max-height: max(300px,calc(100svh - 150px)); overflow: hidden; container-type: inline-size; border: 2px solid #334155; border-radius: 12px; background: #0b1220; box-shadow: 0 12px 30px #0008; }
 .game-console:has(> .world-menu) { min-height: 200px; }
-.game-console-battle { min-height: clamp(340px,37vw,435px); }
+.game-console-battle { min-height: clamp(390px,40vw,465px); }
 .game-view { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .game-screen, .world-panel, .world-stage, .world-frame { width: 100%; height: 100%; }
 .world-frame { position: relative; overflow: hidden; }
@@ -146,8 +146,8 @@ summary { cursor: pointer; }
 .dpad-right { grid-area: 2/3; }
 .dpad-down { grid-area: 3/2; }
 
-.battle-layout { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(128px,1fr) auto; overflow: auto; overscroll-behavior: contain; background: #0c1423; }
-.battle-field { display: grid; grid-template-rows: auto minmax(0,1fr); gap: 2px; min-width: 0; min-height: 0; padding: clamp(7px,1.6cqw,16px); background: radial-gradient(ellipse at 24% 74%,#275f714d,transparent 48%),radial-gradient(ellipse at 75% 74%,#67473b66,transparent 45%),linear-gradient(180deg,#142842,#1d3857 62%,#20354d 62%,#141f32); }
+.battle-layout { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(190px,1fr) auto; overflow: auto; overscroll-behavior: contain; background: #0c1423; }
+.battle-field { display: grid; grid-template-rows: auto minmax(76px,1fr); gap: 2px; min-width: 0; min-height: 0; padding: clamp(7px,1.6cqw,16px); background: radial-gradient(ellipse at 24% 74%,#275f714d,transparent 48%),radial-gradient(ellipse at 75% 74%,#67473b66,transparent 45%),linear-gradient(180deg,#142842,#1d3857 62%,#20354d 62%,#141f32); }
 .battle-hud { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(5px,2cqw,16px); }
 .battle-canvas { display: block; justify-self: center; width: min(100%,820px); height: 100%; min-height: 0; object-fit: contain; object-position: center bottom; }
 .fighter { min-width: 0; width: min(100%,290px); padding: clamp(5px,1cqw,10px); border-radius: 8px; background: #101c2ddd; border: 1px solid #477c94; }
@@ -175,6 +175,18 @@ summary { cursor: pointer; }
 .battle-move-button:hover, .battle-move-button:focus-visible { border-color: var(--info); outline-offset: -2px; }
 .battle-move-button[aria-disabled="true"] { opacity: .52; cursor: not-allowed; }
 .battle-move-image { display: grid; place-items: center; width: 38px; height: 38px; color: #e5f4fd; }
+.battle-move-image canvas { width: 38px; height: 38px; }
+.battle-move-button[data-element] { background: radial-gradient(ellipse at 50% 33%, var(--skill-tint,#385177), transparent 67%),#17283e; }
+.battle-move-button[data-element="0"] { --skill-tint: #6d3433; }
+.battle-move-button[data-element="1"] { --skill-tint: #276247; }
+.battle-move-button[data-element="2"] { --skill-tint: #654038; }
+.battle-move-button[data-element="3"] { --skill-tint: #1b5779; }
+.battle-move-button[data-element="4"] { --skill-tint: #5b4d55; }
+.battle-move-button[data-element="5"] { --skill-tint: #593a73; }
+.battle-move-button[data-element="6"] { --skill-tint: #275d64; }
+.battle-statuses { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.battle-statuses span { padding: 1px 5px; border-radius: 4px; background: #233d4f; color: #c5f0dc; font-size: 10px; }
+.battle-statuses span[data-kind="debuff"] { background: #51323c; color: #ffd3c6; }
 .battle-move-charge { position: absolute; inset: 6px auto auto 6px; min-width: 16px; padding: 1px 3px; border-radius: 4px; background: #0c1727; color: #dbeafe; font-size: 10px; font-variant-numeric: tabular-nums; }
 .battle-move-info { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: #b1cce5; }
 .battle-move-info:hover, .battle-move-info:focus-visible { background: #0d1b2d; outline-offset: -2px; }
