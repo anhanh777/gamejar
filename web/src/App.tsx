@@ -140,7 +140,7 @@ export function App() {
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
-              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} onPlayTest={playTest} />}
+              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={setStudioMap} onTestMap={testMap} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />}

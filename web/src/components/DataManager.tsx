@@ -4,6 +4,7 @@ import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
+import { speciesProfileError } from '../services/petProfile';
 
 interface DataManagerProps {
   mods: StudioModState;
@@ -43,11 +44,19 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
         throw new Error('Gói mod có loài gốc hoặc loài tùy chỉnh dùng sai vùng mã.');
       }
       const checked = replacePetCatalog(mods, next, playerSave, originalCount);
-      const current = new Map(mods.pets.map((pet) => [pet.id, pet.spriteId]));
-      const sprites = [...new Set(checked.pets.filter((pet) => current.get(pet.id) !== pet.spriteId).map((pet) => pet.spriteId))];
-      const artwork = await Promise.all(sprites.map(hasSpriteArtwork));
+      const current = new Map(mods.pets.map((pet) => [pet.id, pet]));
+      const sprites = new Set<number>();
+      for (const pet of checked.pets) {
+        const error = speciesProfileError(gameDb, checked, pet);
+        if (error) throw new Error(pet.name + ' · ' + error);
+        const old = current.get(pet.id);
+        if (old?.spriteId !== pet.spriteId) sprites.add(pet.spriteId);
+        if (pet.portraitSpriteId !== undefined && old?.portraitSpriteId !== pet.portraitSpriteId) sprites.add(pet.portraitSpriteId);
+      }
+      const spriteIds = [...sprites];
+      const artwork = await Promise.all(spriteIds.map(hasSpriteArtwork));
       if (request.signal.aborted) return;
-      const missing = sprites.filter((_, index) => !artwork[index]);
+      const missing = spriteIds.filter((_, index) => !artwork[index]);
       if (missing.length) throw new Error(`Không tìm thấy ảnh sprite ${missing.join(', ')}.`);
       onUpdateMods(checked);
       setMessage('Đã nạp và lưu gói mod.');

@@ -84,10 +84,23 @@ export interface CustomPet {
   def: number;
   spd: number;
   spriteId: number;
+  portraitSpriteId?: number;
+  starterSkillId?: number;
+  skillLevels?: Record<number, number>;
+  skillEffects?: Record<number, number>;
+  evolutions?: PetEvolution[];
   isCustom?: boolean;
   speciesKey?: string;
   archived?: boolean;
   wild?: boolean;
+}
+
+export interface PetEvolution {
+  targetId: number;
+  kind: 'evolution' | 'mutation';
+  level: number;
+  itemId?: number;
+  quantity: number;
 }
 
 export interface CustomPortal {

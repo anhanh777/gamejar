@@ -1,3 +1,4 @@
+import { describeSkill } from '../services/skillDescription';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
@@ -46,6 +47,7 @@ interface GamePlayerProps {
   mods: StudioModState;
   playerSave: PlayerSaveState;
   testing?: boolean;
+  studioEncounter?: { petId: number; level: number };
   onUpdateSave: (save: PlayerSaveState) => void;
 }
 
@@ -91,6 +93,7 @@ interface BattleHit {
   damage: number;
   guard?: boolean;
   skillId?: number;
+  effectId?: number;
   status?: string;
   missed?: boolean;
   enemyCast?: boolean;
@@ -117,6 +120,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   playerSave,
   onUpdateSave,
   testing = false,
+  studioEncounter,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -538,13 +542,25 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   }, [battle, gameDb, playerSave, onUpdateSave]);
 
   const startWildBattle = useCallback(() => {
+    if (studioEncounter) {
+      const opponent = mods.pets.find((pet) => pet.id === studioEncounter.petId);
+      if (opponent) beginBattle(opponent, studioEncounter.level);
+      return;
+    }
     const area = Math.max(0, gameDb.mapIndex.findIndex((map) => map.id === playerSave.mapId));
     const available = mods.pets.filter((pet) => !pet.archived && pet.wild !== false);
     const preferred = available.filter((pet) => pet.element === area % 7);
     const pool = preferred.length ? preferred : available;
     const pet = pool[Math.floor(Math.random() * pool.length)];
     if (pet) beginBattle(pet, Math.min(LEVEL_LIMIT, 2 + Math.floor(area / 2) + Math.floor(Math.random() * 5)));
-  }, [beginBattle, mods.pets, gameDb.mapIndex, playerSave.mapId]);
+  }, [beginBattle, mods.pets, gameDb.mapIndex, playerSave.mapId, studioEncounter]);
+
+  const openedStudioBattle = useRef(false);
+  useEffect(() => {
+    if (!studioEncounter || openedStudioBattle.current) return;
+    openedStudioBattle.current = true;
+    startWildBattle();
+  }, [studioEncounter, startWildBattle]);
 
   const confirmTitleOption = useCallback(
     (idx: number) => {
@@ -722,7 +738,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest('dialog')) return;
+      if (target?.closest('dialog') || (studioEncounter && !target?.closest('.studio-pet-playtest'))) return;
       const tag = target?.tagName ?? '';
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ||
           (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' '))) return;
@@ -750,7 +766,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle, dialogText]);
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, studioEncounter]);
 
   const finishBattle = (message: string, waitForPlayback = false) => {
     battleAction.current = true;
@@ -813,9 +829,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const first = perform(false);
     const repeated = first.result.repeat ? perform(true) : undefined;
     const support = skill?.row[3] === 0 && skill.row[9] === 1;
+    const caster = enemyCast ? mods.pets.find((pet) => pet.id === battle?.enemyPetId) : activePetInfo;
     return {
       target: support === enemyCast ? 'enemy' : 'ally',
-      skillId: skill?.id, enemyCast,
+      skillId: skill?.id, effectId: skill && caster?.skillEffects?.[skill.id], enemyCast,
       guard: support,
       damage: first.result.damage + (repeated?.result.damage ?? 0),
       missed: first.result.missed && (!repeated || repeated.result.missed),
@@ -1045,33 +1062,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const battleMoves: BattleMove[] = allyPreview && enemyPreview ? [
     { name: 'Đánh thường', damage: previewSkillDamage(allyPreview, enemyPreview), detail: 'Sát thương cơ bản trước né và chí mạng.' },
     ...battleSkills.map(({ row, id, name, remaining }) => {
-      const effects = [];
-      if (row[6] === 2 && row[7] === 0) {
-        const power = Math.max(1, Math.trunc((allyPreview.attack - enemyPreview.defense) / row[8]));
-        effects.push(`Bỏng trong ${gameDb.db[7][0][2]} lượt của mục tiêu, khoảng ${power} HP mỗi lượt trước chí mạng và tăng giảm chỉ số.`);
-      } else if (row[6] === 2 && row[7] === 1) {
-        effects.push(`${row[8]}% cơ hội gây Mê Muội trong ${gameDb.db[7][1][2]} lượt. Nham băng và Thổ Chi Loạn Vũ gây thêm sát thương lên mục tiêu này.`);
-      } else if (row[6] === 2 && row[7] === 2) {
-        effects.push(`Quấn Quanh ${gameDb.db[7][2][2]} lượt. Khi còn hiệu lực, không thể dùng thuốc, đổi sủng vật hoặc chạy trốn.`);
-      } else if (row[6] === 2 && row[7] === 10) {
-        effects.push(`${row[8]}% cơ hội gây Tê Liệt trong ${gameDb.db[7][10][2]} lượt. Hiệu ứng ra đòn chậm hơn.`);
-      } else if (id === 54) {
-        effects.push('Gây Quỷ Mị 4 lượt. Bản web đấu 1 chọi 1 chỉ có một mục tiêu để chọn.');
-      } else if (id === 55) {
-        effects.push('Gây Hỗn Loạn 1 lượt. Mục tiêu tự chọn chiêu và không thể đổi sủng vật.');
-      } else if (id === 53 || id === 59) {
-        effects.push('HP của sủng vật ra đòn càng thấp, đòn đánh càng mạnh.');
-      } else if (id === 62 || id === 68) {
-        effects.push(`Tăng ${gameDb.db[6][10][3]}% lực đánh trong ${gameDb.db[6][10][2]} lượt.`);
-      } else if (id === 44) {
-        effects.push(`Tăng ${gameDb.db[6][8][3]}% sát thương và dùng gấp đôi lượt kỹ năng trong ${gameDb.db[6][8][2]} lượt.`);
-      } else {
-        effects.push(gameDb.chs[row[2]] ?? 'Gây sát thương trực tiếp lên đối thủ.');
-      }
       return {
         id, name, guard: row[3] === 0,
         damage: previewSkillDamage(allyPreview, enemyPreview, { id, row }),
-        detail: effects.join(' '), remaining,
+        detail: describeSkill(gameDb, { id, row }, allyPreview, enemyPreview), remaining,
       };
     }),
   ] : [];
@@ -1197,7 +1191,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   const info = mods.pets.find((p) => p.id === pet.petId);
                   return <button key={pet.instanceId} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
                     onClick={() => switchActivePet(index)}>
-                    {info && <SpritePreview spriteId={info.spriteId} size={34} />}
+                    {info && <SpritePreview spriteId={info.portraitSpriteId ?? info.spriteId} size={34} />}
                     <span><strong>{info?.name ?? 'Sủng vật'} · Cấp {pet.level}</strong>
                     <small>{index === 0 ? 'Đang xuất trận' : pet.hp + ' / ' + pet.maxHp + ' HP'}</small></span>
                   </button>;
@@ -1422,14 +1416,14 @@ function mapCameraOffset(player: number, mapSize: number, viewSize: number, tile
     : Math.max(0, Math.min(mapSize - viewSize, player * tileSize + tileSize / 2 - viewSize / 2)));
 }
 
-function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, status, enemyCast, passive }: BattleHit, step: number) {
+function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, effectId, status, enemyCast, passive }: BattleHit, step: number) {
   const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
   ctx.save();
   ctx.strokeStyle = '#d7efff';
   if (skillId !== undefined) {
     const from = enemyCast ? ENEMY_ANCHOR : PLAYER_ANCHOR;
     const to = enemyCast ? PLAYER_ANCHOR : ENEMY_ANCHOR;
-    drawSkillEffect(ctx, skillId, from, to, step / 9, Boolean(guard));
+    drawSkillEffect(ctx, effectId ?? skillId, from, to, step / 9, Boolean(guard));
   } else if (!passive && step >= 2 && step <= 6) {
     ctx.globalAlpha = 1 - (step - 2) * 0.15;
     ctx.lineWidth = 4;

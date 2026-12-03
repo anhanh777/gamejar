@@ -206,6 +206,12 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         ['element', 'hp', 'atk', 'def', 'spd', 'spriteId'].every((key) =>
           legacyStorage ? typeof entry[key] === 'number' : isInt(entry[key])) &&
         ['isCustom', 'wild', 'archived'].every((key) => entry[key] === undefined || typeof entry[key] === 'boolean') &&
+        ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
+        ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&
+          Object.entries(entry[key]).every(([id, amount]) => /^(0|[1-9]\d*)$/.test(id) && isInt(amount)))) &&
+        (entry.evolutions === undefined || listOf(entry.evolutions, (branch) => isRecord(branch) &&
+          fields(branch, ['targetId', 'level', 'quantity'], ['kind']) && ['evolution', 'mutation'].includes(String(branch.kind)) &&
+          (branch.itemId === undefined || isInt(branch.itemId)))) &&
         (entry.speciesKey === undefined || typeof entry.speciesKey === 'string' && entry.speciesKey.length > 0)) ||
       (value.nextPetId !== undefined && !isInt(value.nextPetId)) ||
       (value.deletedPetIds !== undefined && !listOf(value.deletedPetIds, isInt)) ||

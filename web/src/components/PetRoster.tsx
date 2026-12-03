@@ -84,7 +84,7 @@ export function PetRoster({ gameDb, mods, playerSave, onUpdateSave, onToast }: {
                 setShowCare(false);
                 setMobileProfile(true);
               }}>
-              {info ? <SpritePreview spriteId={info.spriteId} size={41} /> : <Flame size={22} aria-hidden="true" />}
+              {info ? <SpritePreview spriteId={info.portraitSpriteId ?? info.spriteId} size={41} /> : <Flame size={22} aria-hidden="true" />}
               <span className="pet-slot-copy"><strong>{entryName}</strong>
                 <small>Cấp {entry.level}{info && ` · ${ELEMENTS[info.element] ?? 'Hệ tùy chỉnh'}`}</small>
                 <progress aria-label={`HP ${entryName}`} max={entry.maxHp} value={entry.hp} />
@@ -102,7 +102,7 @@ export function PetRoster({ gameDb, mods, playerSave, onUpdateSave, onToast }: {
           <ArrowLeft size={16} aria-hidden="true" /> Danh sách
         </button>
         <div className="pet-profile-heading">
-          {pet && <SpritePreview spriteId={pet.spriteId} size={62} />}
+          {pet && <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} size={62} />}
           <div><h3>{name(selected)}</h3><p>Cấp {selected.level}{pet && ` · Hệ ${ELEMENTS[pet.element] ?? 'tùy chỉnh'}`}</p>
             <small>{position === 0 ? 'Dẫn đầu · ' : position > 0 ? `Vị trí ${position + 1} · ` : ''}{selected.instanceId}</small>
           </div>

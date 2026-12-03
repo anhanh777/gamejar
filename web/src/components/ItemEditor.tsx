@@ -78,6 +78,10 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
   };
 
   const handleDelete = (id: number) => {
+    if (mods.pets.some((pet) => pet.evolutions?.some((branch) => branch.itemId === id))) {
+      notify('Vật phẩm đang là nguyên liệu tiến hóa trong hồ sơ sủng vật.');
+      return;
+    }
     onUpdateMods({ ...mods, items: mods.items.filter((i) => i.id !== id) });
     notify('Đã xóa vật phẩm.');
   };

@@ -298,6 +298,20 @@ summary { cursor: pointer; }
 .pet-catalog-stats dt { color: var(--text-muted); }
 .pet-catalog-stats dd { margin: 2px 0 0; font-weight: 600; }
 .pet-catalog-check { display: flex; align-items: center; gap: 8px; }
+.pet-profile-tabs, .pet-profile-statline, .pet-evolution-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pet-profile-tabs .btn[aria-pressed="true"], .pet-skill-options .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.pet-profile-fields, .pet-profile-stack, .pet-evolution-option { display: flex; flex-direction: column; gap: 12px; }
+.pet-profile-fields > .muted { margin: 0; }
+.pet-profile-testing label { display: grid; gap: 5px; }
+.pet-profile-statline, .pet-evolution-option { border: 1px solid var(--border); border-radius: 9px; padding: 10px; background: var(--bg-card); }
+.pet-profile-statline span { padding-inline: 5px; }
+.pet-skill-options { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 2px 2px 8px; }
+.pet-skill-options .btn { flex: 0 0 140px; white-space: normal; text-align: left; }
+.pet-skill-options small { display: block; color: var(--text-muted); }
+.pet-profile-media-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+.pet-profile-preview { display: block; width: 100%; max-width: 480px; height: auto; background: #111f31; border: 1px solid var(--border); border-radius: 8px; }
+.studio-pet-playtest { grid-column: 1 / -1; padding: 12px; min-width: 0; }
+.studio-pet-playtest > header { margin-bottom: 10px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }
 .map-studio { display: grid; grid-template-columns: minmax(132px,18%) minmax(0,1fr) minmax(190px,26%); gap: 10px; align-items: start; }
@@ -382,6 +396,7 @@ summary { cursor: pointer; }
   .map-tools { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
   .map-tools > label, .map-tools > .map-entity-list { grid-column: 1/-1; }
   .editor-layout { grid-template-columns: minmax(0,1fr); }
+  .pet-profile-media-grid { grid-template-columns: minmax(0, 1fr); }
   .editor-layout > :first-child { max-height: 42vh !important; }
 }
 @media (max-width: 370px) {

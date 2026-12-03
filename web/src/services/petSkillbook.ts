@@ -3,6 +3,7 @@ import type { CustomPet, GameDatabase, PartyPetSlot, PlayerSaveState, StudioModS
 export const PET_SKILL_LIMIT = 5;
 export const skillCapacityAt = (level: number) => Math.min(PET_SKILL_LIMIT, 1 + Math.floor(level / 10));
 export const starterSkills = (element: number) => [element * 10];
+export const speciesStarterSkills = (pet: CustomPet) => [pet.starterSkillId ?? pet.element * 10];
 const SKILL_TIERS = [1, 10, 20, 30, 40];
 
 type Skillbook = Pick<PartyPetSlot, 'level' | 'learnedSkillIds' | 'skillUses' | 'legacySkillIds'>;
@@ -15,12 +16,13 @@ export function speciesSkills(gameDb: GameDatabase, pet?: CustomPet) {
   return gameDb.db[1].flatMap((row, id) => {
     if (row[0] !== pet.element) return [];
     const index = tiers.findIndex((maximum) => maximum >= row[4]);
-    return [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: index < 0 ? undefined : SKILL_TIERS[index] }];
+    const level = pet.skillLevels?.[id] ?? (index < 0 ? undefined : SKILL_TIERS[index]);
+    return [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: level || undefined }];
   });
 }
 
 export function encounterSkills(gameDb: GameDatabase, pet: CustomPet, level: number, random = Math.random) {
-  const ordered = starterSkills(pet.element);
+  const ordered = speciesStarterSkills(pet);
   const available = speciesSkills(gameDb, pet).filter(({ id, requiredLevel }) =>
     id !== ordered[0] && requiredLevel !== undefined && requiredLevel <= level);
   while (ordered.length < skillCapacityAt(level) && available.length) {
@@ -32,7 +34,7 @@ export function encounterSkills(gameDb: GameDatabase, pet: CustomPet, level: num
 
 export function learnedPetSkills(gameDb: GameDatabase, pet: CustomPet | undefined, slot: Skillbook) {
   const available = new Map(speciesSkills(gameDb, pet).map((skill) => [skill.id, skill]));
-  return [...new Set(slot.learnedSkillIds ?? (pet ? starterSkills(pet.element) : []))].flatMap((id) => {
+  return [...new Set(slot.learnedSkillIds ?? (pet ? speciesStarterSkills(pet) : []))].flatMap((id) => {
     const skill = available.get(id);
     return skill ? [{ ...skill, remaining: Math.max(0, skill.row[5] - (slot.skillUses?.[id] ?? 0)) }] : [];
   }).slice(0, PET_SKILL_LIMIT);

@@ -2,7 +2,8 @@ import React from 'react';
 import { Sparkles, ArrowUpCircle, Shield, Egg, Zap } from 'lucide-react';
 import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { eggWinsNeeded, receivePet } from '../services/gameplay';
-import { starterSkills } from '../services/petSkillbook';
+import { learnedPetSkills, speciesStarterSkills } from '../services/petSkillbook';
+import { evolvePet, speciesEvolutions } from '../services/petProfile';
 
 interface PetUpgradeOverlayProps {
   gameDb: GameDatabase;
@@ -28,14 +29,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
   if (!slot || !petInfo) return null;
 
 
-  const evolution = petInfo.isCustom ? undefined : gameDb.db[0][petInfo.id];
-  const target = mods.pets.find((p) => p.id === evolution?.[19] && !p.isCustom);
-  const targetForm = target ? gameDb.db[0][target.id]?.[2] : undefined;
-  const requiredLevel = targetForm === undefined ? undefined : ({ 1: 12, 2: 30, 3: 5 } as Record<number, number>)[targetForm];
-  const materialId = (evolution?.[20] ?? -1) + 13;
-  const materialQty = evolution?.[21] ?? 0;
-  const material = mods.items.find((item) => item.id === materialId);
-  const formName = targetForm === 3 ? 'Dị hóa' : 'Tiến hóa';
+  const evolutions = speciesEvolutions(gameDb, petInfo);
 
   const handleEnhance = (stat: 'hp' | 'atk' | 'def', cost: number) => {
     if (playerSave.gold < cost) {
@@ -65,21 +59,6 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
     onToast(`Cường hóa ${stat.toUpperCase()} thành công!`);
   };
 
-  const handleEvolve = () => {
-    if (!target || !requiredLevel || slot.hp <= 0 || slot.level < requiredLevel) return;
-    const available = playerSave.inventory.find((entry) => entry.itemId === materialId)?.qty ?? 0;
-    if (available < materialQty) return;
-    const maxHp = Math.max(1, slot.maxHp + target.hp - petInfo.hp);
-    const party = playerSave.party.map((p, idx) => idx === selectedIdx
-      ? { ...p, petId: target.id, maxHp, hp: Math.max(1, Math.round(p.hp * maxHp / p.maxHp)),
-          learnedSkillIds: target.element === petInfo.element ? p.learnedSkillIds : starterSkills(target.element) }
-      : p);
-    const inventory = playerSave.inventory.map((entry) => entry.itemId === materialId
-      ? { ...entry, qty: entry.qty - materialQty } : entry).filter((entry) => entry.qty > 0);
-    onUpdateSave({ ...playerSave, party, inventory });
-    onToast(formName + ' thành ' + target.name + '.');
-  };
-
   const handleBuyEgg = () => {
     if ((playerSave.eggs ?? 0) > 0 || playerSave.gold < 300) return;
     onUpdateSave({ ...playerSave, gold: playerSave.gold - 300, eggs: 1, eggWins: 0 });
@@ -93,7 +72,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
     const hatched = pool[Math.floor(Math.random() * pool.length)];
     if (!hatched) return;
     const next = receivePet(playerSave, { petId: hatched.id, level: 3,
-      hp: hatched.hp, maxHp: hatched.hp, exp: 0, learnedSkillIds: starterSkills(hatched.element) });
+      hp: hatched.hp, maxHp: hatched.hp, exp: 0, learnedSkillIds: speciesStarterSkills(hatched) });
     if (!next) return onToast('Đội hình và ngân hàng đều đầy.');
     onUpdateSave({ ...next, eggs: eggs - 1, eggWins: 0, hatchedEggs: (playerSave.hatchedEggs ?? 0) + 1 });
     onToast('Ấp trứng thành công. Nở ra ' + hatched.name + '!');
@@ -129,17 +108,26 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
       </div>
 
       <strong>Tiến hóa và dị hóa</strong>
-      {target && requiredLevel ? (
-        <div style={{ display: 'grid', gap: 6 }}>
-          <span>{petInfo.name} → {target.name}</span>
-          <span>Cấp {requiredLevel}{materialQty > 0 ? ' · ' + (material?.name ?? 'Nguyên liệu') + ' ×' + materialQty : ''}</span>
-          <button className="btn btn-primary" onClick={handleEvolve}
-            disabled={slot.hp <= 0 || slot.level < requiredLevel ||
-              (playerSave.inventory.find((entry) => entry.itemId === materialId)?.qty ?? 0) < materialQty}>
-            <ArrowUpCircle size={12} /> {formName}
-          </button>
-        </div>
-      ) : <span>Sủng vật này không có dạng chuyển tiếp.</span>}
+      {!evolutions.length && <span>Sủng vật này không có dạng chuyển tiếp.</span>}
+      {evolutions.map((branch) => {
+        const target = mods.pets.find((pet) => pet.id === branch.targetId);
+        if (!target) return null;
+        const evolved = evolvePet(playerSave, gameDb, mods, slot.instanceId, branch.targetId);
+        const nextSlot = evolved?.party[selectedIdx];
+        const skillNames = nextSlot && learnedPetSkills(gameDb, target, nextSlot).map((skill) => skill.name);
+        const material = mods.items.find((item) => item.id === branch.itemId);
+        const formName = branch.kind === 'mutation' ? 'Dị hóa' : 'Tiến hóa';
+        return <div className="pet-evolution-option" key={branch.targetId}>
+          <strong>{petInfo.name} → {target.name}</strong>
+          <span>Cấp {branch.level}{branch.quantity > 0 ? ' · ' + (material?.name ?? 'Nguyên liệu #' + branch.itemId) + ' ×' + branch.quantity : ''}</span>
+          {nextSlot && <span>{slot.maxHp} → {nextSlot.maxHp} HP tối đa · {skillNames?.join(', ')}</span>}
+          <button className="btn btn-primary" disabled={!evolved} onClick={() => {
+            if (!evolved) return;
+            onUpdateSave(evolved);
+            onToast(formName + ' thành ' + target.name + '.');
+          }}><ArrowUpCircle size={12} /> {formName}</button>
+        </div>;
+      })}
 
       {/* Egg Hatching */}
       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>
