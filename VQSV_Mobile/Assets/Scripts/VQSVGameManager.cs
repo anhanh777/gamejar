@@ -4,6 +4,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace VQSV
 {
@@ -181,11 +184,23 @@ namespace VQSV
             if (fxTimer > 0f) fxTimer -= Time.deltaTime;
 
             if (!overworldPanel.activeSelf || inBattle || modalPanel.activeSelf) return;
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame) MovePlayer(0, -1, "up");
+                else if (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame) MovePlayer(0, 1, "down");
+                else if (kb.leftArrowKey.wasPressedThisFrame || kb.aKey.wasPressedThisFrame) MovePlayer(-1, 0, "left");
+                else if (kb.rightArrowKey.wasPressedThisFrame || kb.dKey.wasPressedThisFrame) MovePlayer(1, 0, "right");
+                else if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) InteractNearby();
+            }
+#else
             if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) MovePlayer(0, -1, "up");
             else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) MovePlayer(0, 1, "down");
             else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) MovePlayer(-1, 0, "left");
             else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) MovePlayer(1, 0, "right");
             else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) InteractNearby();
+#endif
         }
 
         private void ShowToast(string msg)
@@ -862,11 +877,11 @@ namespace VQSV
             allyHpFill.type = Image.Type.Filled;
             allyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
-            // Ally & Enemy Sprites (square aspect ratio so pixel-art never stretches)
+            // Ally & Enemy Sprites (separated cleanly with 1:1 aspect ratio)
             var allyGo = new GameObject("AllySprite");
             allyGo.transform.SetParent(battlePanel.transform, false);
             var art = allyGo.AddComponent<RectTransform>();
-            art.anchorMin = new Vector2(0.06f, 0.24f); art.anchorMax = new Vector2(0.28f, 0.62f);
+            art.anchorMin = new Vector2(0.02f, 0.22f); art.anchorMax = new Vector2(0.24f, 0.56f);
             art.offsetMin = Vector2.zero; art.offsetMax = Vector2.zero;
             allyBattleImg = allyGo.AddComponent<RawImage>();
             var aFit = allyGo.AddComponent<AspectRatioFitter>();
@@ -876,7 +891,7 @@ namespace VQSV
             var enGo = new GameObject("EnemySprite");
             enGo.transform.SetParent(battlePanel.transform, false);
             var ert = enGo.AddComponent<RectTransform>();
-            ert.anchorMin = new Vector2(0.39f, 0.38f); ert.anchorMax = new Vector2(0.61f, 0.76f);
+            ert.anchorMin = new Vector2(0.40f, 0.41f); ert.anchorMax = new Vector2(0.64f, 0.76f);
             ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
             enemyBattleImg = enGo.AddComponent<RawImage>();
             var eFit = enGo.AddComponent<AspectRatioFitter>();
