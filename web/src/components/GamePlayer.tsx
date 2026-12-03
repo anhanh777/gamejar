@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, Flame, Minus, Plus, ShoppingBag, X,
+  BookOpen, CircleDot, Droplet, Flame, FlaskConical, Footprints, Heart, House,
+  Leaf, LockKeyhole, Minus, Mountain, Play, Plus, Repeat2, ShoppingBag, Skull, Wind, X, Zap,
   Save,
   Upload,
   Download,
@@ -50,6 +51,7 @@ const BATTLE_WIDTH = 384;
 const BATTLE_HEIGHT = 152;
 const PLAYER_ANCHOR = { x: 105, y: 127 };
 const ENEMY_ANCHOR = { x: 282, y: 113 };
+const SKILL_ICONS = [Flame, Leaf, Mountain, Droplet, Zap, Skull, Wind];
 
 type GameScreen = 'title' | 'overworld' | 'help';
 
@@ -759,10 +761,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', 850);
   };
 
-  const availableSkills = (petId: number, level: number) => {
-    const element = mods.pets.find((pet) => pet.id === petId)?.element;
-    return gameDb.db[1].flatMap((row, id) => row[0] === element && level >= 1 + row[4] * 10
-      ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng' }] : []);
+  const skillsForElement = (element: number | undefined) => {
+    return gameDb.db[1].flatMap((row, id) => row[0] === element
+      ? [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: 1 + row[4] * 10 }] : []);
   };
 
   const handleUseSkill = (skillId?: number) => {
@@ -772,7 +773,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const myPet = mods.pets.find((pet) => pet.id === active.petId);
     const enemy = mods.pets.find((pet) => pet.id === battle.enemyPetId);
     const skill = skillId === undefined ? undefined
-      : availableSkills(active.petId, active.level).find((entry) => entry.id === skillId);
+      : skillsForElement(myPet?.element).find((entry) => entry.id === skillId && active.level >= entry.requiredLevel);
     if (skillId !== undefined && (!skill || (active.skillUses?.[skill.id] ?? 0) >= skill.row[5])) return;
     setShowBattleSkills(false);
     setSkillEffectSprite(null);
@@ -926,6 +927,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const activePet = playerSave.party[0];
   const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
+  const battleSkills = showBattleSkills ? skillsForElement(activePetInfo?.element) : [];
+  const lockedBattleSkills = battleSkills.filter(({ requiredLevel }) => requiredLevel > (activePet?.level ?? 0));
+  const SkillIcon = SKILL_ICONS[activePetInfo?.element ?? -1] ?? Swords;
   const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
   const quests = mods.npcs.flatMap((npc) => {
     const status = playerSave.questProgress?.[npc.id];
@@ -1046,7 +1050,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 }}>Quay lại</button>}
             </div>
             {battleInventory ? (
-              <div className="game-list">
+              <div className="game-list game-card-grid">
                 {selectedBattleItems.map(({ item, qty }) => (
                   <button className="play-list-button" key={item.id} disabled={Boolean(battleEffect)} onClick={() => handleUseItemInBattle(item.id)}>
                     <ItemIcon {...resolveItemIconProps(item, mods)} size={32} />
@@ -1057,7 +1061,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 {!selectedBattleItems.length && <p className="muted">Không có {battleInventory === 'capture' ? 'cầu bắt' : 'vật phẩm dùng trong trận'}.</p>}
               </div>
             ) : showBattleSwitch ? (
-              <div className="game-list">
+              <div className="game-list game-card-grid">
                 {playerSave.party.map((pet, index) => {
                   const info = mods.pets.find((p) => p.id === pet.petId);
                   return <button key={index} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
@@ -1070,23 +1074,37 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               </div>
             ) : showBattleSkills ? (
               <div className="game-list">
-                {availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0).map(({ row, id, name }) => {
+                <div className="game-card-grid">
+                {battleSkills.filter(({ requiredLevel }) => requiredLevel <= (activePet?.level ?? 0)).map(({ row, id, name }) => {
                   const remaining = Math.max(0, row[5] - (activePet?.skillUses?.[id] ?? 0));
                   return <button key={id} className="play-list-button" disabled={!remaining || Boolean(battleEffect)}
-                    onClick={() => handleUseSkill(id)}><span><strong>{name}</strong><small>{gameDb.chs[row[2]]}</small></span>
-                    <b>{remaining}/{row[5]}</b></button>;
+                    onClick={() => handleUseSkill(id)}>
+                    <span className="game-card-icon skill-icon" data-element={row[0]}><SkillIcon size={20} aria-hidden="true" /></span>
+                    <span><strong>{name}</strong><small>Còn {remaining}/{row[5]} lượt</small></span>
+                    <small className="skill-description">{gameDb.chs[row[2]]}</small>
+                  </button>;
                 })}
-                {!availableSkills(activePet?.petId ?? -1, activePet?.level ?? 0).length && <p className="muted">Sủng vật chưa có kỹ năng khả dụng.</p>}
+                </div>
+                {!battleSkills.length && <p className="muted">Sủng vật chưa có kỹ năng khả dụng.</p>}
+                {!!lockedBattleSkills.length && <details className="locked-skills">
+                  <summary>Kỹ năng chưa mở ({lockedBattleSkills.length})</summary>
+                  <div className="game-card-grid">
+                    {lockedBattleSkills.map(({ id, name, requiredLevel }) => <div className="game-row" key={id}>
+                      <span className="game-card-icon"><LockKeyhole size={17} aria-hidden="true" /></span>
+                      <div><strong>{name}</strong><small>Mở ở cấp {requiredLevel}</small></div>
+                    </div>)}
+                  </div>
+                </details>}
               </div>
             ) : (
               <div className="battle-controls">
                 <div className="action-grid">
                   <button className="btn btn-primary" disabled={Boolean(battleEffect)} onClick={() => handleUseSkill()}><Swords size={17} /> Tấn công</button>
                   <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSkills(true)}><Flame size={17} /> Kỹ năng</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}>Bắt Sủng Vật</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}>Dùng Thuốc</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}>Đổi Pet</button>
-                  <button className="btn btn-quiet" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}>Chạy trốn</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}><CircleDot size={17} /> Bắt Sủng Vật</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}><FlaskConical size={17} /> Dùng Thuốc</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}><Repeat2 size={17} /> Đổi Pet</button>
+                  <button className="btn btn-quiet" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}><Footprints size={17} /> Chạy trốn</button>
                 </div>
                 {battle.trainerId && <p className="muted">Trận đấu tập khóa bắt thú và chạy trốn.</p>}
               </div>
@@ -1157,7 +1175,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
       {showBag && <GameSheet status={statusToast} title="Đội hình & Túi đồ" onClose={() => setShowBag(false)}>
         <p className="muted">Sủng vật ({playerSave.party.length})</p>
-        <div className="game-list">{playerSave.party.map((slot, index) => {
+        <div className="game-card-grid">{playerSave.party.map((slot, index) => {
             const pet = mods.pets.find((p) => p.id === slot.petId);
             return <div className="game-row" key={index}>
               {pet && <SpritePreview spriteId={pet.spriteId} size={48} />}
@@ -1166,7 +1184,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </div>;
           })}</div>
         <p className="muted">Vật phẩm</p>
-        <div className="game-list">{playerSave.inventory.map((slot) => {
+        <div className="game-card-grid">{playerSave.inventory.map((slot) => {
             const item = mods.items.find((entry) => entry.id === slot.itemId);
             return <div className="game-row" key={slot.itemId}>
               {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={34} />}
@@ -1178,12 +1196,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
         <div className="sheet-actions">
           <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
-          <button className="btn btn-secondary" onClick={openPetCare}><Flame size={17} /> Chăm sóc sủng vật</button>
+          <button className="btn btn-secondary" onClick={openPetCare}><Heart size={17} /> Chăm sóc sủng vật</button>
         </div>
       </GameSheet>}
 
       {showQuests && <GameSheet status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
-        <div className="game-list">
+        <div className="game-card-grid">
           {quests.map(({ npc, quest, status }) => <article className="quest-row" key={npc.id}>
             <h3>{quest.title}</h3>
             <span className="badge">{status === 'active' ? 'Đang thực hiện' : status === 'ready' ? 'Có thể trả nhiệm vụ' : 'Đã hoàn thành'}</span>
@@ -1198,7 +1216,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         <div className="sheet-actions"><span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
           <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội · 100 vàng</button></div>
         <h3>Mua vật phẩm</h3>
-        <div className="game-list">
+        <div className="game-card-grid">
           {mods.items.filter((item) => item.category !== 'key' && item.currency !== 'unavailable').map((item) => (
             <div className="game-row" key={item.id}>
               <ItemIcon {...resolveItemIconProps(item, mods)} size={32} />
@@ -1208,11 +1226,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           ))}
         </div>
         <h3>Bán vật phẩm</h3>
-        <div className="sheet-actions">
-          {playerSave.inventory.flatMap(({ itemId }) => {
+        <div className="game-card-grid">
+          {playerSave.inventory.flatMap(({ itemId, qty }) => {
             const item = mods.items.find((entry) => entry.id === itemId);
             return item && item.category !== 'key' && (!item.currency || item.currency === 'gold') && item.price >= 2
-              ? [<button key={itemId} className="btn btn-secondary" onClick={() => sellItem(itemId)}>Bán {item.name} · {Math.floor(item.price / 2)} vàng</button>] : [];
+              ? [<div className="game-row" key={itemId}>
+                <ItemIcon {...resolveItemIconProps(item, mods)} size={32} />
+                <div><strong>{item.name} ×{qty}</strong><small>{Math.floor(item.price / 2)} vàng</small></div>
+                <button className="btn btn-secondary" onClick={() => sellItem(itemId)}>Bán</button>
+              </div>] : [];
           })}
         </div>
       </GameSheet>}
@@ -1224,23 +1246,23 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
       {showGameMenu && <GameSheet status={statusToast} title="Menu Game" onClose={() => setShowGameMenu(false)}>
         <div className="game-menu-actions">
-          <button className="btn btn-secondary" onClick={openBag}><Backpack size={17} /> Đội hình &amp; Túi đồ</button>
+          <button className="btn btn-secondary" onClick={openBag}><Backpack size={24} /> Đội hình &amp; Túi đồ</button>
           <button className="btn btn-secondary" onClick={() => {
             setShowGameMenu(false);
             setShowQuests(true);
-          }}><BookOpen size={17} /> Nhiệm vụ</button>
-          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
-          <button className="btn btn-secondary" onClick={openPetCare}><Flame size={17} /> Chăm sóc sủng vật</button>
+          }}><BookOpen size={24} /> Nhiệm vụ</button>
+          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={24} /> Cửa hàng</button>
+          <button className="btn btn-secondary" onClick={openPetCare}><Heart size={24} /> Chăm sóc sủng vật</button>
           {!testing && <button className="btn btn-secondary" onClick={() => {
             onUpdateSave(playerSave);
             setShowGameMenu(false);
             showToast('Đã lưu tiến trình.');
-          }}>Lưu tiến trình</button>}
+          }}><Save size={24} /> Lưu tiến trình</button>}
           <button className="btn btn-secondary" onClick={() => {
             setShowGameMenu(false);
             setGameScreen('title');
-          }}>Về màn hình chính</button>
-          <button className="btn btn-primary" onClick={() => setShowGameMenu(false)}>Tiếp tục chơi</button>
+          }}><House size={24} /> Về màn hình chính</button>
+          <button className="btn btn-primary" onClick={() => setShowGameMenu(false)}><Play size={24} /> Tiếp tục chơi</button>
         </div>
       </GameSheet>}
       </section>

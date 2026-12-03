@@ -132,7 +132,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
     <div className="pet-care">
       <p className="muted">{playerSave.gold} vàng</p>
       {/* Pet Selector Tabs */}
-      <div className="sheet-actions">
+      <div className="game-menu-actions">
         {playerSave.party.map((p, idx) => {
           const info = mods.pets.find((x) => x.id === p.petId);
           return (
@@ -141,6 +141,7 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
               onClick={() => setSelectedIdx(idx)} aria-pressed={selectedIdx === idx}
               className={selectedIdx === idx ? "btn btn-primary" : "btn btn-secondary"}
             >
+              {info && <SpritePreview spriteId={info.spriteId} size={34} />}
               {info?.name || `Pet #${p.petId}`}
             </button>
           );
@@ -226,20 +227,24 @@ export const PetUpgradeOverlay: React.FC<PetUpgradeOverlayProps> = ({
 
       {(playerSave.eggs ?? 0) > 0 && <p>Trận thắng đủ điều kiện {playerSave.eggWins ?? 0}/{eggWinsNeeded(playerSave)}</p>}
       <strong>Trang bị</strong>
-      {equipItems.map((entry) => {
+      <div className="game-card-grid">{equipItems.map((entry) => {
         const item = mods.items.find((candidate) => candidate.id === entry.itemId);
         const equipped = slot.equippedItemId === entry.itemId;
         return <button key={entry.itemId} className="btn btn-secondary" onClick={() => equip(entry.itemId)}>
           {equipped ? 'Tháo' : 'Gắn'} {item?.name}
         </button>;
-      })}
+      })}</div>
       <strong>Ngân hàng sủng vật ({storedPets.length}/{STORAGE_LIMIT})</strong>
       <button className="btn btn-secondary" onClick={deposit}
         disabled={playerSave.party.length <= 1 || storedPets.length >= STORAGE_LIMIT}>Gửi {petInfo.name}</button>
-      {storedPets.map((pet, index) => <button key={index} className="btn btn-secondary"
-        disabled={playerSave.party.length >= PARTY_LIMIT} onClick={() => withdraw(index)}>
-        Lấy {mods.pets.find((entry) => entry.id === pet.petId)?.name ?? 'Sủng vật'} (Lv.{pet.level})
-      </button>)}
+      <div className="game-menu-actions">{storedPets.map((pet, index) => {
+        const info = mods.pets.find((entry) => entry.id === pet.petId);
+        return <button key={index} className="btn btn-secondary"
+          disabled={playerSave.party.length >= PARTY_LIMIT} onClick={() => withdraw(index)}>
+          {info && <SpritePreview spriteId={info.spriteId} size={34} />}
+          Lấy {info?.name ?? 'Sủng vật'} (Lv.{pet.level})
+        </button>;
+      })}</div>
     </div>
   );
 };
