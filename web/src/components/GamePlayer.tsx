@@ -34,6 +34,8 @@ interface GamePlayerProps {
 const NATIVE_W = 240;
 const NATIVE_H = 320;
 
+type GameScreen = 'title' | 'overworld' | 'help';
+
 interface BattleState {
   enemyPetId: number;
   enemyName: string;
@@ -54,6 +56,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
+  const [gameScreen, setGameScreen] = useState<GameScreen>('title');
+  const [titleMenuIdx, setTitleMenuIdx] = useState(0);
   const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
   const [tiles, setTiles] = useState<TileDef[]>([]);
@@ -62,10 +66,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [npcSprite, setNpcSprite] = useState<LoadedSprite | null>(null);
   const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
+  const [menuBgImg, setMenuBgImg] = useState<HTMLImageElement | null>(null);
+  const [goldImg, setGoldImg] = useState<HTMLImageElement | null>(null);
   const [animTick, setAnimTick] = useState(0);
 
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
+  const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
@@ -74,10 +81,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     setTimeout(() => setStatusToast(null), 2200);
   };
 
-  // Load player & default NPC sprite once
+  // Load UI textures & sprites once
   useEffect(() => {
     loadFullSprite(0).then(setPlayerSprite);
     loadFullSprite(1).then(setNpcSprite);
+
+    const mImg = new Image();
+    mImg.onload = () => setMenuBgImg(mImg);
+    mImg.src = '/assets/tex/menu.png';
+
+    const gImg = new Image();
+    gImg.onload = () => setGoldImg(gImg);
+    gImg.src = '/assets/tex/gold.png';
   }, []);
 
   // Animation ticker (~5.5 FPS like J2ME sprite anim)
@@ -120,12 +135,74 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
   }, [battle?.enemyPetId, battle?.enemySpriteId, playerSave.party, mods.pets]);
 
-  // Draw overworld frame
+  // Draw Title Screen or Overworld frame on main 240x320 canvas
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !currentMap || tiles.length === 0 || tileImages.length === 0) return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+
+    if (gameScreen === 'title') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      if (menuBgImg) {
+        ctx.drawImage(menuBgImg, 0, 0, NATIVE_W, NATIVE_H);
+      }
+      // Classic J2ME Menu Box
+      const options = ['Tiếp tục', 'Chơi mới', 'Hướng dẫn'];
+      const boxW = 148;
+      const boxH = 92;
+      const bx = (NATIVE_W - boxW) / 2;
+      const by = 196;
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, by, boxW, boxH);
+
+      options.forEach((opt, idx) => {
+        const y = by + 26 + idx * 24;
+        const selected = titleMenuIdx === idx;
+        if (selected) {
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.35)';
+          ctx.fillRect(bx + 8, y - 15, boxW - 16, 20);
+        }
+        ctx.fillStyle = selected ? '#fde047' : '#f8fafc';
+        ctx.font = selected ? 'bold 12px sans-serif' : '12px sans-serif';
+        ctx.fillText(selected ? `▶ ${opt}` : `   ${opt}`, bx + 20, y);
+      });
+      return;
+    }
+
+    if (gameScreen === 'help') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, NATIVE_W, NATIVE_H);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 14, NATIVE_W - 20, NATIVE_H - 28);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('HƯỚNG DẪN CHƠI', 58, 40);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '11px sans-serif';
+      const lines = [
+        '• Mũi tên / WASD: Di chuyển',
+        '• Enter / OK: Nói chuyện NPC',
+        '• Đi vào ô xanh: Qua Map mới',
+        '• Đi trên map để gặp Sủng Vật',
+        '• Esc: Mở Túi đồ & Đội hình',
+        '• Dùng các Tab Studio ở trên để',
+        '  thêm vật phẩm, sủng vật, map!',
+      ];
+      lines.forEach((l, i) => ctx.fillText(l, 22, 74 + i * 24));
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('Nhấn OK / Enter để quay lại', 42, 286);
+      return;
+    }
+
+    if (!currentMap || tiles.length === 0 || tileImages.length === 0) return;
 
     const ts = currentMap.tileSize || 16;
     const mapPxW = currentMap.width * ts;
@@ -159,45 +236,49 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const ny = npc.y * ts + ts - camY;
       if (npcSprite) {
         drawSpriteFrame(ctx, npcSprite, animTick % 2, nx, ny);
-      } else {
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(nx - 6, ny - 14, 12, 14);
       }
     }
 
-    // Draw Player using real spr_0!
+    // Draw Player using real spr_0
     const plX = playerSave.x * ts + ts / 2 - camX;
     const plY = playerSave.y * ts + ts - camY;
     if (playerSprite) {
       const dirFrameOffset =
-        playerSave.direction === 'down'
-          ? 0
-          : playerSave.direction === 'up'
-            ? 2
-            : 4;
+        playerSave.direction === 'down' ? 0 : playerSave.direction === 'up' ? 2 : 4;
       const flip = playerSave.direction === 'right';
-      drawSpriteFrame(
-        ctx,
-        playerSprite,
-        dirFrameOffset + (animTick % 2),
-        plX,
-        plY,
-        flip
-      );
-    } else {
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(plX - 6, plY - 14, 12, 14);
+      drawSpriteFrame(ctx, playerSprite, dirFrameOffset + (animTick % 2), plX, plY, flip);
     }
 
-    // Top HUD bar (J2ME style)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(0, 0, NATIVE_W, 18);
+    // Top J2ME Status Bar
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(0, 0, NATIVE_W, 20);
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 10px monospace';
-    ctx.fillText(`Map #${currentMap.id} (${playerSave.x},${playerSave.y})`, 6, 12);
-    ctx.fillStyle = '#facc15';
-    ctx.fillText(`${playerSave.gold}G`, NATIVE_W - 48, 12);
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(`Khu vực #${currentMap.id}`, 6, 13);
+    if (goldImg) {
+      ctx.drawImage(goldImg, NATIVE_W - 64, 3, 13, 13);
+    }
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`${playerSave.gold}`, NATIVE_W - 48, 13);
+
+    // Bottom J2ME Softkey Bar
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    ctx.fillRect(0, NATIVE_H - 22, NATIVE_W, 22);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, NATIVE_H - 22);
+    ctx.lineTo(NATIVE_W, NATIVE_H - 22);
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText('Menu (Esc)', 8, NATIVE_H - 7);
+    ctx.fillText('Tương tác (OK)', NATIVE_W - 92, NATIVE_H - 7);
   }, [
+    gameScreen,
+    titleMenuIdx,
+    menuBgImg,
+    goldImg,
     currentMap,
     tiles,
     tileImages,
@@ -218,8 +299,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Subtle ground ellipses
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
     ctx.beginPath();
     ctx.ellipse(175, 78, 36, 10, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -251,13 +331,52 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     });
   }, [mods.pets]);
 
+  const confirmTitleOption = useCallback(
+    (idx: number) => {
+      if (idx === 0) {
+        setGameScreen('overworld');
+      } else if (idx === 1) {
+        const fresh: PlayerSaveState = {
+          playerName: 'Liệt Hỏa Sư',
+          mapId: 0,
+          x: 7,
+          y: 7,
+          direction: 'down',
+          gold: 1500,
+          steps: 0,
+          party: [
+            { petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0 },
+            { petId: 4, level: 5, hp: 135, maxHp: 135, exp: 0 },
+          ],
+          inventory: [
+            { itemId: 1, qty: 5 },
+            { itemId: 19, qty: 3 },
+          ],
+          savedAt: new Date().toISOString(),
+        };
+        onUpdateSave(fresh);
+        savePlayerSave(fresh);
+        setGameScreen('overworld');
+      } else {
+        setGameScreen('help');
+      }
+    },
+    [onUpdateSave]
+  );
+
   const movePlayer = useCallback(
     (dx: number, dy: number, dir: PlayerSaveState['direction']) => {
-      if (!currentMap || battle || dialogText || showBag) return;
+      if (gameScreen === 'title') {
+        if (dy < 0) setTitleMenuIdx((i) => (i + 2) % 3);
+        if (dy > 0) setTitleMenuIdx((i) => (i + 1) % 3);
+        return;
+      }
+      if (gameScreen !== 'overworld' || !currentMap || battle || dialogText || showBag || showPauseMenu) {
+        return;
+      }
       const nx = Math.max(0, Math.min(currentMap.width - 1, playerSave.x + dx));
       const ny = Math.max(0, Math.min(currentMap.height - 1, playerSave.y + dy));
 
-      // Check portal
       const portal = mods.portals.find(
         (p) => p.fromMapId === currentMap.id && p.x === nx && p.y === ny
       );
@@ -288,15 +407,33 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         savePlayerSave(nextSave);
       }
 
-      // Random wild pet encounter (~12% chance per step)
       if ((nx !== playerSave.x || ny !== playerSave.y) && Math.random() < 0.12) {
         startWildBattle();
       }
     },
-    [currentMap, battle, dialogText, showBag, playerSave, mods.portals, onUpdateSave, startWildBattle]
+    [
+      gameScreen,
+      currentMap,
+      battle,
+      dialogText,
+      showBag,
+      showPauseMenu,
+      playerSave,
+      mods.portals,
+      onUpdateSave,
+      startWildBattle,
+    ]
   );
 
   const handleActionA = useCallback(() => {
+    if (gameScreen === 'title') {
+      confirmTitleOption(titleMenuIdx);
+      return;
+    }
+    if (gameScreen === 'help') {
+      setGameScreen('title');
+      return;
+    }
     if (dialogText) {
       setDialogText(null);
       return;
@@ -312,7 +449,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
     showToast('Không có NPC ở gần.');
-  }, [dialogText, currentMap, battle, mods.npcs, playerSave.x, playerSave.y]);
+  }, [
+    gameScreen,
+    titleMenuIdx,
+    confirmTitleOption,
+    dialogText,
+    currentMap,
+    battle,
+    mods.npcs,
+    playerSave.x,
+    playerSave.y,
+  ]);
 
   // Keyboard support
   useEffect(() => {
@@ -334,12 +481,33 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         e.preventDefault();
         handleActionA();
       } else if (e.key === 'Escape') {
-        setShowBag((v) => !v);
+        if (gameScreen === 'overworld' && !battle) {
+          setShowPauseMenu((v) => !v);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA]);
+  }, [movePlayer, handleActionA, gameScreen, battle]);
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * NATIVE_W;
+    const y = ((e.clientY - rect.top) / rect.height) * NATIVE_H;
+
+    if (gameScreen === 'title') {
+      if (y >= 205 && y < 230) confirmTitleOption(0);
+      else if (y >= 230 && y < 254) confirmTitleOption(1);
+      else if (y >= 254 && y < 285) confirmTitleOption(2);
+    } else if (gameScreen === 'help') {
+      setGameScreen('title');
+    } else if (gameScreen === 'overworld' && y >= NATIVE_H - 22) {
+      if (x < NATIVE_W / 2) setShowPauseMenu((v) => !v);
+      else handleActionA();
+    }
+  };
 
   const handleAttack = () => {
     if (!battle) return;
@@ -496,7 +664,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-secondary" onClick={() => setShowBag((v) => !v)}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setGameScreen('overworld');
+              setShowBag((v) => !v);
+            }}
+          >
             <Backpack size={15} /> Túi đồ ({playerSave.inventory.length})
           </button>
           <button
@@ -559,8 +733,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             ref={canvasRef}
             width={NATIVE_W}
             height={NATIVE_H}
+            onClick={handleCanvasClick}
             className="pixel-canvas"
-            style={{ width: '100%', height: '100%', display: 'block' }}
+            style={{ width: '100%', height: '100%', display: 'block', cursor: 'pointer' }}
           />
 
           {/* Toast */}
@@ -584,13 +759,72 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </div>
           )}
 
+          {/* J2ME Pause Menu */}
+          {showPauseMenu && gameScreen === 'overworld' && !battle && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: '36px 28px',
+                background: 'rgba(15, 23, 42, 0.95)',
+                border: '2px solid #f59e0b',
+                borderRadius: 10,
+                padding: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <strong style={{ textAlign: 'center', color: '#fde047', fontSize: 14 }}>
+                MENU GAME
+              </strong>
+              <button
+                className="btn btn-secondary"
+                style={{ justifyContent: 'center' }}
+                onClick={() => {
+                  setShowPauseMenu(false);
+                  setShowBag(true);
+                }}
+              >
+                Đội hình &amp; Túi đồ
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ justifyContent: 'center' }}
+                onClick={() => {
+                  savePlayerSave(playerSave);
+                  setShowPauseMenu(false);
+                  showToast('Đã lưu tiến trình!');
+                }}
+              >
+                Lưu Tiến Trình
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ justifyContent: 'center' }}
+                onClick={() => {
+                  setShowPauseMenu(false);
+                  setGameScreen('title');
+                }}
+              >
+                Về Màn Hình Chính
+              </button>
+              <button
+                className="btn btn-primary"
+                style={{ justifyContent: 'center', marginTop: 'auto' }}
+                onClick={() => setShowPauseMenu(false)}
+              >
+                Tiếp tục chơi
+              </button>
+            </div>
+          )}
+
           {/* NPC Dialog Overlay */}
           {dialogText && (
             <div
               onClick={() => setDialogText(null)}
               style={{
                 position: 'absolute',
-                inset: 'auto 8px 8px 8px',
+                inset: 'auto 8px 26px 8px',
                 background: 'rgba(15, 23, 42, 0.95)',
                 border: '2px solid #facc15',
                 borderRadius: 8,
@@ -698,7 +932,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   background: 'rgba(0,0,0,0.55)',
                   padding: 8,
                   borderRadius: 8,
-                  border: '1px solid var(--border)',
+                  border: '1px solid #f59e0b',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
@@ -737,9 +971,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   style={{
                     fontSize: 11,
                     color: '#e2e8f0',
-                    background: 'rgba(0,0,0,0.45)',
+                    background: 'rgba(0,0,0,0.55)',
                     padding: '6px 8px',
                     borderRadius: 6,
+                    border: '1px solid #475569',
                   }}
                 >
                   {battle.log}
@@ -809,7 +1044,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Điều khiển</h3>
             <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
               Dùng phím <strong>Mũi tên / WASD</strong> hoặc bấm nút bên dưới để di chuyển,{' '}
-              <strong>OK / Enter</strong> để nói chuyện NPC.
+              <strong>OK / Enter</strong> để chọn hoặc nói chuyện NPC.
             </p>
           </div>
 
@@ -856,7 +1091,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             <div />
           </div>
 
-          <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={startWildBattle}>
+          <button
+            className="btn btn-primary"
+            style={{ justifyContent: 'center' }}
+            onClick={() => {
+              setGameScreen('overworld');
+              startWildBattle();
+            }}
+          >
             <Swords size={15} /> Gặp Quái Ngay (Test)
           </button>
 
@@ -868,6 +1110,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             <select
               value={playerSave.mapId}
               onChange={(e) => {
+                setGameScreen('overworld');
                 const nextId = Number(e.target.value);
                 onUpdateSave({ ...playerSave, mapId: nextId, x: 5, y: 5 });
               }}
