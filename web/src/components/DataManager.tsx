@@ -29,7 +29,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     link.href = url;
     link.download = filename;
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function importMods(file: File) {
@@ -91,7 +91,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
   return <div className="studio-cards">
     <section className="panel studio-card">
       <h2>Nhập và xuất gói mod</h2>
-      <p className="muted">Bản đồ, NPC, hội thoại, sủng vật, vật phẩm và ảnh tải lên được lưu trong trình duyệt. Xuất JSON để sao lưu hoặc chuyển sang máy khác.</p>
+      <p className="muted">Xuất bản đồ, NPC, hội thoại, sủng vật, vật phẩm, kỹ năng và ảnh đã chỉnh vào gói JSON. Bạn có thể nạp lại gói vào Studio hoặc đưa cho công cụ đóng gói JAR.</p>
       <div className="sheet-actions">
         <button className="btn btn-primary" onClick={() => download(JSON.stringify(mods, null, 2), 'vqsv-studio-mods.json')}><Download size={18} /> Xuất JSON</button>
         <label className="btn btn-secondary file-button"><Upload size={18} /> Nhập JSON

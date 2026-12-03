@@ -6,6 +6,7 @@ import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loa
 import { findSpawn } from './services/gameplay';
 import { GamePortal } from './components/GamePortal';
 import { GamePlayer } from './components/GamePlayer';
+import { JarPlayer } from './components/JarPlayer';
 import { ItemEditor } from './components/ItemEditor';
 import { PetEditor } from './components/PetEditor';
 import { initializePetSkillbooks } from './services/petSkillbook';
@@ -27,7 +28,7 @@ const WORKSPACE_TABS = [
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
   { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
-  { id: 'data', label: 'Lưu & Deploy', title: 'Gói mod', icon: Database },
+  { id: 'data', label: 'Nhập & Xuất', title: 'Gói mod', icon: Database },
 ] as const;
 
 export function App() {
@@ -35,6 +36,7 @@ export function App() {
   const [mods, setMods] = useState<StudioModState | null>(null);
   const [playerSave, setPlayerSave] = useState(loadPlayerSave);
   const [hasSave, setHasSave] = useState(hasPlayerSave);
+  const [saveWarning, setSaveWarning] = useState('');
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
   const [playJar, setPlayJar] = useState(false);
@@ -79,11 +81,22 @@ export function App() {
     if (gameDb) setPlayerSave((save) => initializePetSkillbooks(save, gameDb, next));
   };
 
-  const handleUpdateSave = (next: PlayerSaveState) => {
+  const handleUpdateSave = (next: PlayerSaveState): false | void => {
     const saved = { ...next, savedAt: new Date().toISOString() };
-    savePlayerSave(saved);
-    setPlayerSave(saved);
-    setHasSave(true);
+    try {
+      savePlayerSave(saved);
+      setPlayerSave(saved);
+      setHasSave(true);
+      setSaveWarning('');
+    } catch (error) {
+      if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError')) {
+        setPlayerSave(saved);
+        setSaveWarning('Trình duyệt không lưu được tiến trình mới. Bạn vẫn có thể chơi và dùng Xuất Save trước khi đóng trang.');
+      } else {
+        setSaveWarning(error instanceof Error ? error.message : 'Không lưu được tiến trình.');
+      }
+      return false;
+    }
   };
 
   const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio' | 'jar') => {
@@ -179,17 +192,12 @@ export function App() {
       {activeTab === 'player' ? (
         <main className="play-page">
           {browserJar && !practiceSave && <nav className="mode-switch sheet-tabs" aria-label="Chế độ chơi">
-            <button type="button" className="mode-button" aria-pressed={playJar} onClick={() => setPlayJar(true)}>Chạy JAR</button>
             <button type="button" className="mode-button" aria-pressed={!playJar} onClick={() => setPlayJar(false)}>Chơi bản web</button>
+            <button type="button" className="mode-button" aria-pressed={playJar} onClick={() => setPlayJar(true)}>Đối chiếu JAR</button>
           </nav>}
-          {playJar && browserJar && !practiceSave ? <section className="panel jar-player" aria-label="Chạy JAR">
-            <div className="jar-player-header">
-              <strong>{browserJar.jar}</strong>
-              <a href={'https://github.com/zb3/freej2me-web/tree/' + browserJar.revision}>FreeJ2ME Web</a>
-              <a href="https://cheerpj.com/">Built with CheerpJ</a>
-            </div>
-            <iframe title="Màn chơi JAR" src="/j2me-runtime/run.html?fractionScale=1&mobile=1" />
-          </section> : <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
+          {saveWarning && !playJar && !practiceSave && <p className="panel play-save-warning" role="alert">{saveWarning}</p>}
+          {playJar && browserJar && !practiceSave ? <JarPlayer {...browserJar} onPlayWeb={() => setPlayJar(false)} />
+            : <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
             testing={Boolean(practiceSave)} playerSave={practiceSave ?? playerSave}
             onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />}
         </main>

@@ -55,7 +55,7 @@ interface GamePlayerProps {
   testing?: boolean;
   embeddedTest?: boolean;
   studioEncounter?: { petId: number; level: number };
-  onUpdateSave: (save: PlayerSaveState) => void;
+  onUpdateSave: (save: PlayerSaveState) => false | void;
 }
 
 const SCREEN_FORMATS = [
@@ -1172,8 +1172,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         <div className="play-header-actions">
           {!testing && <>
             <button className="btn btn-primary" disabled={mapSelectionBlocked} onClick={() => {
-              onUpdateSave(playerSave);
-              showToast('Đã lưu tiến trình vào trình duyệt.');
+              if (onUpdateSave(playerSave) !== false) showToast('Đã lưu tiến trình vào trình duyệt.');
             }}><Save size={15} /> Lưu Game</button>
             <button className="btn btn-secondary" onClick={handleExportSave}><Download size={15} /> Xuất Save</button>
             <label className="btn btn-secondary file-button"><Upload size={15} /> Nạp Save
@@ -1398,9 +1397,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       {worldMenu === 'menu' && <GameSheet status={statusToast} title="Menu Game" onClose={() => setWorldMenu(null)}>
         <div className="game-menu-actions">
           {!testing && <button className="btn btn-secondary" onClick={() => {
-            onUpdateSave(playerSave);
+            const saved = onUpdateSave(playerSave);
             setWorldMenu(null);
-            showToast('Đã lưu tiến trình.');
+            if (saved !== false) showToast('Đã lưu tiến trình.');
           }}><Save size={24} /> Lưu tiến trình</button>}
           <button className="btn btn-secondary" onClick={() => {
             setWorldMenu(null);
