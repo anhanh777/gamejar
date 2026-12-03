@@ -1,248 +1,328 @@
-import fs from 'fs';
-import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
+import { readOriginalTable } from '../web/src/services/originalData.ts';
 
-const SUPABASE_URL = 'https://dpervjtuzoayaszgxnsy.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_g74dIEflAxN6-xyRRPmZUA_Q_mwhRWs';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
+const itemTables = [
+  { table: 3, firstId: 1, powerColumn: 5 },
+  { table: 4, firstId: 19, powerColumn: 6 },
+  { table: 5, firstId: 1000 },
+];
+const currencies = ['gold', 'medal', 'unavailable'];
+const dbPath = 'data/script/db.mid';
+const textPath = 'data/script/chs.mid';
+const dialogPath = 'data/script/npcDialog.mid';
 
-const RAW_UNPACKED = 'e:/modgame/raw_unpacked';
-const EXTRACTED_SCRIPT = 'e:/modgame/extracted/script';
-const BUILD_DIR = 'e:/modgame/work/jar_build';
-const OUT_JAR = 'e:/modgame/vqsv-modded.jar';
-
-class BinWriter {
-  constructor() {
-    this.chunks = [];
-  }
-  writeI8(v) {
-    const b = Buffer.alloc(1);
-    b.writeInt8(v, 0);
-    this.chunks.push(b);
-  }
-  writeU8(v) {
-    const b = Buffer.alloc(1);
-    b.writeUInt8(v & 0xff, 0);
-    this.chunks.push(b);
-  }
-  writeI16(v) {
-    const b = Buffer.alloc(2);
-    b.writeInt16BE(Math.max(-32768, Math.min(32767, v | 0)), 0);
-    this.chunks.push(b);
-  }
-  writeU16(v) {
-    const b = Buffer.alloc(2);
-    b.writeUInt16BE(v & 0xffff, 0);
-    this.chunks.push(b);
-  }
-  toBuffer() {
-    return Buffer.concat(this.chunks);
-  }
+function fail(message) {
+  throw new Error(message);
 }
 
-function encodeStringArrays(rows) {
-  const w = new BinWriter();
-  w.writeI16(rows.length);
-  for (const row of rows) {
-    w.writeI16(row.length);
-    for (const str of row) {
-      const s = String(str ?? '');
-      if (s.length < 255) {
-        w.writeU8(s.length);
-      } else {
-        w.writeU8(255);
-        w.writeI16(s.length);
-      }
-      for (let k = 0; k < s.length; k++) {
-        w.writeU16(s.charCodeAt(k));
-      }
-    }
-  }
-  return w.toBuffer();
+function record(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(label + ' phải là đối tượng JSON.');
+  return value;
 }
 
-function encodeShortArrays(w, rows) {
-  w.writeI16(rows.length);
+function integer(value, min, max, label) {
+  if (!Number.isInteger(value) || value < min || value > max) fail(`${label} phải là số nguyên từ ${min} đến ${max}.`);
+  return value;
+}
+
+function text(value, label) {
+  if (typeof value !== 'string' || value.length > 32767) fail(label + ' phải là chuỗi tối đa 32767 ký tự UTF-16.');
+  return value;
+}
+
+class Writer {
+  chunks = [];
+  byte(value) { this.chunks.push(Buffer.from([value])); }
+  short(value) {
+    const bytes = Buffer.alloc(2);
+    bytes.writeInt16BE(value);
+    this.chunks.push(bytes);
+  }
+  bytes(value) { this.chunks.push(value); }
+  finish() { return Buffer.concat(this.chunks); }
+}
+
+function encodeStrings(rows) {
+  const writer = new Writer();
+  writer.short(rows.length);
   for (const row of rows) {
-    w.writeI16(row.length);
-    for (const val of row) {
-      w.writeI16(val);
+    writer.short(row.length);
+    for (const value of row) {
+      writer.byte(Math.min(value.length, 255));
+      if (value.length >= 255) writer.short(value.length);
+      for (let index = 0; index < value.length; index++) writer.short((value.charCodeAt(index) << 16) >> 16);
     }
   }
+  return writer.finish();
 }
 
 function encodeDb(tables) {
-  const w = new BinWriter();
-  for (let t = 0; t < 9; t++) {
-    encodeShortArrays(w, tables[t] || []);
+  const writer = new Writer();
+  for (const table of tables) {
+    writer.short(table.length);
+    for (const row of table) {
+      writer.short(row.length);
+      for (const value of row) writer.short(value);
+    }
   }
-  return w.toBuffer();
+  return writer.finish();
 }
 
-function encodeMap(map) {
-  const w = new BinWriter();
-  const ver = map.version === 1 && map.width <= 127 && map.height <= 127 ? 1 : 2;
-  w.writeI8(ver);
-  w.writeI8(map.tilesetId ?? 0);
-  if (ver === 1) {
-    w.writeI8(map.width);
-    w.writeI8(map.height);
-  } else {
-    w.writeI16(map.width);
-    w.writeI16(map.height);
-  }
-  w.writeI8(map.tileSize || 16);
-  w.writeI8(map.layers.length);
+function matchRecords(input, defaults, label) {
+  if (input === undefined) return [];
+  if (!Array.isArray(input)) fail(label + ' phải là một danh sách.');
+  const originals = new Map(defaults.map((entry) => [entry.id, entry]));
+  const seen = new Set();
+  const pairs = input.map((entry) => {
+    record(entry, label);
+    if (seen.has(entry.id)) fail(`${label} trùng mã #${entry.id}.`);
+    seen.add(entry.id);
+    const original = originals.get(entry.id);
+    if (!original || entry.isCustom) fail(`${label} #${entry.id} là bản ghi mới. Hiện chỉ hỗ trợ sửa bản ghi gốc.`);
+    return { entry, original };
+  });
+  const deleted = defaults.find((entry) => !seen.has(entry.id));
+  if (deleted) fail(`${label} thiếu mã gốc #${deleted.id}. Hiện chưa hỗ trợ xóa hay gửi danh sách thiếu bản ghi.`);
+  return pairs;
+}
 
-  for (let i = 0; i < map.layers.length; i++) {
-    const layer = map.layers[i];
-    w.writeI8(i);
-    w.writeI8(layer.type);
-    if (layer.type === 0 || layer.type === 1) {
-      const cells = [];
-      for (let ty = 0; ty < map.height; ty++) {
-        for (let tx = 0; tx < map.width; tx++) {
-          const val = layer.grid?.[ty]?.[tx] ?? -1;
-          if (val !== -1) cells.push([tx, ty, val]);
-        }
-      }
-      w.writeI16(cells.length);
-      for (const [tx, ty, val] of cells) {
-        if (ver === 1) {
-          w.writeI8(tx);
-          w.writeI8(ty);
-        } else {
-          w.writeI16(tx);
-          w.writeI16(ty);
-        }
-        w.writeI16(val);
-      }
+function differences(entry, original, allowed, label) {
+  const changes = [];
+  for (const [field, value] of Object.entries(entry)) {
+    if (isDeepStrictEqual(value, original[field])) continue;
+    if (!allowed.includes(field)) fail(`${label} chưa hỗ trợ thay đổi trường ${field}.`);
+    changes.push(field);
+  }
+  return changes;
+}
+
+function patchMap(raw, before, after, tileLimit) {
+  const label = 'Map #' + before.id;
+  record(after, label);
+  for (const key of ['id', 'version', 'width', 'height', 'tilesetId', 'tileSize']) {
+    if (after[key] !== before[key]) fail(`${label} chưa hỗ trợ đổi ${key}.`);
+  }
+  differences(after, before, ['layers'], label);
+  if (!Array.isArray(after.layers) || after.layers.length !== before.layers.length) fail(label + ' đã thay đổi số lớp.');
+  const { version, width, height } = before;
+  const coordSize = version === 1 ? 1 : 2;
+  const recordSize = coordSize * 2 + 2;
+  const headerSize = 4 + coordSize * 2;
+  const count = raw.readInt8(headerSize - 1);
+  const readCoord = (buffer, position) => coordSize === 1 ? buffer.readInt8(position) : buffer.readInt16BE(position);
+  if (raw[0] !== version || raw.readInt8(1) !== before.tilesetId || readCoord(raw, 2) !== width ||
+    readCoord(raw, 2 + coordSize) !== height || raw.readInt8(headerSize - 2) !== before.tileSize ||
+    count !== before.layers.length) fail(label + ' không khớp với dữ liệu gốc.');
+  const writer = new Writer();
+  writer.bytes(raw.subarray(0, headerSize));
+  let offset = headerSize;
+  for (let index = 0; index < count; index++) {
+    const layerId = raw.readInt8(offset);
+    const type = raw.readInt8(offset + 1);
+    const entries = raw.readInt16BE(offset + 2);
+    const end = offset + 4 + entries * recordSize;
+    const previous = before.layers[layerId];
+    const updated = after.layers[layerId];
+    if (entries < 0 || end > raw.length - 1 || previous?.type !== type) fail(label + ' có lớp không hợp lệ.');
+    if (isDeepStrictEqual(previous, updated)) {
+      writer.bytes(raw.subarray(offset, end));
     } else {
-      const objs = layer.objects || [];
-      w.writeI16(objs.length);
-      for (const obj of objs) {
-        if (ver === 1) {
-          w.writeI8(obj.x);
-          w.writeI8(obj.y);
-        } else {
-          w.writeI16(obj.x);
-          w.writeI16(obj.y);
-        }
-        const packed = (obj.tileIdx & 0xfff) | (((obj.transform ?? 0) & 0x7) << 12);
-        w.writeI16(packed);
+      if (!previous?.grid || !updated?.grid || (type !== 0 && type !== 1)) fail(label + ' chưa hỗ trợ sửa lớp đối tượng.');
+      differences(updated, previous, ['grid'], `${label}, lớp ${layerId}`);
+      if (updated.grid.length !== height || updated.grid.some((row) => !Array.isArray(row) || row.length !== width)) {
+        fail(label + ' có kích thước lưới không hợp lệ.');
       }
-    }
-  }
-  return w.toBuffer();
-}
-
-async function loadMods(argPath) {
-  if (argPath && fs.existsSync(argPath)) {
-    console.log(`Reading mods from local file: ${argPath}`);
-    return JSON.parse(fs.readFileSync(argPath, 'utf8'));
-  }
-  console.log('Fetching latest mods from Supabase Cloud...');
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/game_mods?id=eq.vqsv_main&select=data`, {
-    headers: {
-      apikey: SUPABASE_KEY,
-    },
-  });
-  if (!res.ok) {
-    console.warn(`Warning: Supabase fetch returned ${res.status} (${await res.text()}). Packing with base data.`);
-    return null;
-  }
-  const rows = await res.json();
-  if (!rows?.[0]?.data) {
-    console.log('No Cloud mods found yet — packing with base extracted data.');
-    return null;
-  }
-  console.log('Loaded Cloud mods from Supabase!');
-  return rows[0].data;
-}
-
-async function main() {
-  const argPath = process.argv[2];
-  const mods = await loadMods(argPath);
-
-  // 1. Copy clean raw_unpacked (keeps 100% original .class, ui/, tex/, img/, spr/)
-  fs.rmSync(BUILD_DIR, { recursive: true, force: true });
-  fs.cpSync(RAW_UNPACKED, BUILD_DIR, { recursive: true });
-
-  const chs = JSON.parse(fs.readFileSync(`${EXTRACTED_SCRIPT}/chs.json`, 'utf8'));
-  const npcDialog = JSON.parse(fs.readFileSync(`${EXTRACTED_SCRIPT}/npcDialog.json`, 'utf8'));
-  const db = JSON.parse(fs.readFileSync(`${EXTRACTED_SCRIPT}/db.json`, 'utf8'));
-
-  if (mods) {
-    // Patch original Pets (table 0)
-    if (Array.isArray(mods.pets)) {
-      for (const pet of mods.pets) {
-        if (pet.id >= 0 && pet.id < db[0].length) {
-          const row = db[0][pet.id];
-          if (pet.name && row[0] >= 0 && row[0] < chs.length) chs[row[0]] = pet.name;
-          row[1] = pet.element ?? row[1];
-          row[4] = Math.max(1, Math.round((pet.hp ?? 40) / 10));
-          row[5] = Math.max(1, Math.round((pet.atk ?? 10) / 2));
-          row[6] = Math.max(1, Math.round((pet.def ?? 10) / 2));
-          row[8] = Math.max(1, Math.round((pet.spd ?? 5) / 3));
-        }
+      const data = Buffer.from(raw.subarray(offset + 4, end));
+      const cells = new Map();
+      for (let pos = 0; pos < data.length; pos += recordSize) {
+        const x = readCoord(data, pos);
+        const y = readCoord(data, pos + coordSize);
+        if (x >= 0 && x < width && y >= 0 && y < height) cells.set(y * width + x, pos + coordSize * 2);
       }
-    }
-
-    // Patch original Items (tables 3, 4, 6, 7)
-    if (Array.isArray(mods.items)) {
-      let cursor = 0;
-      const patchGroup = (tableIdx, priceCol, powerCol, nameCol) => {
-        for (const row of db[tableIdx] || []) {
-          const item = mods.items[cursor++];
-          if (!item) continue;
-          if (item.name && row[nameCol] >= 0 && row[nameCol] < chs.length) {
-            chs[row[nameCol]] = item.name;
+      const inserted = [];
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const next = updated.grid[y][x];
+          if (next === previous.grid[y][x]) continue;
+          const at = `${label}, ô (${x}, ${y})`;
+          integer(next, 0, type === 0 ? 2 : Math.min(32767, tileLimit - 1), at);
+          const position = cells.get(y * width + x);
+          const oldValue = position === undefined ? -1 : type === 0
+            ? data.readUInt16BE(position) & 0x0fff
+            : data.readInt16BE(position);
+          if (oldValue !== previous.grid[y][x]) fail(at + ' không khớp với dữ liệu gốc.');
+          if (position !== undefined) {
+            const flags = type === 0 ? data.readUInt16BE(position) & 0xf000 : 0;
+            data.writeUInt16BE(flags | next, position);
+          } else {
+            const entry = Buffer.alloc(recordSize);
+            if (coordSize === 1) {
+              entry.writeInt8(x);
+              entry.writeInt8(y, coordSize);
+            } else {
+              entry.writeInt16BE(x);
+              entry.writeInt16BE(y, coordSize);
+            }
+            entry.writeInt16BE(next, coordSize * 2);
+            inserted.push(entry);
           }
-          if (priceCol >= 0 && priceCol < row.length) row[priceCol] = item.price ?? row[priceCol];
-          if (powerCol >= 0 && powerCol < row.length) row[powerCol] = item.power ?? row[powerCol];
-        }
-      };
-      patchGroup(3, 6, 4, 0); // consumables
-      patchGroup(4, 6, 3, 0); // capture balls
-      patchGroup(6, 4, 3, 0); // equipment
-      patchGroup(7, -1, 2, 0); // key items
-    }
-
-    // Patch edited NPC dialogs
-    if (mods.editedDialogs) {
-      for (const [idxStr, lines] of Object.entries(mods.editedDialogs)) {
-        const idx = Number(idxStr);
-        if (idx >= 0 && idx < npcDialog.length && Array.isArray(lines)) {
-          npcDialog[idx] = lines;
         }
       }
+      writer.bytes(raw.subarray(offset, offset + 2));
+      writer.short(integer(entries + inserted.length, 0, 32767, label + ' số ô'));
+      writer.bytes(data);
+      for (const entry of inserted) writer.bytes(entry);
     }
+    offset = end;
+  }
+  if (offset !== raw.length - 1 || raw[offset] !== 0xff) fail(label + ' có cấu trúc kết thúc chưa hỗ trợ.');
+  writer.bytes(raw.subarray(offset));
+  return writer.finish();
+}
 
-    // Patch edited Maps
-    if (mods.editedMaps) {
-      for (const [idStr, mapData] of Object.entries(mods.editedMaps)) {
-        const mapFile = `${BUILD_DIR}/data/map/map_${idStr}.mid`;
-        if (fs.existsSync(mapFile)) {
-          fs.writeFileSync(mapFile, encodeMap(mapData));
-          console.log(`Patched map_${idStr}.mid`);
-        }
+function planPatches(mods, read) {
+  record(mods, 'Gói mod');
+  const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
+    'skillArtwork', 'nextPetId', 'deletedPetIds'];
+  const extra = Object.keys(mods).find((key) => !allowed.includes(key));
+  if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
+  if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
+  if (mods.items !== undefined && mods.itemSchema !== 2) fail('Danh sách vật phẩm cần itemSchema 2 để xác định mã gốc.');
+  for (const key of ['portals', 'npcs', 'deletedPetIds']) {
+    if (mods[key] !== undefined && (!Array.isArray(mods[key]) || mods[key].length)) fail('Chưa hỗ trợ xuất ' + key + '.');
+  }
+  for (const key of ['customAssets', 'skillArtwork']) {
+    if (mods[key] !== undefined && Object.keys(record(mods[key], key)).length) fail('Chưa hỗ trợ xuất ' + key + '.');
+  }
+  const patches = new Map();
+  const tables = (file) => {
+    const data = read(file);
+    return readOriginalTable(file, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  };
+  const strings = tables(textPath)[0];
+  const chs = strings.map((row) => row.join(''));
+  const db = tables(dbPath);
+  const textReference = (value, label) => {
+    text(value, label);
+    integer(strings.length + 1, 0, 32767, 'Số mục văn bản');
+    return strings.push([value]) - 1;
+  };
+  const originalItems = extractDefaultItems({ db, chs });
+  const originalPets = extractDefaultPets({ db, chs });
+  const originalDb = encodeDb(db);
+  const originalTextCount = strings.length;
+
+  for (const { entry, original } of matchRecords(mods.items, originalItems, 'Vật phẩm')) {
+    const label = 'Vật phẩm #' + entry.id;
+    const changes = differences(entry, { ...original, isCustom: false }, ['name', 'description', 'price', 'power', 'currency', 'iconIdx'], label);
+    const location = itemTables.find(({ table, firstId }) => entry.id >= firstId && entry.id < firstId + db[table].length);
+    const row = db[location.table][entry.id - location.firstId];
+    for (const field of changes) {
+      if (field === 'name' || field === 'description') {
+        if (field === 'name' && !text(entry.name, label + ' tên').trim()) fail(label + ' cần tên.');
+        row[field === 'name' ? 0 : 2] = textReference(entry[field], `${label} ${field}`);
+      } else if (field === 'iconIdx') {
+        row[1] = integer(entry.iconIdx, 0, 55, label + ' biểu tượng gốc');
+      } else {
+        const column = { price: 3, currency: 4, power: location.powerColumn }[field];
+        if (column === undefined || column >= row.length) fail(`${label} không có trường ${field} trong bảng JAR.`);
+        row[column] = integer(field === 'currency' ? currencies.indexOf(entry[field]) : entry[field],
+          0, field === 'currency' ? currencies.length - 1 : 32767, `${label} ${field}`);
       }
     }
   }
+  for (const { entry, original } of matchRecords(mods.pets, originalPets, 'Sủng vật')) {
+    const label = 'Sủng vật #' + entry.id;
+    const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true }, ['name', 'element'], label);
+    const row = db[0][entry.id];
+    if (fields.includes('name')) {
+      if (!text(entry.name, label + ' tên').trim()) fail(label + ' cần tên.');
+      row[0] = textReference(entry.name, label + ' tên');
+    }
+    if (fields.includes('element')) row[1] = integer(entry.element, 0, 6, label + ' hệ');
+  }
+  const updatedDb = encodeDb(db);
+  if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
+  if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
 
-  // Write patched script binaries
-  fs.writeFileSync(`${BUILD_DIR}/data/script/chs.mid`, encodeStringArrays(chs.map((s) => [s])));
-  fs.writeFileSync(`${BUILD_DIR}/data/script/npcDialog.mid`, encodeStringArrays(npcDialog));
-  fs.writeFileSync(`${BUILD_DIR}/data/script/db.mid`, encodeDb(db));
+  const dialogEdits = record(mods.editedDialogs ?? {}, 'Hội thoại');
+  if (Object.keys(dialogEdits).length) {
+    const dialog = tables(dialogPath)[0];
+    let changed = false;
+    for (const [key, lines] of Object.entries(dialogEdits)) {
+      const id = integer(Number(key), 0, dialog.length - 1, 'Mã hội thoại');
+      if (String(id) !== key || !Array.isArray(lines) || lines.length !== dialog[id].length) {
+        fail(`Hội thoại #${key} phải giữ số dòng gốc.`);
+      }
+      for (const line of lines) text(line, 'Hội thoại #' + id);
+      if (!isDeepStrictEqual(lines, dialog[id])) {
+        dialog[id] = lines;
+        changed = true;
+      }
+    }
+    if (changed) patches.set(dialogPath, encodeStrings(dialog));
+  }
 
-  // Repackage into vqsv-modded.jar using jar.exe
-  execSync(`jar cfm "${OUT_JAR}" META-INF/MANIFEST.MF .`, {
-    cwd: BUILD_DIR,
-    stdio: 'inherit',
-  });
-  console.log(`SUCCESS: Built ${OUT_JAR} (original Java UI preserved, Web data applied)!`);
+  for (const [key, map] of Object.entries(record(mods.editedMaps ?? {}, 'Bản đồ'))) {
+    if (!/^(0|[1-9][0-9]*)$/.test(key)) fail('Mã bản đồ không hợp lệ: ' + key);
+    const mapPath = `data/map/map_${key}.mid`;
+    const jsonPath = join(root, 'web/public/assets/map', `map_${key}.json`);
+    if (!existsSync(jsonPath)) fail('Không có bản đồ gốc #' + key);
+    const before = JSON.parse(readFileSync(jsonPath, 'utf8'));
+    if (isDeepStrictEqual(map, before)) continue;
+    const tiles = JSON.parse(readFileSync(join(root, 'web/public/assets/mod', `mod_${before.tilesetId}.json`), 'utf8'));
+    patches.set(mapPath, patchMap(read(mapPath), before, map, tiles.length));
+  }
+  return patches;
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+export function packJar(mods, source, output) {
+  source = resolve(source);
+  output = resolve(output);
+  if (existsSync(output)) fail('Tệp đầu ra đã tồn tại. Chọn tên JAR mới: ' + output);
+  const original = readFileSync(source);
+  const digest = createHash('sha256').update(original).digest('hex');
+  if (digest !== baseDigest) fail('JAR đầu vào không khớp vqsv-6.jar gốc mà Studio đang dùng.');
+  const temporary = mkdtempSync(join(tmpdir(), 'vqsv-repack-'));
+  try {
+    const patched = join(temporary, 'patched.jar');
+    writeFileSync(patched, original);
+    const read = (file) => {
+      execFileSync('jar', ['xf', patched, file], { cwd: temporary });
+      return readFileSync(join(temporary, file));
+    };
+    const patches = planPatches(mods, read);
+    for (const [file, data] of patches) {
+      const target = join(temporary, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, data);
+    }
+    if (patches.size) execFileSync('jar', ['uf', patched, ...patches.keys()], { cwd: temporary });
+    copyFileSync(patched, output, constants.COPYFILE_EXCL);
+    return [...patches.keys()];
+  } finally {
+    if (dirname(temporary) === resolve(tmpdir())) rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const [input, output = join(root, 'vqsv-modded.jar'), source = join(root, 'vqsv-6.jar')] = process.argv.slice(2);
+    if (!input) fail('Cách dùng: node tools/repack_jar.mjs <gói-mod.json> [JAR-mới] [JAR-gốc]');
+    const changed = packJar(JSON.parse(readFileSync(input, 'utf8')), resolve(source), resolve(output));
+    console.log(changed.length ? 'Đã ghi: ' + changed.join(', ') : 'Gói không có chỉnh sửa. Đã sao chép nguyên JAR gốc.');
+    console.log('JAR mới: ' + resolve(output));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

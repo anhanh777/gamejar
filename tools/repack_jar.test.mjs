@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { packJar } from './repack_jar.mjs';
+import { createStudioMods } from '../web/src/services/gameData.ts';
+import { readOriginalTable } from '../web/src/services/originalData.ts';
+
+const base = fileURLToPath(new URL('../vqsv-6.jar', import.meta.url));
+const asset = (name) => JSON.parse(readFileSync(new URL('../web/public/assets/' + name + '.json', import.meta.url)));
+const defaults = () => JSON.parse(JSON.stringify(createStudioMods({ db: asset('script/db'), chs: asset('script/chs') })));
+const hash = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+function temporary(run) {
+  const folder = mkdtempSync(join(tmpdir(), 'vqsv-repack-test-'));
+  try {
+    run(folder);
+  } finally {
+    if (dirname(folder) === resolve(tmpdir())) rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+function unpack(jar, folder) {
+  mkdirSync(folder);
+  execFileSync('jar', ['xf', jar], { cwd: folder });
+  return Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      return [path.slice(folder.length + 1).replaceAll('\\', '/'), hash(path)];
+    }));
+}
+
+function table(folder, path) {
+  const bytes = readFileSync(join(folder, path));
+  return readOriginalTable(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+}
+
+test('an empty or unchanged Studio export produces an identical JAR', () => temporary((folder) => {
+  for (const [index, mods] of [{}, defaults()].entries()) {
+    const output = join(folder, index + '.jar');
+    assert.deepEqual(packJar(mods, base, output), []);
+    assert.equal(hash(output), hash(base));
+  }
+}));
+
+test('reordered items patch only the requested original row and append a private text reference', () => temporary((folder) => {
+  const mods = defaults();
+  mods.items.reverse();
+  const item = mods.items.find((entry) => entry.id === 23);
+  item.name = 'Sandwich thử nghiệm';
+  item.power = 56;
+  const output = join(folder, 'item.jar');
+  assert.deepEqual(packJar(mods, base, output), ['data/script/db.mid', 'data/script/chs.mid']);
+  const originalFolder = join(folder, 'original');
+  const patchedFolder = join(folder, 'patched');
+  const originalFiles = unpack(base, originalFolder);
+  const patchedFiles = unpack(output, patchedFolder);
+  assert.deepEqual(Object.keys(patchedFiles).sort(), Object.keys(originalFiles).sort());
+  assert.deepEqual(Object.keys(originalFiles).filter((path) => patchedFiles[path] !== originalFiles[path]).sort(),
+    ['data/script/chs.mid', 'data/script/db.mid']);
+  const originalRows = table(originalFolder, 'data/script/db.mid');
+  const patchedRows = table(patchedFolder, 'data/script/db.mid');
+  const originalText = table(originalFolder, 'data/script/chs.mid')[0];
+  const patchedText = table(patchedFolder, 'data/script/chs.mid')[0];
+  assert.deepEqual(patchedText, [...originalText, [item.name]]);
+  originalRows[4][4][0] = originalText.length;
+  originalRows[4][4][6] = item.power;
+  assert.deepEqual(patchedRows, originalRows);
+}));
+
+test('unsupported additions, deletions, and identifier conflicts fail without creating an output JAR', () => temporary((folder) => {
+  const output = join(folder, 'rejected.jar');
+  const missing = defaults();
+  missing.items.shift();
+  assert.throws(() => packJar(missing, base, output), /thiếu mã gốc/);
+  const duplicate = defaults();
+  duplicate.items.push(duplicate.items[0]);
+  assert.throws(() => packJar(duplicate, base, output), /trùng mã/);
+  const newItem = defaults();
+  newItem.items.push({ id: 9000, isCustom: true });
+  assert.throws(() => packJar(newItem, base, output), /bản ghi mới/);
+  assert.throws(() => packJar({ npcs: [{ id: 'draft' }] }, base, output), /npcs/);
+  assert.equal(existsSync(output), false);
+  assert.throws(() => packJar({}, base, base), /đã tồn tại/);
+}));
+
+test('equipment, key items, pet names and NPC dialogue keep their original table coordinates', () => temporary((folder) => {
+  const mods = defaults();
+  mods.items.find(({ id }) => id === 1).power = 31;
+  mods.items.find(({ id }) => id === 1000).description = 'Mô tả trứng mới';
+  mods.pets[0].name = 'Tên loài mới';
+  const originalDialog = asset('script/npcDialog');
+  const lines = originalDialog[0].slice();
+  lines[0] = 'Hội thoại thử nghiệm';
+  mods.editedDialogs[0] = lines;
+  const output = join(folder, 'tables.jar');
+  assert.deepEqual(packJar(mods, base, output), ['data/script/db.mid', 'data/script/chs.mid', 'data/script/npcDialog.mid']);
+  const extracted = join(folder, 'extracted');
+  unpack(output, extracted);
+  const originalDb = asset('script/db');
+  const text = table(extracted, 'data/script/chs.mid')[0];
+  const db = table(extracted, 'data/script/db.mid');
+  assert.deepEqual(text[db[5][0][2]], ['Mô tả trứng mới']);
+  assert.deepEqual(text[db[0][0][0]], ['Tên loài mới']);
+  originalDb[3][0][5] = 31;
+  originalDb[5][0][2] = db[5][0][2];
+  originalDb[0][0][0] = db[0][0][0];
+  assert.deepEqual(db, originalDb);
+  originalDialog[0] = lines;
+  assert.deepEqual(table(extracted, 'data/script/npcDialog.mid')[0], originalDialog);
+}));
+
+test('a single map cell edit preserves all other JAR entries and map bytes', () => temporary((folder) => {
+  const map = asset('map/map_0');
+  map.layers[0].grid[6][7] = 1;
+  const output = join(folder, 'map.jar');
+  const path = 'data/map/map_0.mid';
+  assert.deepEqual(packJar({ editedMaps: { 0: map } }, base, output), [path]);
+  const originalFolder = join(folder, 'original');
+  const patchedFolder = join(folder, 'patched');
+  const originalFiles = unpack(base, originalFolder);
+  const patchedFiles = unpack(output, patchedFolder);
+  assert.deepEqual(Object.keys(patchedFiles).sort(), Object.keys(originalFiles).sort());
+  assert.deepEqual(Object.keys(originalFiles).filter((entry) => originalFiles[entry] !== patchedFiles[entry]), [path]);
+  const original = readFileSync(join(originalFolder, path));
+  const patched = readFileSync(join(patchedFolder, path));
+  assert.equal(patched.length, original.length);
+  const changed = [...original.keys()].filter((index) => original[index] !== patched[index]);
+  assert.equal(changed.length, 1);
+  assert.equal(patched[changed[0]], 1);
+  assert.deepEqual([...patched.subarray(changed[0] - 3, changed[0] - 1)], [7, 6]);
+}));
