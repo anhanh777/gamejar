@@ -57,3 +57,21 @@ test('rejects an invalid queued operation without updating the original save', (
   assert.equal(save.storedPets.length, STORAGE_LIMIT);
   assert.match(applySaveModChanges(save, mods, [deposit(0, 51)]).error, /phải từ 1 đến 50/);
 });
+
+test('stages gold and medals independently, preserving other legacy save fields', () => {
+  const save = { ...createPlayerSave(), questProgress: { 'npc-1': 'complete' }, defeatedTrainers: ['trainer-1'] };
+  save.party[0].skillUses = { 0: 7 };
+  const { save: changed } = applySaveModChanges(save, mods, [
+    { category: 'currency', currency: 'gold', mode: 'add', quantity: 5000 },
+    { category: 'currency', currency: 'medal', mode: 'add', quantity: 15 },
+    { category: 'currency', currency: 'medal', mode: 'set', quantity: 7 },
+  ]);
+  assert.deepEqual(changed, { ...save, gold: save.gold + 5000, medal: 7 });
+  assert.deepEqual(parsePlayerSave(JSON.stringify(changed)), changed);
+  assert.equal(save.medal, undefined);
+  const { save: cleared } = applySaveModChanges(changed, mods, [{ category: 'currency', currency: 'gold', mode: 'set', quantity: 0 }]);
+  assert.equal(cleared.gold, 0);
+  assert.equal(cleared.medal, 7);
+  assert.match(applySaveModChanges(save, mods, [{ category: 'currency', currency: 'medal', mode: 'set', quantity: -1 }]).error, /nguyên hợp lệ/);
+  assert.match(applySaveModChanges(save, mods, [{ category: 'currency', currency: 'gold', mode: 'add', quantity: Number.MAX_SAFE_INTEGER }]).error, /giới hạn/);
+});

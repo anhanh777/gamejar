@@ -4,7 +4,10 @@ import { speciesStarterSkills } from './petSkillbook.ts';
 
 export type SaveModChange =
   | { category: 'item'; itemId: number; quantity: number; mode: 'add' | 'set' }
+  | { category: 'currency'; currency: ModCurrency; quantity: number; mode: 'add' | 'set' }
   | { category: 'pet'; petId: number; level: number };
+
+export type ModCurrency = 'gold' | 'medal';
 
 const ORIGINAL_EGG_ID = 1000;
 
@@ -34,14 +37,19 @@ export function applySaveModChanges(save: PlayerSaveState, mods: StudioModState,
       continue;
     }
 
-    const item = mods.items.find((entry) => entry.id === change.itemId);
-    if (!item) return { error: 'Vật phẩm không còn trong danh mục.' };
+    const target = change.category === 'currency' ? change.currency : mods.items.find((entry) => entry.id === change.itemId);
+    if (target === undefined) return { error: 'Vật phẩm không còn trong danh mục.' };
     if (!Number.isSafeInteger(change.quantity) || change.quantity < (change.mode === 'add' ? 1 : 0)) {
       return { error: 'Nhập số lượng nguyên hợp lệ.' };
     }
-    const previous = modItemQuantity(next, item);
+    const previous = typeof target === 'string' ? next[target] ?? 0 : modItemQuantity(next, target);
     const quantity = change.mode === 'add' ? previous + change.quantity : change.quantity;
     if (!Number.isSafeInteger(quantity)) return { error: 'Số lượng vượt giới hạn lưu được.' };
+    if (typeof target === 'string') {
+      next = { ...next, [target]: quantity };
+      continue;
+    }
+    const item = target;
     if (isHatchingEgg(item)) {
       next = { ...next, eggs: quantity, eggWins: previous > 0 && quantity > 0 ? next.eggWins ?? 0 : 0 };
       continue;

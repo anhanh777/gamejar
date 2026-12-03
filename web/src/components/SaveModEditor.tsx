@@ -1,10 +1,10 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Gamepad2, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
+import { Box, Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
 import type { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { LEVEL_LIMIT, STORAGE_LIMIT } from '../services/gameplay';
 import { PET_ELEMENTS } from '../services/petCatalog';
 import { applySaveModChanges, isHatchingEgg, modItemQuantity } from '../services/studioSaveMod';
-import type { SaveModChange } from '../services/studioSaveMod';
+import type { ModCurrency, SaveModChange } from '../services/studioSaveMod';
 import { petPortraitSource } from '../services/studioArtwork';
 import { GamePlayer } from './GamePlayer';
 import { ItemIcon } from './ItemIcon';
@@ -18,12 +18,18 @@ interface Props {
   onSave: (save: PlayerSaveState) => void;
 }
 
+const CURRENCY_LABELS: Record<ModCurrency, string> = { gold: 'Vàng', medal: 'Huy chương' };
+const formatAmount = (value: number | undefined) => (value ?? 0).toLocaleString('vi-VN');
+
 export function SaveModEditor({ gameDb, mods, playerSave, onSave }: Props) {
-  const [tab, setTab] = useState<'item' | 'pet'>('item');
+  const [tab, setTab] = useState<'item' | 'pet' | 'currency'>('item');
   const [itemId, setItemId] = useState(mods.items[0]?.id);
   const [petId, setPetId] = useState(mods.pets.find((pet) => !pet.archived)?.id);
   const [itemMode, setItemMode] = useState<'add' | 'set'>('add');
   const [quantity, setQuantity] = useState('5');
+  const [currency, setCurrency] = useState<ModCurrency>('gold');
+  const [currencyMode, setCurrencyMode] = useState<'add' | 'set'>('add');
+  const [currencyAmount, setCurrencyAmount] = useState('1000');
   const [level, setLevel] = useState('5');
   const [query, setQuery] = useState('');
   const [changes, setChanges] = useState<SaveModChange[]>([]);
@@ -42,6 +48,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave }: Props) {
   const item = items.find((entry) => entry.id === itemId) ?? items[0];
   const pet = pets.find((entry) => entry.id === petId) ?? pets[0];
   const bankSize = staged.storedPets?.length ?? 0;
+  const CurrencyIcon = currency === 'gold' ? Coins : Medal;
 
   function add(change: SaveModChange) {
     const next = [...changes, change];
@@ -70,8 +77,10 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave }: Props) {
           aria-pressed={tab === 'item'} onClick={() => { setTab('item'); setQuery(''); }}><Package size={16} /> Mod vật phẩm</button>
         <button type="button" className={'btn ' + (tab === 'pet' ? 'btn-primary' : 'btn-secondary')}
           aria-pressed={tab === 'pet'} onClick={() => { setTab('pet'); setQuery(''); }}><PawPrint size={16} /> Mod sủng vật</button>
+        <button type="button" className={'btn ' + (tab === 'currency' ? 'btn-primary' : 'btn-secondary')}
+          aria-pressed={tab === 'currency'} onClick={() => setTab('currency')}><Coins size={16} /> Vàng &amp; Huy chương</button>
       </nav>
-      <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {tab !== 'currency' && <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
       {tab === 'item' ? <form className="save-mod-form" onSubmit={(event) => {
         event.preventDefault();
         if (item && quantity.trim()) add({ category: 'item', itemId: item.id, quantity: Number(quantity), mode: itemMode });
@@ -95,7 +104,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave }: Props) {
           </div>
           <button type="submit" className="btn btn-primary" disabled={!quantity.trim()}><Plus size={16} /> Thêm thay đổi vật phẩm</button>
         </>}
-      </form> : <form className="save-mod-form" onSubmit={(event) => {
+      </form> : tab === 'pet' ? <form className="save-mod-form" onSubmit={(event) => {
         event.preventDefault();
         if (pet && level.trim()) add({ category: 'pet', petId: pet.id, level: Number(level) });
       }} noValidate>
@@ -115,15 +124,35 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave }: Props) {
           </button>
           {bankSize >= STORAGE_LIMIT && <p className="muted">Ngân hàng sủng vật đã đầy.</p>}
         </>}
+      </form> : <form className="save-mod-form" noValidate onSubmit={(event) => {
+        event.preventDefault();
+        if (currencyAmount.trim()) add({ category: 'currency', currency, mode: currencyMode, quantity: Number(currencyAmount) });
+      }}>
+        <label>Loại tiền<select value={currency} onChange={(event) => setCurrency(event.target.value === 'medal' ? 'medal' : 'gold')}>
+          <option value="gold">Vàng</option><option value="medal">Huy chương</option>
+        </select></label>
+        <div className="save-mod-selection"><CurrencyIcon size={30} aria-hidden="true" />
+          <div><strong>{CURRENCY_LABELS[currency]}</strong><p className="muted">Hiện có {formatAmount(playerSave[currency])} · Bản nháp {formatAmount(staged[currency])}</p></div>
+        </div>
+        <div className="editor-fields">
+          <label>Cách đổi số dư<select value={currencyMode} onChange={(event) => setCurrencyMode(event.target.value === 'set' ? 'set' : 'add')}>
+            <option value="add">Cộng thêm</option><option value="set">Đặt số dư chính xác</option>
+          </select></label>
+          <label>Số tiền<input type="number" min={currencyMode === 'add' ? 1 : 0} step={1} value={currencyAmount}
+            onChange={(event) => setCurrencyAmount(event.target.value)} /></label>
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={!currencyAmount.trim()}><Plus size={16} /> Thêm thay đổi số dư</button>
       </form>}
     </section>
     <section className="panel studio-card save-mod-review">
-      <header><h2>Bản nháp của {playerSave.playerName}</h2><p className="muted">Ngân hàng {bankSize}/{STORAGE_LIMIT} · Đội hình {staged.party.length}</p></header>
+      <header><h2>Bản nháp của {playerSave.playerName}</h2><p className="muted">Ngân hàng {bankSize}/{STORAGE_LIMIT} · Đội hình {staged.party.length}</p>
+        {tab === 'currency' && <p className="muted">{formatAmount(staged.gold)} vàng · {formatAmount(staged.medal)} huy chương</p>}</header>
       {!changes.length ? <p className="muted">Chưa có thay đổi.</p> : <ol className="save-mod-changes">{changes.map((change, index) =>
         <li key={index}>{change.category === 'pet'
           ? (mods.pets.find((entry) => entry.id === change.petId)?.name ?? '#' + change.petId) + ' cấp ' + change.level + ' → Ngân hàng'
-          : (change.mode === 'add' ? '+' + change.quantity : 'Đặt ' + change.quantity) + ' ' +
-            (mods.items.find((entry) => entry.id === change.itemId)?.name ?? '#' + change.itemId)}</li>)}</ol>}
+          : (change.mode === 'add' ? '+' : 'Đặt ') + change.quantity.toLocaleString('vi-VN') + ' ' + (change.category === 'currency'
+            ? CURRENCY_LABELS[change.currency].toLocaleLowerCase('vi')
+            : mods.items.find((entry) => entry.id === change.itemId)?.name ?? '#' + change.itemId)}</li>)}</ol>}
       {'error' in draft && <p role="alert">{draft.error}</p>}
       {message && <p role="status">{message}</p>}
       <div className="sheet-actions">
