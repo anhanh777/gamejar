@@ -7,7 +7,6 @@ const MOD_ROW_ID = 'vqsv_main';
 function headers(extra?: Record<string, string>): Record<string, string> {
   return {
     apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
     'Content-Type': 'application/json',
     ...extra,
   };
