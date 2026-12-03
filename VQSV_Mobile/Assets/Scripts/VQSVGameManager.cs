@@ -46,8 +46,6 @@ namespace VQSV
         private int enemyLevel = 3;
         private int enemyHp = 60, enemyMaxHp = 60;
         private string battleLog = "";
-        private bool showSkillPicker = false;
-        private bool showSwitchPicker = false;
         private float fxTimer = 0f;
 
         // UI references
@@ -345,8 +343,6 @@ namespace VQSV
         {
             if (loader.Pets.Count == 0 || party.Count == 0) return;
             inBattle = true;
-            showSkillPicker = false;
-            showSwitchPicker = false;
             enemyPet = loader.Pets[UnityEngine.Random.Range(0, Math.Min(loader.Pets.Count, 35))];
             enemyLevel = UnityEngine.Random.Range(2, 7);
             enemyMaxHp = Mathf.Max(45, Mathf.RoundToInt(enemyPet.hp * enemyLevel / 10f));
@@ -823,41 +819,58 @@ namespace VQSV
         {
             battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.07f, 0.14f, 0.24f, 1f));
 
-            // Left/Center Battle Stage
-            enemyInfoText = CreateText(battlePanel.transform, "Enemy", 20, Color.white, TextAnchor.UpperRight);
-            enemyInfoText.rectTransform.anchorMin = new Vector2(0.35f, 0.85f);
-            enemyInfoText.rectTransform.anchorMax = new Vector2(0.65f, 0.96f);
-            var eBarBg = CreatePanel(battlePanel.transform, "EnemyHPBg", new Vector2(0.35f, 0.81f), new Vector2(0.65f, 0.84f), new Color(0.2f, 0.25f, 0.33f, 1f));
+            // Enemy HUD Card (Top-Right of Battle Stage)
+            var eCard = CreatePanel(battlePanel.transform, "EnemyCard", new Vector2(0.32f, 0.79f), new Vector2(0.64f, 0.94f), new Color(0.06f, 0.09f, 0.16f, 0.85f));
+            enemyInfoText = CreateText(eCard.transform, "Enemy", 17, Color.white, TextAnchor.UpperLeft);
+            enemyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
+            enemyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
+            var eBarBg = CreatePanel(eCard.transform, "EnemyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
             var eFill = CreatePanel(eBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.94f, 0.27f, 0.27f, 1f));
             enemyHpFill = eFill.GetComponent<Image>();
+            enemyHpFill.type = Image.Type.Filled;
+            enemyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
-            allyInfoText = CreateText(battlePanel.transform, "Ally", 20, new Color(0.52f, 0.94f, 0.67f, 1f), TextAnchor.LowerLeft);
-            allyInfoText.rectTransform.anchorMin = new Vector2(0.04f, 0.2f);
-            allyInfoText.rectTransform.anchorMax = new Vector2(0.45f, 0.3f);
-            var aBarBg = CreatePanel(battlePanel.transform, "AllyHPBg", new Vector2(0.04f, 0.16f), new Vector2(0.34f, 0.19f), new Color(0.2f, 0.25f, 0.33f, 1f));
+            // Ally HUD Card (Bottom-Left of Battle Stage)
+            var aCard = CreatePanel(battlePanel.transform, "AllyCard", new Vector2(0.03f, 0.05f), new Vector2(0.35f, 0.20f), new Color(0.06f, 0.09f, 0.16f, 0.85f));
+            allyInfoText = CreateText(aCard.transform, "Ally", 17, new Color(0.52f, 0.94f, 0.67f, 1f), TextAnchor.UpperLeft);
+            allyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
+            allyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
+            var aBarBg = CreatePanel(aCard.transform, "AllyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
             var aFill = CreatePanel(aBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.13f, 0.77f, 0.37f, 1f));
             allyHpFill = aFill.GetComponent<Image>();
+            allyHpFill.type = Image.Type.Filled;
+            allyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
+            // Ally & Enemy Sprites (square aspect ratio so pixel-art never stretches)
             var allyGo = new GameObject("AllySprite");
             allyGo.transform.SetParent(battlePanel.transform, false);
             var art = allyGo.AddComponent<RectTransform>();
-            art.anchorMin = new Vector2(0.08f, 0.32f); art.anchorMax = new Vector2(0.30f, 0.72f);
+            art.anchorMin = new Vector2(0.05f, 0.23f); art.anchorMax = new Vector2(0.29f, 0.63f);
             art.offsetMin = Vector2.zero; art.offsetMax = Vector2.zero;
             allyBattleImg = allyGo.AddComponent<RawImage>();
+            var aFit = allyGo.AddComponent<AspectRatioFitter>();
+            aFit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            aFit.aspectRatio = 1f;
 
             var enGo = new GameObject("EnemySprite");
             enGo.transform.SetParent(battlePanel.transform, false);
             var ert = enGo.AddComponent<RectTransform>();
-            ert.anchorMin = new Vector2(0.40f, 0.38f); ert.anchorMax = new Vector2(0.62f, 0.78f);
+            ert.anchorMin = new Vector2(0.38f, 0.38f); ert.anchorMax = new Vector2(0.62f, 0.76f);
             ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
             enemyBattleImg = enGo.AddComponent<RawImage>();
+            var eFit = enGo.AddComponent<AspectRatioFitter>();
+            eFit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            eFit.aspectRatio = 1f;
 
             var fxGo = new GameObject("FxSprite");
             fxGo.transform.SetParent(battlePanel.transform, false);
             var frt = fxGo.AddComponent<RectTransform>();
-            frt.anchorMin = new Vector2(0.38f, 0.36f); frt.anchorMax = new Vector2(0.64f, 0.80f);
+            frt.anchorMin = new Vector2(0.36f, 0.36f); frt.anchorMax = new Vector2(0.64f, 0.78f);
             frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
             fxBattleImg = fxGo.AddComponent<RawImage>();
+            var fxFit = fxGo.AddComponent<AspectRatioFitter>();
+            fxFit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fxFit.aspectRatio = 1f;
             fxGo.SetActive(false);
 
             // Right Battle Controls
@@ -875,7 +888,16 @@ namespace VQSV
             });
             AddAnchoredBtn(side.transform, "Bắt Pet", new Vector2(0.05f, 0.26f), new Vector2(0.48f, 0.44f), new Color(0.15f, 0.55f, 0.85f, 1f), TryCaptureEnemy);
             AddAnchoredBtn(side.transform, "Dùng Thuốc", new Vector2(0.52f, 0.26f), new Vector2(0.95f, 0.44f), new Color(0.13f, 0.65f, 0.37f, 1f), UseHealInBattle);
-            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.75f, 0.2f, 0.2f, 1f), () => EndBattle("Đã chạy thoát."));
+            AddAnchoredBtn(side.transform, "Đổi Pet", new Vector2(0.05f, 0.05f), new Vector2(0.48f, 0.21f), new Color(0.3f, 0.38f, 0.5f, 1f), () =>
+            {
+                if (party.Count <= 1) { battleLog = "Chỉ có 1 sủng vật trong đội!"; RefreshBattleUI(); return; }
+                var first = party[0]; party.RemoveAt(0); party.Add(first);
+                var info = FindPet(party[0].petId);
+                if (info != null) StartCoroutine(PixelRenderer.LoadSprite(loader, info.spriteId, s => allyPetSpr = s));
+                battleLog = $"Đổi sang {info?.name}!";
+                RefreshBattleUI();
+            });
+            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.75f, 0.2f, 0.2f, 1f), () => EndBattle("Đã chạy thoát."));
         }
 
         private void BuildModalPanel(Transform parent)

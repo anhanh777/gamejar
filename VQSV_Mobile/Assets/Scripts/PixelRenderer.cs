@@ -88,7 +88,7 @@ namespace VQSV
             tex.SetPixels32(clear);
 
             int anchorX = boxSize / 2;
-            int anchorY = boxSize - 10; // bottom-anchored in Unity (y=0 is bottom)
+            int anchorY = boxSize - 12; // top-down Y for sprite feet
             var pieces = spr.frames[safeFrame];
             for (int i = 0; i + 3 < pieces.Count; i += 4)
             {
@@ -109,8 +109,7 @@ namespace VQSV
                 if (src == null || sw <= 0 || sh <= 0) continue;
 
                 int dx = anchorX + ox;
-                // Convert top-down oy to Unity bottom-up y
-                int dyTop = (boxSize - anchorY) + oy;
+                int dyTop = anchorY + oy;
                 BlitRegion(src, sx, sy, sw, sh, trans, tex, dx, dyTop);
             }
 
