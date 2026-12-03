@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, Coins, Compass, Flame, Hand, Menu, Settings2, Shield, ShoppingBag, X,
+  BookOpen, Coins, Compass, Flame, Hand, Settings2, Shield, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -69,6 +69,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const gameBodyRef = useRef<HTMLDivElement>(null);
   const movingBetweenMaps = useRef(false);
   const battleAction = useRef(false);
   const battleTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -664,7 +665,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         e.preventDefault();
         handleActionA();
       } else if (e.key === 'Escape') {
-        if (gameScreen === 'overworld' && !battle) {
+        if (gameScreen === 'overworld' && !battle && !showBag && !showShop && !showUpgrade && !showQuests) {
           if (dialogText) setDialogText(null);
           else setShowPauseMenu(true);
         }
@@ -672,7 +673,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle, dialogText]);
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, showBag, showShop, showUpgrade, showQuests]);
 
   const ELEMENT_SKILL_SPRITES: Record<number, number> = {
     0: 262, // Hỏa
@@ -905,13 +906,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const status = playerSave.questProgress?.[npc.id];
     return npc.quest && status ? [{ npc, quest: npc.quest, status }] : [];
   });
-  const trackedQuest = quests.find((entry) => entry.status === 'ready') ??
-    quests.find((entry) => entry.status === 'active');
   const selectedBattleItems = playerSave.inventory.flatMap(({ itemId, qty }) => {
     const item = mods.items.find((entry) => entry.id === itemId);
     return item && qty > 0 && item.category === battleInventory ? [{ item, qty }] : [];
   });
-  const gameModalOpen = showBag || showShop || showUpgrade || showQuests || showPauseMenu;
+  const inGameMenuOpen = showBag || showShop || showUpgrade || showQuests;
+  useEffect(() => {
+    if (gameBodyRef.current) gameBodyRef.current.inert = inGameMenuOpen;
+  }, [inGameMenuOpen]);
+  const gameModalOpen = inGameMenuOpen || showPauseMenu;
   const interactionBlocked = Boolean(battle || gameModalOpen);
   const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '420px' }[scaleMode] } as React.CSSProperties;
 
@@ -940,24 +943,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   return (
     <div ref={stageRef} className="play-shell" style={sceneStyle}>
-      <header className="play-heading">
-        <div className="play-location">
-          <Compass size={23} aria-hidden="true" />
-          <div><span>{testing ? 'Chơi thử bản đồ' : battle ? 'Chiến đấu' : 'Khám phá'}</span><h1>{areaName}</h1></div>
-        </div>
+      <div className="play-toolbar" aria-label="Công cụ bên ngoài game">
         <div className="play-header-actions">
-          <span className="wallet" aria-label={playerSave.gold.toLocaleString('vi-VN') + ' vàng'}>
-            <Coins size={18} aria-hidden="true" /><strong>{playerSave.gold.toLocaleString('vi-VN')}</strong><span>vàng</span>
-          </span>
           <button className="btn btn-icon desktop-control" type="button" aria-label="Toàn màn hình"
             onClick={() => {
               if (document.fullscreenElement) void document.exitFullscreen();
               else void stageRef.current?.requestFullscreen?.().catch(() => showToast('Trình duyệt không hỗ trợ toàn màn hình.'));
             }}><Maximize2 size={18} /></button>
-          <button className="btn btn-icon" type="button" aria-label="Cài đặt và lưu game" disabled={Boolean(battle)}
+          <button className="btn btn-icon" type="button" aria-label="Cài đặt và lưu game" disabled={Boolean(battle || inGameMenuOpen)}
             onClick={() => setShowPauseMenu(true)}><Settings2 size={20} /></button>
         </div>
-      </header>
+      </div>
 
       {testing && <section className="test-tools" aria-label="Công cụ kiểm thử">
         <label>Bản đồ thử
@@ -969,9 +965,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         <span>Tiến trình thử được lưu riêng trong phiên này.</span>
       </section>}
 
+      <div className="game-console panel" aria-label="Màn hình game">
+        <div ref={gameBodyRef}>
+          <header className="play-heading">
+            <div className="play-location">
+              <Compass size={20} aria-hidden="true" />
+              <div><span>{battle ? 'Chiến đấu' : 'Khám phá'}</span><h1>{areaName}</h1></div>
+            </div>
+            <span className="wallet" aria-label={playerSave.gold.toLocaleString('vi-VN') + ' vàng'}>
+              <Coins size={16} aria-hidden="true" /><strong>{playerSave.gold.toLocaleString('vi-VN')}</strong>
+            </span>
+          </header>
       {battle ? (
         <div className="battle-layout">
-          <section className="battle-field panel" aria-label="Sân đấu">
+          <section className="battle-field" aria-label="Sân đấu">
             <div className="fighter fighter-enemy">
               <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
               <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
@@ -985,7 +992,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             </div>}
           </section>
 
-          <aside className="battle-sidebar panel" aria-label="Điều khiển trận đấu">
+          <aside className="battle-sidebar" aria-label="Điều khiển trận đấu">
             <div className="section-heading">
               <h2>{battleInventory === 'capture' ? 'Chọn cầu bắt' : battleInventory === 'consumable' ? 'Chọn vật phẩm'
                 : showBattleSkills ? 'Chọn kỹ năng' : showBattleSwitch ? 'Chọn sủng vật' : 'Chọn hành động'}</h2>
@@ -1051,8 +1058,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           </aside>
         </div>
       ) : (
-        <div className="explore-layout">
-          <section className="world-panel panel" aria-label="Bản đồ và điều khiển">
+          <section className="world-panel" aria-label="Bản đồ và điều khiển">
             <div className="world-stage">
               <div className="world-frame">
                 {gameScreen === 'overworld' ? (
@@ -1094,48 +1100,22 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               <div className="dpad" aria-label="Di chuyển">
                 <button className="dpad-up btn btn-icon" aria-label="Lên" onClick={() => movePlayer(0, -1, 'up')}><ChevronUp /></button>
                 <button className="dpad-left btn btn-icon" aria-label="Trái" onClick={() => movePlayer(-1, 0, 'left')}><ChevronLeft /></button>
-                <span className="dpad-center" aria-hidden="true"><Compass size={20} /></span>
                 <button className="dpad-right btn btn-icon" aria-label="Phải" onClick={() => movePlayer(1, 0, 'right')}><ChevronRight /></button>
                 <button className="dpad-down btn btn-icon" aria-label="Xuống" onClick={() => movePlayer(0, 1, 'down')}><ChevronDown /></button>
               </div>
               <div className="dock-actions">
                 <button className="btn btn-primary" onClick={handleActionA} disabled={interactionBlocked}><Hand size={18} /> Tương tác <kbd>Enter</kbd></button>
                 <button className="btn btn-secondary" onClick={() => openBag('items')} disabled={Boolean(dialogText || interactionBlocked)}><Backpack size={18} /> Túi đồ</button>
-                <button className="btn btn-secondary mobile-control" onClick={() => setShowQuests(true)} disabled={Boolean(dialogText || interactionBlocked)}><BookOpen size={18} /> Nhiệm vụ</button>
-                <button className="btn btn-quiet desktop-control" onClick={() => setShowPauseMenu(true)} disabled={interactionBlocked}><Menu size={18} /> Menu <kbd>Esc</kbd></button>
+                <button className="btn btn-secondary" onClick={() => setShowQuests(true)} disabled={Boolean(dialogText || interactionBlocked)}><BookOpen size={18} /> Nhiệm vụ</button>
               </div>
             </div>
           </section>
-          <aside className="explore-sidebar" aria-label="Tiến độ và đội hình">
-            <section className="panel sidebar-panel">
-              <div className="section-heading"><h2><BookOpen size={18} /> Nhiệm vụ</h2>
-                <button className="btn btn-quiet" onClick={() => setShowQuests(true)}>Nhật ký</button>
-              </div>
-              {trackedQuest ? <>
-                <h3>{trackedQuest.quest.title}</h3>
-                <p>{trackedQuest.status === 'ready' ? 'Quay lại gặp ' + trackedQuest.npc.name + ' để nhận thưởng.'
-                  : 'Đến Map #' + trackedQuest.quest.targetMapId + ' rồi quay lại gặp ' + trackedQuest.npc.name + '.'}</p>
-              </> : <p className="muted">Trò chuyện với NPC để nhận nhiệm vụ.</p>}
-              {hasWaterAccess(playerSave) && <p className="unlocked">Đã mở khóa đi dưới nước</p>}
-            </section>
-            <section className="panel sidebar-panel">
-              <div className="section-heading"><h2><Shield size={18} /> Đội hình</h2>
-                <button className="btn btn-quiet" onClick={() => openBag('party')}>Xem đội hình</button>
-              </div>
-              {activePet && <div className="party-lead">
-                {activePetInfo && <SpritePreview spriteId={activePetInfo.spriteId} size={52} />}
-                <div><h3>{activePetInfo?.name ?? 'Sủng vật'}</h3><span className="muted">Cấp {activePet.level}</span>
-                  <HealthBar label="HP sủng vật dẫn đầu" hp={activePet.hp} max={activePet.maxHp} /></div>
-              </div>}
-            </section>
-            <p className="key-hint"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> hoặc <kbd>WASD</kbd> để di chuyển</p>
-          </aside>
-        </div>
       )}
+        </div>
 
       {statusToast && !gameModalOpen && <p className="game-toast" role="status">{statusToast}</p>}
 
-      {showBag && <GameSheet status={statusToast} title="Hành trang" onClose={() => setShowBag(false)}>
+      {showBag && <GameSheet inside status={statusToast} title="Hành trang" onClose={() => setShowBag(false)}>
         <nav className="mode-switch sheet-tabs" aria-label="Hành trang">
           <button className="mode-button" aria-pressed={bagView === 'items'} onClick={() => setBagView('items')}>Vật phẩm</button>
           <button className="mode-button" aria-pressed={bagView === 'party'} onClick={() => setBagView('party')}>Đội hình ({playerSave.party.length})</button>
@@ -1164,7 +1144,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {showQuests && <GameSheet status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
+      {showQuests && <GameSheet inside status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
         <div className="game-list">
           {quests.map(({ npc, quest, status }) => <article className="quest-row" key={npc.id}>
             <h3>{quest.title}</h3>
@@ -1176,7 +1156,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {showShop && <GameSheet status={statusToast} title="Cửa hàng" onClose={() => setShowShop(false)}>
+      {showShop && <GameSheet inside status={statusToast} title="Cửa hàng" onClose={() => setShowShop(false)}>
         <div className="sheet-actions"><span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
           <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội · 100 vàng</button></div>
         <h3>Mua vật phẩm</h3>
@@ -1199,22 +1179,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {showUpgrade && <GameSheet status={statusToast} title="Chăm sóc sủng vật" onClose={() => setShowUpgrade(false)}>
+      {showUpgrade && <GameSheet inside status={statusToast} title="Chăm sóc sủng vật" onClose={() => setShowUpgrade(false)}>
         <PetUpgradeOverlay gameDb={gameDb} mods={mods} playerSave={playerSave}
           onUpdateSave={onUpdateSave} onToast={showToast} />
       </GameSheet>}
 
-      {showPauseMenu && <GameSheet status={statusToast} title="Menu game" onClose={() => setShowPauseMenu(false)}>
+      </div>
+
+      {showPauseMenu && <GameSheet status={statusToast} title="Cài đặt và lưu game" onClose={() => setShowPauseMenu(false)}>
         <label className="settings-field">Kích thước bản đồ
           <select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ScreenScaleMode)}>
             <option value="fit">Vừa màn hình</option><option value="1x">1×</option><option value="2x">2×</option><option value="3x">3×</option>
           </select>
         </label>
-        <div className="sheet-actions">
-          <button className="btn btn-secondary" onClick={() => openBag('party')}><Shield size={17} /> Đội hình</button>
-          <button className="btn btn-secondary" onClick={openPetCare}>Chăm sóc sủng vật</button>
-          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
-        </div>
         {!testing && <div className="sheet-actions">
           <button className="btn btn-primary" onClick={() => {
             onUpdateSave(playerSave);
@@ -1244,16 +1221,36 @@ function HealthBar({ label, hp, max, enemy = false }: { label: string; hp: numbe
   </div>;
 }
 
-function GameSheet({ title, status, onClose, children }: React.PropsWithChildren<{ title: string; status: string | null; onClose: () => void }>) {
+function GameSheet({ title, status, inside = false, onClose, children }: React.PropsWithChildren<{
+  title: string;
+  status: string | null;
+  inside?: boolean;
+  onClose: () => void;
+}>) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = React.useId();
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
-  }, []);
+    if (!dialog) return;
+    if (inside) {
+      const previous = document.activeElement;
+      dialog.querySelector('button')?.focus();
+      return () => {
+        if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      };
+    }
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [inside]);
   return (
-    <dialog ref={ref} className="game-sheet" aria-labelledby={titleId}
+    <dialog ref={ref} open={inside || undefined}
+      className={inside ? 'game-sheet game-sheet-inside' : 'game-sheet'} aria-labelledby={titleId}
+      onKeyDown={(event) => {
+        if (inside && event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="sheet-body">

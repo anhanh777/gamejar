@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package, Wrench } from 'lucide-react';
+import { ArrowLeft, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
 import { GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createPlayerSave, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
@@ -13,13 +13,14 @@ import { ScriptEditor } from './components/ScriptEditor';
 import { AssetManager } from './components/AssetManager';
 import { DataManager } from './components/DataManager';
 
-const STUDIO_TABS = [
-  { id: 'maps', label: 'Bản đồ và NPC', icon: Map },
-  { id: 'scripts', label: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
-  { id: 'pets', label: 'Sủng vật', icon: Flame },
+const WORKSPACE_TABS = [
+  { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
   { id: 'items', label: 'Vật phẩm', icon: Package },
-  { id: 'assets', label: 'Tài nguyên', icon: Image },
-  { id: 'data', label: 'Gói mod', icon: Database },
+  { id: 'pets', label: 'Sủng vật', icon: Flame },
+  { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
+  { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
+  { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
+  { id: 'data', label: 'Lưu & Deploy', title: 'Gói mod', icon: Database },
 ] as const;
 
 export function App() {
@@ -29,7 +30,7 @@ export function App() {
   const [hasSave, setHasSave] = useState(hasPlayerSave);
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
-  const [studioTab, setStudioTab] = useState<StudioTab>('maps');
+  const [studioTab, setStudioTab] = useState<StudioTab>('items');
   const [studioMap, setStudioMap] = useState(0);
   const [practiceSave, setPracticeSave] = useState<PlayerSaveState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -88,27 +89,34 @@ export function App() {
     return <GamePortal games={GAMES_CATALOG} gameDb={gameDb} playerSave={playerSave} hasSave={hasSave} onOpen={play} />;
   }
 
-  const currentStudioTab = STUDIO_TABS.find((tab) => tab.id === activeTab);
+  const currentTab = WORKSPACE_TABS.find((tab) => tab.id === activeTab);
   return (
     <div className="app-shell">
       <header className="app-bar">
         <div className="app-bar-inner">
-          <button className="brand-button" aria-label="Về trang đầu GameHub Studio" onClick={() => {
-            setActiveGame(null);
-            setPracticeSave(null);
-          }}>
-            <Gamepad2 size={21} aria-hidden="true" /><span>GameHub Studio</span>
-          </button>
-          <nav className="mode-switch" aria-label="Chế độ">
-            {practiceSave
-              ? <button className="btn btn-secondary" onClick={backToStudio}><ArrowLeft size={16} /> Về Studio</button>
-              : <>
-                <button className="mode-button" aria-current={activeTab === 'player' ? 'page' : undefined}
-                  onClick={() => setActiveTab('player')}><Gamepad2 size={17} /> Chơi game</button>
-                <button className="mode-button" aria-current={activeTab !== 'player' ? 'page' : undefined}
-                  onClick={backToStudio}><Wrench size={17} /> Studio</button>
-              </>}
-          </nav>
+          <div className="workspace-brand">
+            <button className="btn btn-secondary" onClick={() => {
+              setActiveGame(null);
+              setPracticeSave(null);
+            }}><ArrowLeft size={16} aria-hidden="true" /> Danh sách Game</button>
+            <div className="workspace-game">
+              <img src={activeGame.iconUrl} alt="" className="pixel-canvas" />
+              <strong>{activeGame.title}</strong>
+            </div>
+          </div>
+          {practiceSave
+            ? <button className="btn btn-secondary" onClick={backToStudio}><ArrowLeft size={16} aria-hidden="true" /> Về Studio</button>
+            : <nav className="workspace-tabs" aria-label="Các tab quản lý game">
+              {WORKSPACE_TABS.map(({ id, icon: Icon, label }) => (
+                <button key={id} type="button" className={'btn ' + (activeTab === id ? 'btn-primary' : 'btn-secondary')}
+                  aria-current={activeTab === id ? 'page' : undefined} onClick={() => {
+                    setActiveTab(id);
+                    if (id !== 'player') setStudioTab(id);
+                  }}>
+                  <Icon size={16} aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </nav>}
         </div>
       </header>
       {activeTab === 'player' ? (
@@ -119,16 +127,8 @@ export function App() {
         </main>
       ) : (
         <main className="studio-shell">
-          <nav className="studio-nav" aria-label="Công cụ Studio">
-            {STUDIO_TABS.map(({ id, icon: Icon, label }) => (
-              <button key={id} className="studio-nav-link" aria-current={activeTab === id ? 'page' : undefined}
-                onClick={() => { setActiveTab(id); setStudioTab(id); }}>
-                <Icon size={18} aria-hidden="true" /><span>{label}</span>
-              </button>
-            ))}
-          </nav>
           <div className="studio-content">
-            <header className="studio-heading"><h1>{currentStudioTab?.label}</h1><span><i /> Lưu trên trình duyệt</span></header>
+            <header className="studio-heading"><h1>{currentTab && ('title' in currentTab ? currentTab.title : currentTab.label)}</h1><span><i /> Lưu trên trình duyệt</span></header>
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} playerSave={playerSave}

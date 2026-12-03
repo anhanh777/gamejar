@@ -51,6 +51,13 @@ summary { cursor: pointer; }
 .startup-state { min-height: 100vh; display: grid; place-items: center; }
 .app-bar { background: var(--bg-panel); border-bottom: 1px solid var(--border); }
 .app-bar-inner, .portal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1390px; margin: 0 auto; padding: 12px 24px; }
+.app-bar-inner { flex-wrap: wrap; }
+.workspace-brand, .workspace-game { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workspace-brand > button { flex: none; }
+.workspace-game { font-size: 14px; }
+.workspace-game img { width: 27px; height: 27px; border-radius: 6px; flex: none; }
+.workspace-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.workspace-tabs .btn { white-space: nowrap; padding-inline: 10px; }
 .brand-button { display: inline-flex; align-items: center; gap: 10px; font-weight: 760; text-align: left; }
 .brand-button svg { color: var(--accent); }
 .mode-switch { display: inline-flex; align-items: center; gap: 4px; padding: 4px; background: var(--bg-dark); border: 1px solid var(--border); border-radius: 11px; }
@@ -72,19 +79,21 @@ summary { cursor: pointer; }
 .save-summary span { color: var(--text-muted); font-size: 13px; }
 
 .play-page { max-width: 1280px; padding: 20px 24px 32px; margin: 0 auto; }
-.play-shell { display: grid; gap: 14px; }
+.play-shell { display: grid; gap: 8px; justify-items: center; }
 .play-shell:fullscreen { background: var(--bg-dark); overflow: auto; padding: 16px; align-content: start; }
-.play-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 12px; }
+.play-toolbar, .game-console { width: min(100%, var(--scene-limit), max(240px, calc((100svh - 230px) * .75))); }
+.play-toolbar { display: flex; justify-content: end; }
+.play-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; }
 .play-location { display: flex; align-items: center; gap: 11px; }
 .play-location > svg { color: var(--info); }
 .play-location span { display: block; color: var(--text-muted); font-size: 13px; }
+.play-location h1 { font-size: clamp(16px, 4vw, 22px); }
 .play-header-actions, .wallet { display: flex; gap: 9px; align-items: center; }
-.wallet { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--accent); padding: 0 7px; }
-.wallet > span { color: var(--text-muted); }
-.explore-layout, .battle-layout { display: grid; grid-template-columns: minmax(0,1fr) clamp(280px,30%,360px); gap: 16px; align-items: start; }
+.wallet { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--accent); flex: none; }
+.game-console { position: relative; overflow: hidden; container-type: inline-size; }
+.battle-layout { display: grid; grid-template-columns: minmax(0,1fr); border-top: 1px solid var(--border); }
 .world-panel { overflow: hidden; }
-.world-stage { display: grid; justify-items: center; padding: 10px 14px; background: radial-gradient(ellipse at center,#344d3d,transparent 74%), repeating-linear-gradient(0deg, transparent 0 27px, #6a8b6a13 27px 28px), #1a241d; }
-.world-frame { position: relative; width: min(100%, var(--scene-limit), max(240px, calc((100svh - 226px) * .75))); aspect-ratio: 3 / 4; overflow: hidden; border: 1px solid #536b53; border-radius: 11px; background: #192d28; box-shadow: 0 15px 30px #10151070; }
+.world-frame { position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; background: #192d28; }
 .world-canvas { width: 100%; height: 100%; display: block; }
 .title-screen { position: relative; height: 100%; }
 .title-screen img { width: 100%; height: 100%; display: block; }
@@ -96,30 +105,24 @@ summary { cursor: pointer; }
 .dpad-left { grid-area: 2/1; }
 .dpad-right { grid-area: 2/3; }
 .dpad-down { grid-area: 2/2; }
-.dpad-center { display: none; }
-.dock-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; justify-content: end; }
-.mobile-control { display: none; }
-.explore-sidebar { display: grid; gap: 12px; }
-.sidebar-panel, .battle-sidebar { display: grid; gap: 12px; padding: 16px; }
+.dock-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.dock-actions > :first-child { grid-column: 1/-1; }
+.battle-sidebar { display: grid; gap: 8px; min-width: 0; padding: 12px; border-top: 1px solid var(--border); }
+.battle-sidebar .game-list { max-height: 220px; overflow: auto; }
 .section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .section-heading h2 { display: flex; gap: 8px; align-items: center; }
 .section-heading h2 > svg { color: var(--info); }
-.sidebar-panel p { color: var(--text-muted); font-size: 14px; }
-.sidebar-panel .unlocked { color: var(--info); border-top: 1px solid var(--border); padding-top: 8px; }
-.party-lead { display: flex; align-items: center; gap: 12px; }
-.party-lead > div:last-child { min-width: 0; flex: 1; }
-.key-hint { padding: 2px 5px; color: var(--text-muted); font-size: 13px; }
 .npc-dialog, .map-feedback { position: absolute; inset: auto 6px 6px; padding: 11px; background: #202923f7; border: 1px solid #647462; border-radius: 9px; font-size: 13px; }
 .npc-dialog p { white-space: pre-line; overflow: auto; max-height: 30vh; }
 .npc-actions { display: flex; justify-content: end; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.game-toast { position: fixed; inset: auto 0 16px; width: max-content; max-width: calc(100% - 24px); margin: auto; z-index: 40; background: #27382d; color: var(--text-main); border: 1px solid #65846d; border-radius: 10px; padding: 10px 15px; font-size: 14px; text-align: center; }
+.game-toast { position: absolute; inset: 60px 8px auto; z-index: 4; background: #27382deb; color: var(--text-main); border: 1px solid #65846d; border-radius: 8px; padding: 8px; font-size: 13px; text-align: center; pointer-events: none; }
 .test-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 9px 13px; border: 1px dashed #68765f; border-radius: 10px; }
 .test-tools label { display: flex; align-items: center; gap: 9px; }
 .test-tools span { font-size: 13px; color: var(--text-muted); }
 
-.battle-field { position: relative; display: grid; gap: 3px; padding: 16px; background: radial-gradient(ellipse at 70% 32%, #345d51, transparent 68%), #1c2b24; }
-.battle-canvas { display: block; justify-self: center; width: min(100%,525px); height: auto; margin: -25px 0; }
-.fighter { z-index: 1; width: min(100%,260px); padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-dark); }
+.battle-field { position: relative; display: grid; gap: 3px; padding: 10px; background: radial-gradient(ellipse at 70% 32%, #345d51, transparent 68%), #1c2b24; }
+.battle-canvas { display: block; justify-self: center; width: min(100%,330px); height: auto; margin: -16px 0; }
+.fighter { z-index: 1; width: min(100%,245px); padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-dark); }
 .fighter-enemy { justify-self: end; }
 .fighter-name { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .fighter-name span, .fighter-context { color: var(--text-muted); font-size: 12px; }
@@ -145,19 +148,14 @@ summary { cursor: pointer; }
 .quest-row p { width: 100%; }
 .game-sheet { position: fixed; inset: 0; margin: auto; width: min(570px,calc(100% - 32px)); max-height: 86svh; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); color: var(--text-main); }
 .game-sheet::backdrop { background: #0a100ccc; }
+.game-sheet.game-sheet-inside { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; padding: 0; overflow: auto; overscroll-behavior: contain; }
 .sheet-body { display: grid; gap: 13px; padding: 16px; }
 .sheet-body > header { position: sticky; top: 0; z-index: 2; padding: 4px 0; background: var(--bg-panel); }
 .sheet-tabs { justify-self: start; }
 .settings-field { display: grid; gap: 5px; }
 .sheet-status { padding: 8px 10px; border-radius: 7px; background: var(--bg-card); color: var(--info); }
 
-.studio-shell { display: grid; grid-template-columns: 200px minmax(0,1fr); gap: 18px; max-width: 1390px; min-width: 0; margin: auto; padding: 20px 24px 32px; }
-.studio-nav { display: grid; align-content: start; gap: 4px; min-width: 0; }
-.studio-nav-link { display: flex; align-items: center; gap: 9px; padding: 10px 11px; text-align: left; color: var(--text-muted); border: 1px solid transparent; border-radius: 9px; }
-.studio-nav-link svg { flex: none; }
-.studio-nav-link[aria-current="page"] { color: var(--text-main); border-color: var(--border); background: var(--bg-panel); }
-.studio-nav-link[aria-current="page"] svg { color: var(--accent); }
-.studio-nav-link:hover { color: var(--text-main); background: var(--bg-panel); }
+.studio-shell { max-width: 1390px; min-width: 0; margin: auto; padding: 20px 24px 32px; }
 .studio-content { display: grid; align-content: start; gap: 14px; min-width: 0; }
 .studio-heading, .studio-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 9px; }
 .studio-heading h1 { font-size: clamp(23px,3vw,32px); }
@@ -200,33 +198,34 @@ summary { cursor: pointer; }
 .asset-tile { display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); overflow-wrap: anywhere; }
 .asset-tile img { width: 64px; height: 64px; object-fit: contain; }
 
-@media (max-width: 1100px) {
-  .studio-shell { grid-template-columns: minmax(0,1fr); }
-  .studio-nav { display: flex; flex-wrap: wrap; }
+@container (max-width: 330px) {
+  .game-dock { justify-content: center; flex-wrap: wrap; }
+  .dock-actions { width: 100%; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .dock-actions > :first-child { grid-column: auto; }
+  .dock-actions .btn { padding-inline: 4px; }
+  .dock-actions .btn svg, .dock-actions kbd { display: none; }
 }
+
 @media (max-width: 760px) {
   .app-bar-inner, .play-page, .studio-shell { padding-left: 12px; padding-right: 12px; }
-  .app-bar-inner { padding-top: 7px; padding-bottom: 7px; }
+  .app-bar-inner { padding-top: 7px; padding-bottom: 7px; gap: 6px; }
+  .workspace-tabs { flex-wrap: nowrap; overflow-x: auto; width: 100%; padding: 4px; scrollbar-width: thin; }
+  .workspace-tabs .btn { flex: none; }
+  .workspace-game { line-height: 1.2; }
   .brand-button { gap: 5px; font-size: 14px; }
   .mode-button { gap: 5px; padding-inline: 7px; font-size: 13px; }
   .play-page { padding-top: 10px; }
   .play-heading { gap: 8px; }
   .play-location { gap: 7px; }
   .play-location > svg { width: 18px; }
-  .play-location h1 { font-size: clamp(18px,5vw,24px); }
+  .play-location h1 { font-size: clamp(15px,4vw,21px); }
   .play-location span { font-size: 11px; }
   .wallet { gap: 4px; padding: 0; }
-  .wallet > span { display: none; }
   .play-shell { gap: 8px; }
-  .explore-layout, .battle-layout { grid-template-columns: minmax(0,1fr); gap: 8px; }
-  .world-stage { padding: 6px; }
-  .world-frame { width: min(100%,var(--scene-limit),max(210px,calc((100svh - 250px) * .75))); }
+  .play-toolbar, .game-console { width: min(100%,var(--scene-limit),max(225px,calc((100svh - 320px) * .75))); }
   .game-dock { padding: 8px; }
-  .dock-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .dock-actions > :first-child { grid-column: 1/-1; }
   .dock-actions .btn { gap: 5px; padding-inline: 7px; font-size: 13px; }
-  .dock-actions kbd, .desktop-control, .explore-sidebar { display: none; }
-  .mobile-control { display: inline-flex; }
+  .dock-actions kbd, .dock-actions .btn svg, .desktop-control { display: none; }
   .dpad { grid-template: repeat(2,44px) / repeat(3,44px); }
   .battle-field { padding: 8px; }
   .battle-canvas { width: min(100%, max(210px,calc((100svh - 440px) * 1.55))); margin: -8px 0; }
@@ -252,6 +251,6 @@ summary { cursor: pointer; }
   .editor-fields { grid-template-columns: minmax(0,1fr); }
 }
 @media (pointer: coarse) {
-  .btn, .mode-button, .studio-nav-link { min-height: 44px; }
+  .btn, .mode-button { min-height: 44px; }
   input, select, textarea { font-size: 16px; }
 }
