@@ -13,11 +13,12 @@ interface Props {
   images: StudioImages;
   onChange: (frames: string[], frameMs: number) => void;
   onUpload: (files: File[]) => void;
+  onDeleteFrameImage: (id: string, index: number) => void;
   onVideoUpload: (file: File, options: VideoFrameOptions) => Promise<boolean>;
   pending: boolean;
 }
 
-export function BattleAnimationEditor({ pose, sequence, images, onChange, onUpload, onVideoUpload, pending }: Props) {
+export function BattleAnimationEditor({ pose, sequence, images, onChange, onUpload, onDeleteFrameImage, onVideoUpload, pending }: Props) {
   const [existing, setExisting] = useState('');
   const label = BATTLE_POSES.find(([key]) => key === pose)?.[1] ?? '';
   const frames = sequence?.frames ?? [];
@@ -56,6 +57,7 @@ export function BattleAnimationEditor({ pose, sequence, images, onChange, onUplo
     {pending && <p role="status">Đang kiểm tra khung hình…</p>}
     {!frames.length && <p className="muted">Tư thế này sẽ dùng hình chiến đấu mặc định hoặc bộ khung Đứng nếu có.</p>}
     {frames.length > 0 && <>
+      <p className="muted">Bỏ khung giữ ảnh trong kho. Xóa ảnh sẽ xóa ảnh khỏi kho khi lưu hồ sơ.</p>
       <label className="pet-frame-speed">Thời gian mỗi khung · {frameMs} ms
         <input type="range" min={MIN_FRAME_MS} max={MAX_FRAME_MS} step={10} value={frameMs} disabled={pending}
           onChange={(event) => onChange(frames, Number(event.target.value))} />
@@ -69,9 +71,11 @@ export function BattleAnimationEditor({ pose, sequence, images, onChange, onUplo
               disabled={pending || index === 0} onClick={() => move(index, -1)}><ArrowLeft size={14} /></button>
             <button type="button" className="btn btn-icon" aria-label={'Tiến khung ' + (index + 1)}
               disabled={pending || index === frames.length - 1} onClick={() => move(index, 1)}><ArrowRight size={14} /></button>
-            <button type="button" className="btn btn-icon" aria-label={'Bỏ khung ' + (index + 1)} disabled={pending}
-              onClick={() => onChange(frames.filter((_, row) => row !== index), frameMs)}><Trash2 size={14} /></button>
+            <button type="button" className="btn btn-quiet" aria-label={'Bỏ khung ' + (index + 1)} disabled={pending}
+              onClick={() => onChange(frames.filter((_, row) => row !== index), frameMs)}>Bỏ khung</button>
           </div>
+          <button type="button" className="btn btn-danger" aria-label={'Xóa ảnh của khung ' + (index + 1)} disabled={pending}
+            onClick={() => onDeleteFrameImage(id, index)}><Trash2 size={14} /> Xóa ảnh</button>
         </li>)}
       </ol>
     </>}

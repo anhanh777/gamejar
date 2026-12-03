@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
 import { imageSource, readArtwork } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
@@ -18,13 +18,14 @@ interface Props {
   images: StudioImages;
   names?: ReadonlyMap<number, string>;
   onChange: (choice: ArtworkChoice) => void;
+  onDelete?: (assetId: string) => void;
   onPendingChange?: (pending: boolean) => void;
   resetLabel?: string;
 }
 
 const PAGE_SIZE = 16;
 
-export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onPendingChange, resetLabel }: Props) {
+export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel }: Props) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'sprite' | 'upload'>(assetId ? 'upload' : 'sprite');
   const [table, setTable] = useState<number[]>();
@@ -105,6 +106,8 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
       </button>
       {resetLabel && (assetId !== undefined || open) && <button type="button" className="btn btn-quiet"
         disabled={busy} onClick={() => pick(undefined)}>{resetLabel}</button>}
+      {assetId && onDelete && <button type="button" className="btn btn-danger" aria-label={'Xóa ảnh · ' + label}
+        disabled={busy} onClick={() => onDelete(assetId)}><Trash2 size={16} /> Xóa ảnh</button>}
     </div>
     {open && <div className="artwork-picker-panel">
       <div className="sheet-actions">
@@ -126,13 +129,18 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
         {entries.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE).map((id) => {
           const isSprite = typeof id === 'number';
           const title = isSprite ? 'Sprite #' + id : id;
-          return <button type="button" key={id} className="btn btn-secondary" aria-label={title}
+          const choice = <button type="button" key={id} className="btn btn-secondary" aria-label={title}
             aria-pressed={isSprite ? assetId === undefined && spriteId === id : assetId === id} disabled={busy}
             onClick={() => isSprite ? void selectSprite(id) : pick({ assetId: id })}>
             {isSprite ? <SpritePreview spriteId={id} size={45} /> :
               <img src={imageSource(images, id)} className="pixel-canvas" alt="" />}
             <span>{isSprite ? names?.get(id) ?? '#' + id : id}</span>
           </button>;
+          return !isSprite && onDelete ? <div className="artwork-picker-option" key={id}>
+            {choice}
+            <button className="btn btn-danger" type="button" aria-label={'Xóa ảnh ' + id + ' khỏi kho'}
+              disabled={busy} onClick={() => onDelete(id)}>Xóa ảnh</button>
+          </div> : choice;
         })}
       </div>
       {pageCount > 1 && <div className="sheet-actions artwork-pages">

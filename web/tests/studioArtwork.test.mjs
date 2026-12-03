@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createPlayerSave, createStudioMods, parsePlayerSave, parseStudioMods } from '../src/services/gameData.ts';
-import { artworkKey, draftArtwork, imageReferences, imageSource, petPortraitSource } from '../src/services/studioArtwork.ts';
+import { artworkKey, draftArtwork, imageReferences, imageSource, omitArtwork, petPortraitSource, unlinkPetArtwork } from '../src/services/studioArtwork.ts';
 import { npcTestSpawn, withNpcDraft } from '../src/services/studioNpc.ts';
 
 const read = (name) => JSON.parse(readFileSync(new URL('../public/assets/' + name + '.json', import.meta.url)));
@@ -51,4 +51,24 @@ test('NPC draft renders near its real coordinates without changing saved NPCs or
   assert.deepEqual(defaults.npcs[0], original);
   assert.equal(defaults.customAssets.Sable, undefined);
   assert.deepEqual(save.party, createPlayerSave().party);
+});
+
+test('removing a frame only unlinks that slot and refuses to orphan shared artwork', () => {
+  const pet = { ...defaults.pets[0], portraitAssetId: 'Sable', battleAnimations: {
+    idle: { frames: ['Sable', 'Sable'], frameMs: 110 }, attack: { frames: ['Other'], frameMs: 170 },
+  } };
+  const first = unlinkPetArtwork(pet, 'Sable', { pose: 'idle', index: 0 });
+  assert.deepEqual(first.battleAnimations.idle.frames, ['Sable']);
+  assert.equal(first.portraitAssetId, 'Sable');
+  assert.equal(unlinkPetArtwork(first, 'Other', { pose: 'idle', index: 0 }), first);
+  const second = unlinkPetArtwork(first, 'Sable', { pose: 'idle', index: 0 });
+  assert.equal(second.battleAnimations.idle, undefined);
+  assert.deepEqual(second.battleAnimations.attack, pet.battleAnimations.attack);
+  const unlinked = unlinkPetArtwork(second, 'Sable', 'portrait');
+  const npc = { ...defaults.npcs[0], assetId: 'Sable' };
+  assert.deepEqual(imageReferences({ ...defaults, pets: [unlinked], npcs: [npc] }, 'Sable'), [npc.name]);
+  assert.deepEqual(imageReferences({ ...defaults, pets: [unlinked] }, 'Sable'), []);
+  const images = { Sable: png, Other: png };
+  assert.deepEqual(omitArtwork(images, ['Sable']), { Other: png });
+  assert.equal(images.Sable, png);
 });

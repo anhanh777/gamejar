@@ -15,8 +15,8 @@ import { getPetCombatant } from '../services/battleRules';
 import { evolvePet, speciesEvolutions, speciesProfileError } from '../services/petProfile';
 import { ArtworkPicker } from './ArtworkPicker';
 import type { ArtworkChoice } from './ArtworkPicker';
-import { artworkKey, decodeArtwork, draftArtwork, imageSource, petPortraitSource, readArtwork } from '../services/studioArtwork';
-import type { StudioImages } from '../services/studioArtwork';
+import { artworkKey, decodeArtwork, draftArtwork, imageReferences, imageSource, omitArtwork, petPortraitSource, readArtwork, unlinkPetArtwork } from '../services/studioArtwork';
+import type { PetArtworkSlot, StudioImages } from '../services/studioArtwork';
 import { BattleAnimationEditor } from './BattleAnimationEditor';
 import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS } from '../services/battleAnimation';
 import { extractVideoFrames } from '../services/videoFrames';
@@ -51,10 +51,11 @@ type PetDraft = {
   numbers: Record<NumericField, string>;
   creating: boolean;
   images: StudioImages;
+  deletedImages: string[];
 };
 
 function makeDraft(base: CustomPet, creating = false): PetDraft {
-  return { base, creating, images: {}, name: base.name, element: base.element, wild: base.wild !== false,
+  return { base, creating, images: {}, deletedImages: [], name: base.name, element: base.element, wild: base.wild !== false,
     numbers: { hp: String(base.hp), atk: String(base.atk), def: String(base.def),
       spd: String(base.spd), spriteId: String(base.spriteId) } };
 }
@@ -98,10 +99,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const number = (key: NumericField) => draft?.numbers[key].trim() ? Number(draft.numbers[key]) : NaN;
   const profile = draft ? { ...draft.base, name: draft.name.trim(), element: draft.element, wild: draft.wild,
     hp: number('hp'), atk: number('atk'), def: number('def'), spd: number('spd'), spriteId: number('spriteId') } : selected;
-  const availableImages = { ...mods.customAssets, ...draft?.images };
+  const availableImages = omitArtwork({ ...mods.customAssets, ...draft?.images }, draft?.deletedImages);
   const petSpriteNames = new Map(originals.map((entry) => [entry.spriteId, entry.name]));
-  const profileMods = profile ? { ...mods, customAssets: { ...mods.customAssets,
-    ...draftArtwork(draft?.images ?? {}, [profile.portraitAssetId, profile.battleAssetId, ...battleFrameIds(profile.battleAnimations)]) }, pets: mods.pets.some((pet) => pet.id === profile.id)
+  const profileMods = profile ? { ...mods, customAssets: omitArtwork({ ...mods.customAssets,
+    ...draftArtwork(draft?.images ?? {}, [profile.portraitAssetId, profile.battleAssetId, ...battleFrameIds(profile.battleAnimations)]) }, draft?.deletedImages), pets: mods.pets.some((pet) => pet.id === profile.id)
     ? mods.pets.map((pet) => pet.id === profile.id ? profile : pet) : [profile, ...mods.pets] } : mods;
   const changeProfile = (change: Partial<CustomPet>) => setDraft((current) => current
     ? { ...current, base: { ...current.base, ...change } } : undefined);
@@ -121,6 +122,19 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     });
   }
   const artworkPending = (pending: boolean) => setPendingArtwork((count) => count + (pending ? 1 : -1));
+
+  function deleteArtwork(id: string, slot: PetArtworkSlot) {
+    if (!draft || busy || loadingFrames || pendingArtwork || !Object.prototype.hasOwnProperty.call(availableImages, id)) return;
+    const base = unlinkPetArtwork(draft.base, id, slot);
+    const pets = profileMods.pets.map((pet) => pet.id === base.id ? base : pet);
+    const references = imageReferences({ ...profileMods, pets }, id);
+    if (references.length) {
+      setMessage('Ảnh ' + id + ' còn được dùng ở ' + [...new Set(references)].join(', ') + '. Bỏ các liên kết còn lại trước khi xóa ảnh.');
+      return;
+    }
+    setDraft({ ...draft, base, deletedImages: [...draft.deletedImages, id] });
+    setMessage('Ảnh ' + id + ' sẽ bị xóa khỏi kho khi lưu hồ sơ.');
+  }
 
   function changeSequence(pose: BattlePose, frames: string[], frameMs: number) {
     setDraft((current) => {
@@ -211,6 +225,9 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     if (!profile || busy || loadingFrames || pendingArtwork || (practiceMode && !opponent)) return;
     const error = petFieldError(profile) ?? speciesProfileError(gameDb, profileMods, profile);
     if (error) return setMessage(error);
+    if (draft?.deletedImages.some((id) => imageReferences(profileMods, id).length > 0)) {
+      return setMessage('Có ảnh chờ xóa vẫn còn được sử dụng. Hãy bỏ liên kết ảnh trước khi lưu.');
+    }
     if (owned && draft && profile.element !== draft.base.element) return setMessage('Loài đang được nuôi nên hệ được khóa.');
     const request = new AbortController();
     pendingSave.current = request;
@@ -399,12 +416,13 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
               {draft ? <>
                 <ArtworkPicker label="Chân dung" spriteId={previewId ?? profile.spriteId} assetId={profile.portraitAssetId}
                   images={availableImages} names={petSpriteNames} resetLabel="Theo ảnh chiến đấu" onPendingChange={artworkPending}
-                  onChange={(choice) => chooseArtwork('portrait', choice)} />
+                  onChange={(choice) => chooseArtwork('portrait', choice)} onDelete={(id) => deleteArtwork(id, 'portrait')} />
                 <ArtworkPicker label="Hình chiến đấu" spriteId={profile.spriteId} assetId={profile.battleAssetId}
                   images={availableImages} names={petSpriteNames} resetLabel="Dùng sprite JAR" onPendingChange={artworkPending}
-                  onChange={(choice) => chooseArtwork('battle', choice)} />
+                  onChange={(choice) => chooseArtwork('battle', choice)} onDelete={(id) => deleteArtwork(id, 'battle')} />
                 <BattleAnimationEditor key={motion} pose={motion} sequence={profile.battleAnimations?.[motion]}
                   images={availableImages} pending={Boolean(loadingFrames)} onChange={(frames, frameMs) => changeSequence(motion, frames, frameMs)}
+                  onDeleteFrameImage={(id, index) => deleteArtwork(id, { pose: motion, index })}
                   onUpload={(files) => void loadFrames(motion, async () => ({
                     uploads: await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) }))),
                   }))}

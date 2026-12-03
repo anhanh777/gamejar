@@ -321,6 +321,7 @@ summary { cursor: pointer; }
 .pet-catalog-form .artwork-picker .file-button { display: inline-flex; }
 .artwork-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 68px), 1fr)); gap: 5px; }
 .artwork-picker-grid .btn { display: grid; justify-items: center; min-width: 0; white-space: normal; padding: 5px; text-align: center; }
+.artwork-picker-option { display: grid; gap: 4px; min-width: 0; }
 .artwork-picker-grid span { overflow-wrap: anywhere; }
 .artwork-picker-grid img { width: 45px; height: 45px; object-fit: contain; background: #0b1220; border-radius: 5px; }
 .artwork-pages { align-items: center; }

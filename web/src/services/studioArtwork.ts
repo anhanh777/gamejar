@@ -1,7 +1,28 @@
-import type { CustomPet, StudioModState } from '../types/game.ts';
+import type { BattlePose, CustomPet, StudioModState } from '../types/game.ts';
 import { battleFrameIds } from './battleAnimation.ts';
 
 export type StudioImages = StudioModState['customAssets'];
+export type PetArtworkSlot = 'portrait' | 'battle' | { pose: BattlePose; index: number };
+
+export function unlinkPetArtwork(pet: CustomPet, id: string, slot: PetArtworkSlot | undefined): CustomPet {
+  if (slot === 'portrait' && pet.portraitAssetId === id) return { ...pet, portraitAssetId: undefined };
+  if (slot === 'battle' && pet.battleAssetId === id) return { ...pet, battleAssetId: undefined };
+  if (!slot || typeof slot === 'string') return pet;
+  const sequence = pet.battleAnimations?.[slot.pose];
+  if (sequence?.frames[slot.index] !== id) return pet;
+  const frames = sequence.frames.filter((_, index) => index !== slot.index);
+  const battleAnimations = { ...pet.battleAnimations };
+  if (frames.length) battleAnimations[slot.pose] = { ...sequence, frames };
+  else delete battleAnimations[slot.pose];
+  return { ...pet, battleAnimations };
+}
+
+export function omitArtwork(images: StudioImages, removed: readonly string[] | undefined): StudioImages {
+  if (!removed?.length) return images;
+  const next = { ...images };
+  for (const id of removed) delete next[id];
+  return next;
+}
 
 export function imageSource(images: StudioImages, id: string | undefined) {
   if (id === undefined || !Object.prototype.hasOwnProperty.call(images, id)) return;
