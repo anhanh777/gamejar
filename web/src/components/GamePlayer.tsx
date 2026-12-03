@@ -23,7 +23,8 @@ import {
 import { loadMap, loadModTiles, savePlayerSave } from '../services/gameData';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
-import { getItemIconUrl } from './ItemEditor';
+import { resolveItemIconProps } from './ItemEditor';
+import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { SpritePreview } from './SpritePreview';
 
 interface GamePlayerProps {
@@ -70,6 +71,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
   const [menuBgImg, setMenuBgImg] = useState<HTMLImageElement | null>(null);
   const [goldImg, setGoldImg] = useState<HTMLImageElement | null>(null);
+  const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
   const [fxImgs, setFxImgs] = useState<{ fire: HTMLImageElement[]; star: HTMLImageElement[] }>({
     fire: [],
     star: [],
@@ -103,6 +105,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const gImg = new Image();
     gImg.onload = () => setGoldImg(gImg);
     gImg.src = '/assets/tex/gold.png';
+
+    loadItemSheet().then(setItemSheetImg).catch(() => {});
 
     const loadTex = (src: string) =>
       new Promise<HTMLImageElement>((res) => {
@@ -365,31 +369,26 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           ctx.drawImage(starImg, 162, 46, 28, 28);
         }
       } else if (battleEffect.type === 'capture') {
+        const ballSx = (25 % 8) * 14;
+        const ballSy = Math.floor(25 / 8) * 14;
         if (s <= 5) {
           // Parabolic ball throw from (65, 118) -> (175, 60)
           const t = s / 5;
           const bx = 65 + (175 - 65) * t;
           const by = 118 + (60 - 118) * t - Math.sin(t * Math.PI) * 42;
-          const ballImg = fxImgs.star[2] ?? fxImgs.star[0];
-          if (ballImg) {
-            ctx.drawImage(ballImg, bx - 12, by - 12, 24, 24);
-          } else {
-            ctx.fillStyle = '#ef4444';
-            ctx.beginPath();
-            ctx.arc(bx, by, 8, 0, Math.PI * 2);
-            ctx.fill();
+          if (itemSheetImg) {
+            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, bx - 10, by - 10, 20, 20);
           }
         } else {
           // Impact & capture wobble stars
-          const wobble = (s % 2 === 0 ? -5 : 5);
-          const ballImg = fxImgs.star[2] ?? fxImgs.star[0];
-          if (ballImg) {
-            ctx.drawImage(ballImg, 175 - 12 + wobble, 56, 24, 24);
+          const wobble = s % 2 === 0 ? -4 : 4;
+          if (itemSheetImg) {
+            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, 175 - 10 + wobble, 56, 20, 20);
           }
           const spark = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
           if (spark) {
-            ctx.drawImage(spark, 150, 36, 20, 20);
-            ctx.drawImage(spark, 185, 40, 20, 20);
+            ctx.drawImage(spark, 152, 38, 18, 18);
+            ctx.drawImage(spark, 184, 42, 18, 18);
           }
         }
       } else if (battleEffect.type === 'heal') {
@@ -400,7 +399,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         }
       }
     }
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs, itemSheetImg]);
 
   const startWildBattle = useCallback(() => {
     if (mods.pets.length === 0) return;
@@ -1012,14 +1011,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {item && (
-                        <img
-                          src={getItemIconUrl(item, mods)}
-                          alt=""
-                          className="pixel-canvas"
-                          style={{ width: 22, height: 22, objectFit: 'contain' }}
-                        />
-                      )}
+                      {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />}
                       <span>{item?.name || `Item #${slot.itemId}`}</span>
                     </div>
                     <span>x{slot.qty}</span>

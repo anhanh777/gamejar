@@ -69,6 +69,7 @@ export interface CustomItem {
   description: string;
   price: number;
   power: number;
+  iconIdx?: number;
   iconId?: string;
   isCustom?: boolean;
 }

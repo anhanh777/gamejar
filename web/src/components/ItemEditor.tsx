@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Search, Trash2, Gift } from 'lucide-react';
 import { CustomItem, PlayerSaveState, StudioModState } from '../types/game';
+import { ItemIcon } from './ItemIcon';
 
 interface ItemEditorProps {
   mods: StudioModState;
@@ -9,24 +10,20 @@ interface ItemEditorProps {
   onUpdateSave: (next: PlayerSaveState) => void;
 }
 
-const DEFAULT_ICON_OPTIONS = [
-  { label: 'Thuốc / Bình', url: '/assets/tex/blood_1.png' },
-  { label: 'Cầu thu phục', url: '/assets/tex/star2.png' },
-  { label: 'Ngọc lửa', url: '/assets/tex/fire1.png' },
-  { label: 'Vàng / Tiền', url: '/assets/tex/gold.png' },
-  { label: 'Ngôi sao', url: '/assets/tex/star0.png' },
-  { label: 'Huy hiệu', url: '/assets/tex/ikon_1.png' },
-];
-
-export function getItemIconUrl(item: CustomItem, mods: StudioModState): string {
-  if (item.iconId) {
-    if (mods.customAssets[item.iconId]) return mods.customAssets[item.iconId];
-    if (item.iconId.startsWith('/') || item.iconId.startsWith('data:')) return item.iconId;
+export function resolveItemIconProps(
+  item: CustomItem,
+  mods: StudioModState
+): { iconIdx: number; customUrl?: string } {
+  if (item.iconId && mods.customAssets[item.iconId]) {
+    return { iconIdx: 0, customUrl: mods.customAssets[item.iconId] };
   }
-  if (item.category === 'capture') return '/assets/tex/star2.png';
-  if (item.category === 'equipment') return '/assets/tex/ikon_1.png';
-  if (item.category === 'key') return '/assets/tex/star0.png';
-  return '/assets/tex/blood_1.png';
+  if (item.iconIdx !== undefined) {
+    return { iconIdx: item.iconIdx };
+  }
+  if (item.category === 'capture') return { iconIdx: 25 };
+  if (item.category === 'equipment') return { iconIdx: 12 };
+  if (item.category === 'key') return { iconIdx: 52 };
+  return { iconIdx: 32 };
 }
 
 export const ItemEditor: React.FC<ItemEditorProps> = ({
@@ -55,7 +52,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
 
   const selected = mods.items.find((i) => i.id === selectedId) ?? filtered[0];
 
-  const handleFieldChange = (field: keyof CustomItem, value: string | number) => {
+  const handleFieldChange = (field: keyof CustomItem, value: string | number | undefined) => {
     if (!selected) return;
     const nextItems = mods.items.map((item) =>
       item.id === selected.id ? { ...item, [field]: value } : item
@@ -72,7 +69,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
       description: 'Vật phẩm tự sáng tạo trong Studio.',
       price: 200,
       power: 50,
-      iconId: '/assets/tex/blood_1.png',
+      iconIdx: 32,
       isCustom: true,
     };
     onUpdateMods({ ...mods, items: [newItem, ...mods.items] });
@@ -111,11 +108,9 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
           maxHeight: '75vh',
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handleAddNew}>
-            <Plus size={16} /> Thêm vật phẩm mới
-          </button>
-        </div>
+        <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleAddNew}>
+          <Plus size={16} /> Thêm vật phẩm mới
+        </button>
 
         <div style={{ position: 'relative' }}>
           <Search
@@ -139,48 +134,38 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
         </select>
 
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
-          {filtered.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setSelectedId(item.id)}
-              style={{
-                textAlign: 'left',
-                padding: '8px 10px',
-                borderRadius: 8,
-                background: selected?.id === item.id ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
-                border:
-                  selected?.id === item.id ? '1px solid var(--accent)' : '1px solid transparent',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <img
-                  src={getItemIconUrl(item, mods)}
-                  alt=""
-                  className="pixel-canvas"
-                  style={{
-                    width: 34,
-                    height: 34,
-                    objectFit: 'contain',
-                    background: '#0b1220',
-                    borderRadius: 6,
-                    padding: 3,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    #{item.id} · {item.category} · {item.price}G
+          {filtered.map((item) => {
+            const iconProps = resolveItemIconProps(item, mods);
+            return (
+              <button
+                key={item.id}
+                onClick={() => setSelectedId(item.id)}
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: selected?.id === item.id ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
+                  border:
+                    selected?.id === item.id ? '1px solid var(--accent)' : '1px solid transparent',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <ItemIcon {...iconProps} size={34} />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      #{item.id} · {item.category} · {item.price}G
+                    </div>
                   </div>
                 </div>
-              </div>
-              {item.isCustom && <span className="badge">Mới</span>}
-            </button>
-          ))}
+                {item.isCustom && <span className="badge">Mới</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -209,26 +194,15 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
         )}
 
         {selected ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 580 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 620 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <img
-                  src={getItemIconUrl(selected, mods)}
-                  alt=""
-                  className="pixel-canvas"
-                  style={{
-                    width: 56,
-                    height: 56,
-                    objectFit: 'contain',
-                    background: '#0b1220',
-                    borderRadius: 8,
-                    padding: 6,
-                    border: '1px solid var(--border)',
-                  }}
-                />
+                <ItemIcon {...resolveItemIconProps(selected, mods)} size={52} />
                 <div>
                   <h2 style={{ fontSize: 18, fontWeight: 700 }}>{selected.name}</h2>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>ID #{selected.id}</p>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    ID #{selected.id} · Icon #{selected.iconIdx ?? 32}
+                  </p>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -286,26 +260,62 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
                   onChange={(e) => handleFieldChange('power', Number(e.target.value))}
                 />
               </label>
+            </div>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, gridColumn: '1 / -1' }}>
-                Hình ảnh vật phẩm (Icon)
+            {/* Visual Icon Picker from img_810.png */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ fontSize: 13 }}>Chọn Icon từ kho game (img_810):</span>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(8, 34px)',
+                  gap: 6,
+                  background: '#0b1220',
+                  padding: 10,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                  width: 'fit-content',
+                }}
+              >
+                {Array.from({ length: 56 }, (_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      const nextItems = mods.items.map((item) =>
+                        item.id === selected.id
+                          ? { ...item, iconIdx: idx, iconId: undefined }
+                          : item
+                      );
+                      onUpdateMods({ ...mods, items: nextItems });
+                    }}
+                    style={{
+                      padding: 0,
+                      borderRadius: 6,
+                      outline:
+                        !selected.iconId && selected.iconIdx === idx
+                          ? '2px solid var(--accent)'
+                          : 'none',
+                    }}
+                  >
+                    <ItemIcon iconIdx={idx} size={32} />
+                  </button>
+                ))}
+              </div>
+              {customAssetKeys.length > 0 && (
                 <select
                   value={selected.iconId || ''}
-                  onChange={(e) => handleFieldChange('iconId', e.target.value)}
+                  onChange={(e) => handleFieldChange('iconId', e.target.value || undefined)}
+                  style={{ maxWidth: 300 }}
                 >
-                  <option value="">Mặc định theo loại</option>
-                  {DEFAULT_ICON_OPTIONS.map((opt) => (
-                    <option key={opt.url} value={opt.url}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <option value="">-- Hoặc chọn ảnh tự tải lên --</option>
                   {customAssetKeys.map((k) => (
                     <option key={k} value={k}>
                       [Ảnh tự tải lên] {k}
                     </option>
                   ))}
                 </select>
-              </label>
+              )}
             </div>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>

@@ -86,6 +86,7 @@ export function extractDefaultItems(gameDb: GameDatabase): CustomItem[] {
       description: chs[row[2]] || 'Hồi phục hoặc hỗ trợ sủng vật.',
       price: row[6] ?? row[5] ?? 50,
       power: row[4] ?? 20,
+      iconIdx: row[1] >= 0 && row[1] < 56 ? row[1] : 32,
     });
   });
 
@@ -98,11 +99,12 @@ export function extractDefaultItems(gameDb: GameDatabase): CustomItem[] {
       description: chs[row[2]] || 'Dùng để thu phục sủng vật.',
       price: row[6] ?? 100,
       power: row[3] ?? 10,
+      iconIdx: row[1] >= 0 && row[1] < 56 ? row[1] : 25,
     });
   });
 
   // Table 6: Equipment
-  (db[6] || []).forEach((row) => {
+  (db[6] || []).forEach((row, idx) => {
     items.push({
       id: nextId++,
       category: 'equipment',
@@ -110,11 +112,12 @@ export function extractDefaultItems(gameDb: GameDatabase): CustomItem[] {
       description: chs[row[1]] || 'Trang bị tăng sức mạnh cho sủng vật.',
       price: row[4] ?? 150,
       power: row[3] ?? 15,
+      iconIdx: 12 + (idx % 8),
     });
   });
 
   // Table 7: Key items
-  (db[7] || []).forEach((row) => {
+  (db[7] || []).forEach((row, idx) => {
     items.push({
       id: nextId++,
       category: 'key',
@@ -122,6 +125,7 @@ export function extractDefaultItems(gameDb: GameDatabase): CustomItem[] {
       description: chs[row[1]] || 'Vật phẩm nhiệm vụ quan trọng.',
       price: 0,
       power: row[2] ?? 0,
+      iconIdx: 48 + (idx % 8),
     });
   });
 
