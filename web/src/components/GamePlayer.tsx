@@ -84,6 +84,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
+  const [showShop, setShowShop] = useState(false);
+  const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -91,6 +93,64 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const showToast = (msg: string) => {
     setStatusToast(msg);
     setTimeout(() => setStatusToast(null), 2200);
+  };
+
+  const switchActivePet = (idx: number) => {
+    if (idx <= 0 || idx >= playerSave.party.length) return;
+    const nextParty = [...playerSave.party];
+    const [chosen] = nextParty.splice(idx, 1);
+    nextParty.unshift(chosen);
+    const nextSave = { ...playerSave, party: nextParty };
+    onUpdateSave(nextSave);
+    savePlayerSave(nextSave);
+    const petName = mods.pets.find((p) => p.id === chosen.petId)?.name || `Pet #${chosen.petId}`;
+    showToast(`Đã đổi ${petName} ra trận!`);
+    if (battle) {
+      setShowBattleSwitch(false);
+      setBattle({ ...battle, log: `Đổi sang ${petName}!` });
+    }
+  };
+
+  const useItemOutOfBattle = (itemId: number) => {
+    const item = mods.items.find((i) => i.id === itemId);
+    if (!item || item.category !== 'consumable' || playerSave.party.length === 0) return;
+    const active = playerSave.party[0];
+    if (active.hp >= active.maxHp) {
+      showToast('Sủng vật đang đầy máu!');
+      return;
+    }
+    const heal = Math.max(30, item.power * 2);
+    const nextParty = playerSave.party.map((p, idx) =>
+      idx === 0 ? { ...p, hp: Math.min(p.maxHp, p.hp + heal) } : p
+    );
+    const nextInv = playerSave.inventory
+      .map((s) => (s.itemId === itemId ? { ...s, qty: s.qty - 1 } : s))
+      .filter((s) => s.qty > 0);
+    const nextSave = { ...playerSave, party: nextParty, inventory: nextInv };
+    onUpdateSave(nextSave);
+    savePlayerSave(nextSave);
+    showToast(`Đã dùng ${item.name} (+${heal} HP)`);
+  };
+
+  const buyItem = (itemId: number) => {
+    const item = mods.items.find((i) => i.id === itemId);
+    if (!item) return;
+    if (playerSave.gold < item.price) {
+      showToast('Không đủ Vàng!');
+      return;
+    }
+    const existing = playerSave.inventory.find((s) => s.itemId === itemId);
+    const nextInv = existing
+      ? playerSave.inventory.map((s) => (s.itemId === itemId ? { ...s, qty: s.qty + 1 } : s))
+      : [...playerSave.inventory, { itemId, qty: 1 }];
+    const nextSave = {
+      ...playerSave,
+      gold: playerSave.gold - item.price,
+      inventory: nextInv,
+    };
+    onUpdateSave(nextSave);
+    savePlayerSave(nextSave);
+    showToast(`Đã mua ${item.name} (-${item.price}G)`);
   };
 
   // Load UI textures & sprites once
@@ -888,6 +948,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 className="btn btn-secondary"
                 style={{ justifyContent: 'center' }}
                 onClick={() => {
+                  setShowPauseMenu(false);
+                  setShowShop(true);
+                }}
+              >
+                Cửa hàng (Shop)
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ justifyContent: 'center' }}
+                onClick={() => {
                   savePlayerSave(playerSave);
                   setShowPauseMenu(false);
                   showToast('Đã lưu tiến trình!');
@@ -981,19 +1051,56 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {pet && <SpritePreview spriteId={pet.spriteId} size={28} />}
-                      <span>
-                        {pet?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
-                      </span>
+                      <div>
+                        <div>
+                          {pet?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
+                        </div>
+                        <div style={{ fontSize: 10, color: 'var(--success)' }}>
+                          HP {slot.hp}/{slot.maxHp}
+                        </div>
+                      </div>
                     </div>
-                    <span style={{ color: 'var(--success)' }}>
-                      HP {slot.hp}/{slot.maxHp}
-                    </span>
+                    {idx === 0 ? (
+                      <span className="badge">Ra trận</span>
+                    ) : (
+                      <button
+                        className="btn btn-primary"
+                        style={{ padding: '4px 8px', fontSize: 11 }}
+                        onClick={() => switchActivePet(idx)}
+                      >
+                        Đổi ra
+                      </button>
+                    )}
                   </div>
                 );
               })}
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                Vật phẩm:
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--text-muted)',
+                  marginTop: 6,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span>Vật phẩm ({playerSave.inventory.length}):</span>
+                <button
+                  className="btn btn-secondary"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={() => {
+                    setShowBag(false);
+                    setShowShop(true);
+                  }}
+                >
+                  Mua thêm ở Shop
+                </button>
               </div>
+              {playerSave.inventory.length === 0 && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 0' }}>
+                  Túi đồ đang trống. Hãy vào Shop mua thêm Cầu hoặc Thuốc!
+                </div>
+              )}
               {playerSave.inventory.map((slot) => {
                 const item = mods.items.find((i) => i.id === slot.itemId);
                 return (
@@ -1012,12 +1119,81 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />}
-                      <span>{item?.name || `Item #${slot.itemId}`}</span>
+                      <span>
+                        {item?.name || `Item #${slot.itemId}`} (x{slot.qty})
+                      </span>
                     </div>
-                    <span>x{slot.qty}</span>
+                    {item?.category === 'consumable' && (
+                      <button
+                        className="btn btn-primary"
+                        style={{ padding: '4px 8px', fontSize: 11 }}
+                        onClick={() => useItemOutOfBattle(slot.itemId)}
+                      >
+                        Dùng
+                      </button>
+                    )}
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Shop Overlay */}
+          {showShop && !battle && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 12,
+                background: 'rgba(15, 23, 42, 0.97)',
+                border: '2px solid #f59e0b',
+                borderRadius: 10,
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                overflowY: 'auto',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 14, color: '#fde047' }}>
+                  Cửa Hàng ({playerSave.gold}G)
+                </strong>
+                <button className="btn btn-secondary" onClick={() => setShowShop(false)}>
+                  Đóng
+                </button>
+              </div>
+              {mods.items
+                .filter((i) => i.category === 'consumable' || i.category === 'capture')
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      background: 'var(--bg-card)',
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      fontSize: 12,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <ItemIcon {...resolveItemIconProps(item, mods)} size={26} />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{item.name}</div>
+                        <div style={{ fontSize: 10, color: '#fde047' }}>{item.price} Vàng</div>
+                      </div>
+                    </div>
+                    <button
+                      className="btn btn-primary"
+                      style={{ padding: '4px 10px', fontSize: 11 }}
+                      onClick={() => buyItem(item.id)}
+                    >
+                      Mua
+                    </button>
+                  </div>
+                ))}
             </div>
           )}
 
@@ -1091,44 +1267,103 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     {activePetInfo?.name || 'Sủng vật'}: HP {activePet.hp}/{activePet.maxHp}
                   </div>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} onClick={handleAttack}>
-                    Tấn công
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    style={{ fontSize: 12, padding: '6px' }}
-                    onClick={() => {
-                      const cap = playerSave.inventory.find(
-                        (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'capture'
-                      );
-                      if (cap) handleUseItemInBattle(cap.itemId);
-                      else setBattle({ ...battle, log: 'Hết cầu bắt sủng vật!' });
+                {showBattleSwitch ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      maxHeight: 110,
+                      overflowY: 'auto',
+                      background: 'rgba(15,23,42,0.9)',
+                      padding: 6,
+                      borderRadius: 6,
+                      border: '1px solid #f59e0b',
                     }}
                   >
-                    Bắt Sủng Vật
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    style={{ fontSize: 12, padding: '6px' }}
-                    onClick={() => {
-                      const heal = playerSave.inventory.find(
-                        (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'consumable'
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                      <strong>Chọn Sủng Vật:</strong>
+                      <button
+                        style={{ color: '#fde047', fontSize: 11 }}
+                        onClick={() => setShowBattleSwitch(false)}
+                      >
+                        Quay lại
+                      </button>
+                    </div>
+                    {playerSave.party.map((slot, idx) => {
+                      const p = mods.pets.find((x) => x.id === slot.petId);
+                      return (
+                        <button
+                          key={idx}
+                          className="btn btn-secondary"
+                          style={{
+                            justifyContent: 'space-between',
+                            padding: '4px 8px',
+                            fontSize: 11,
+                          }}
+                          disabled={idx === 0}
+                          onClick={() => switchActivePet(idx)}
+                        >
+                          <span>
+                            {p?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
+                          </span>
+                          <span>
+                            {idx === 0 ? 'Đang đánh' : `HP ${slot.hp}/${slot.maxHp}`}
+                          </span>
+                        </button>
                       );
-                      if (heal) handleUseItemInBattle(heal.itemId);
-                      else setBattle({ ...battle, log: 'Hết thuốc hồi máu!' });
-                    }}
-                  >
-                    Dùng Thuốc
-                  </button>
-                  <button
-                    className="btn btn-danger"
-                    style={{ fontSize: 12, padding: '6px' }}
-                    onClick={() => setBattle(null)}
-                  >
-                    Chạy trốn
-                  </button>
-                </div>
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} onClick={handleAttack}>
+                      Tấn công
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px' }}
+                      onClick={() => {
+                        const cap = playerSave.inventory.find(
+                          (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'capture'
+                        );
+                        if (cap) handleUseItemInBattle(cap.itemId);
+                        else setBattle({ ...battle, log: 'Hết cầu bắt sủng vật!' });
+                      }}
+                    >
+                      Bắt Sủng Vật
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px' }}
+                      onClick={() => {
+                        const heal = playerSave.inventory.find(
+                          (s) => mods.items.find((i) => i.id === s.itemId)?.category === 'consumable'
+                        );
+                        if (heal) handleUseItemInBattle(heal.itemId);
+                        else setBattle({ ...battle, log: 'Hết thuốc hồi máu!' });
+                      }}
+                    >
+                      Dùng Thuốc
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ fontSize: 12, padding: '6px' }}
+                      onClick={() => setShowBattleSwitch(true)}
+                    >
+                      Đổi Pet ({playerSave.party.length})
+                    </button>
+                    <button
+                      className="btn btn-danger"
+                      style={{ fontSize: 12, padding: '6px', gridColumn: '1 / -1' }}
+                      onClick={() => {
+                        setShowBattleSwitch(false);
+                        setBattle(null);
+                      }}
+                    >
+                      Chạy trốn
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
