@@ -54,10 +54,10 @@ namespace VQSV
         // UI references
         private Font uiFont;
         private Canvas rootCanvas;
-        private GameObject loginPanel, overworldPanel, battlePanel, modalPanel;
+        private GameObject loginPanel, overworldPanel, battlePanel, modalPanel, npcDialogPanel, battleMainGrid, battleSubPanel;
         private InputField userInput, passInput, chatInput;
-        private Text loginStatusText, hudTitleText, hudGoldText, toastText, battleLogText, enemyInfoText, allyInfoText;
-        private RectTransform mapContainerRect, mapContentRect, playerActorRect;
+        private Text loginStatusText, hudTitleText, hudGoldText, toastText, battleLogText, enemyInfoText, allyInfoText, npcDialogText;
+        private RectTransform mapContainerRect, mapContentRect, playerActorRect, battleSubContent;
         private RawImage mapRawImage, playerRawImage, allyBattleImg, enemyBattleImg, fxBattleImg;
         private Image enemyHpFill, allyHpFill;
         private RectTransform modalBodyRect;
@@ -333,8 +333,17 @@ namespace VQSV
             return go;
         }
 
+        private bool CanEnterTile(int x, int y)
+        {
+            var grid = PixelRenderer.LastCollisionGrid;
+            if (grid == null) return true;
+            if (y < 0 || x < 0 || y >= grid.GetLength(0) || x >= grid.GetLength(1)) return false;
+            return grid[y, x] != 2;
+        }
+
         private void MovePlayer(int dx, int dy, string dir)
         {
+            if (npcDialogPanel != null && npcDialogPanel.activeSelf) return;
             direction = dir;
             int nx = Mathf.Clamp(playerX + dx, 0, Math.Max(0, mapW - 1));
             int ny = Mathf.Clamp(playerY + dy, 0, Math.Max(0, mapH - 1));
@@ -347,6 +356,12 @@ namespace VQSV
                     StartCoroutine(LoadCurrentMap());
                     return;
                 }
+            }
+
+            if (!CanEnterTile(nx, ny))
+            {
+                UpdateHud();
+                return;
             }
 
             bool moved = (nx != playerX || ny != playerY);
@@ -362,11 +377,21 @@ namespace VQSV
 
         private void InteractNearby()
         {
+            if (npcDialogPanel != null && npcDialogPanel.activeSelf)
+            {
+                npcDialogPanel.SetActive(false);
+                return;
+            }
             foreach (var n in loader.Npcs)
             {
                 if (n.mapId == mapId && Math.Abs(n.x - playerX) + Math.Abs(n.y - playerY) <= 1)
                 {
-                    ShowToast($"{n.name}: {n.dialog}");
+                    if (npcDialogPanel != null && npcDialogText != null)
+                    {
+                        npcDialogText.text = $"{n.name}:\n\"{n.dialog}\"";
+                        npcDialogPanel.SetActive(true);
+                    }
+                    else ShowToast($"{n.name}: {n.dialog}");
                     return;
                 }
             }
@@ -377,6 +402,7 @@ namespace VQSV
         {
             if (loader.Pets.Count == 0 || party.Count == 0) return;
             inBattle = true;
+            CloseBattleSubPicker();
             enemyPet = loader.Pets[UnityEngine.Random.Range(0, Math.Min(loader.Pets.Count, 35))];
             enemyLevel = UnityEngine.Random.Range(2, 7);
             enemyMaxHp = Mathf.Max(45, Mathf.RoundToInt(enemyPet.hp * enemyLevel / 10f));
@@ -446,19 +472,21 @@ namespace VQSV
             RefreshBattleUI();
         }
 
-        private void TryCaptureEnemy()
+        private void TryCaptureEnemy(InventorySlot chosen = null)
         {
-            var slot = inventory.Find(s => FindItem(s.itemId)?.category == "capture");
+            var slot = chosen ?? inventory.Find(s => FindItem(s.itemId)?.category == "capture");
             if (slot == null)
             {
                 battleLog = "Hết cầu bắt sủng vật! Hãy mua thêm ở Shop.";
                 RefreshBattleUI();
                 return;
             }
+            var item = FindItem(slot.itemId);
             slot.qty--;
             if (slot.qty <= 0) inventory.Remove(slot);
 
-            float chance = Mathf.Min(0.95f, 0.45f + (1f - (float)enemyHp / enemyMaxHp) * 0.5f);
+            float powerBonus = (item?.power ?? 10) / 100f;
+            float chance = Mathf.Min(0.95f, 0.45f + powerBonus + (1f - (float)enemyHp / enemyMaxHp) * 0.45f);
             if (UnityEngine.Random.value < chance)
             {
                 party.Add(new PartySlot { petId = enemyPet.id, level = enemyLevel, hp = enemyMaxHp, maxHp = enemyMaxHp, exp = 0 });
@@ -466,14 +494,14 @@ namespace VQSV
             }
             else
             {
-                battleLog = $"Ném cầu nhưng {enemyPet.name} thoát ra!";
+                battleLog = $"Ném {item?.name ?? "cầu"} nhưng {enemyPet.name} thoát ra!";
                 RefreshBattleUI();
             }
         }
 
-        private void UseHealInBattle()
+        private void UseHealInBattle(InventorySlot chosen = null)
         {
-            var slot = inventory.Find(s => FindItem(s.itemId)?.category == "consumable");
+            var slot = chosen ?? inventory.Find(s => FindItem(s.itemId)?.category == "consumable");
             if (slot == null)
             {
                 battleLog = "Hết thuốc hồi máu!";
@@ -487,6 +515,81 @@ namespace VQSV
             party[0].hp = Mathf.Min(party[0].maxHp, party[0].hp + heal);
             battleLog = $"Dùng {item?.name}, hồi {heal} HP!";
             RefreshBattleUI();
+        }
+
+        private void CloseBattleSubPicker()
+        {
+            if (battleSubPanel != null) battleSubPanel.SetActive(false);
+            if (battleMainGrid != null) battleMainGrid.SetActive(true);
+        }
+
+        private void OpenBattleSubPicker(string mode)
+        {
+            if (battleSubContent == null || battleSubPanel == null || battleMainGrid == null) return;
+            foreach (Transform c in battleSubContent) Destroy(c.gameObject);
+            battleMainGrid.SetActive(false);
+            battleSubPanel.SetActive(true);
+
+            if (mode == "skills")
+            {
+                var info = FindPet(party[0].petId);
+                int el = info?.element ?? 0;
+                var list = loader.Skills.FindAll(s => s.element == el && s.power > 0);
+                if (list.Count == 0) list = loader.Skills.GetRange(0, Math.Min(4, loader.Skills.Count));
+                for (int i = 0; i < Math.Min(4, list.Count); i++)
+                {
+                    var sk = list[i];
+                    var b = CreateBtn(battleSubContent, $"{sk.name} (ST {sk.power})", new Color(0.15f, 0.20f, 0.29f, 1f), () =>
+                    {
+                        CloseBattleSubPicker();
+                        CastAttackOrSkill(sk);
+                    });
+                    b.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+                }
+            }
+            else if (mode == "capture" || mode == "heal")
+            {
+                string cat = mode == "capture" ? "capture" : "consumable";
+                var items = inventory.FindAll(s => FindItem(s.itemId)?.category == cat);
+                if (items.Count == 0)
+                {
+                    battleLog = mode == "capture" ? "Hết cầu bắt sủng vật!" : "Hết thuốc hồi máu!";
+                    CloseBattleSubPicker();
+                    RefreshBattleUI();
+                    return;
+                }
+                foreach (var sl in items)
+                {
+                    var slotRef = sl;
+                    var it = FindItem(sl.itemId);
+                    var b = CreateBtn(battleSubContent, $"{it?.name} (x{sl.qty})", new Color(0.15f, 0.20f, 0.29f, 1f), () =>
+                    {
+                        CloseBattleSubPicker();
+                        if (mode == "capture") TryCaptureEnemy(slotRef);
+                        else UseHealInBattle(slotRef);
+                    });
+                    b.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+                }
+            }
+            else if (mode == "switch")
+            {
+                for (int i = 0; i < party.Count; i++)
+                {
+                    int idx = i;
+                    var p = party[i];
+                    var info = FindPet(p.petId);
+                    var b = CreateBtn(battleSubContent, $"{info?.name} Lv.{p.level} ({p.hp}/{p.maxHp})", idx == 0 ? new Color(0.25f, 0.30f, 0.38f, 0.6f) : new Color(0.15f, 0.20f, 0.29f, 1f), () =>
+                    {
+                        if (idx == 0) return;
+                        var chosen = party[idx]; party.RemoveAt(idx); party.Insert(0, chosen);
+                        if (info != null) StartCoroutine(PixelRenderer.LoadSprite(loader, info.spriteId, s => allyPetSpr = s));
+                        battleLog = $"Đổi sang {info?.name}!";
+                        CloseBattleSubPicker();
+                        RefreshBattleUI();
+                    });
+                    b.gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+                }
+            }
         }
 
         private void EndBattle(string msg)
@@ -586,13 +689,14 @@ namespace VQSV
                 {
                     var it = FindItem(slot.itemId);
                     if (it == null) continue;
+                    var ic = PixelRenderer.CropItemIcon(itemSheetTex, it.iconIdx);
                     AddModalRow($"{it.name} (x{slot.qty})", it.category == "consumable" ? "Dùng" : "", () =>
                     {
                         if (it.category != "consumable") return;
                         party[0].hp = Mathf.Min(party[0].maxHp, party[0].hp + Math.Max(30, it.power * 2));
                         slot.qty--; if (slot.qty <= 0) inventory.Remove(slot);
                         RenderModalContent();
-                    }, it.category == "consumable");
+                    }, it.category == "consumable", ic);
                 }
             }
             else if (activeModal == "upgrade")
@@ -636,6 +740,7 @@ namespace VQSV
                 foreach (var it in loader.Items)
                 {
                     if (it.category != "consumable" && it.category != "capture") continue;
+                    var ic = PixelRenderer.CropItemIcon(itemSheetTex, it.iconIdx);
                     AddModalRow($"{it.name} — {it.price}G", "Mua", () =>
                     {
                         if (gold < it.price) { ShowToast("Không đủ Vàng!"); return; }
@@ -644,7 +749,7 @@ namespace VQSV
                         if (ex != null) ex.qty++; else inventory.Add(new InventorySlot { itemId = it.id, qty = 1 });
                         ShowToast($"Đã mua {it.name}!");
                         RenderModalContent(); UpdateHud();
-                    }, true);
+                    }, true, ic);
                 }
             }
             else if (activeModal == "maps")
@@ -904,6 +1009,15 @@ namespace VQSV
             // RIGHT COMPACT ENCOUNTER CIRCLE BUTTON (Above the bottom dock!)
             var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.86f, 0.13f), new Vector2(0.98f, 0.34f), new Color(0, 0, 0, 0), false);
             CreateCircleBtn(rpad.transform, "Gặp Quái", new Vector2(0f, 0f), new Vector2(1f, 1f), new Color(0.98f, 0.45f, 0.09f, 0.92f), StartWildBattle);
+
+            // NPC Dialog Box (.npc-dialog style from Web)
+            npcDialogPanel = CreatePanel(overworldPanel.transform, "NpcDialog", new Vector2(0.18f, 0.13f), new Vector2(0.82f, 0.36f), new Color(0.06f, 0.09f, 0.16f, 0.96f));
+            AddOutline(npcDialogPanel, new Color(0.98f, 0.80f, 0.08f, 0.95f));
+            npcDialogText = CreateText(npcDialogPanel.transform, "", 17, Color.white, TextAnchor.UpperLeft);
+            npcDialogText.rectTransform.anchorMin = new Vector2(0.03f, 0.25f);
+            npcDialogText.rectTransform.anchorMax = new Vector2(0.97f, 0.92f);
+            AddAnchoredBtn(npcDialogPanel.transform, "Đóng", new Vector2(0.78f, 0.08f), new Vector2(0.97f, 0.34f), new Color(0.98f, 0.45f, 0.09f, 1f), () => npcDialogPanel.SetActive(false));
+            npcDialogPanel.SetActive(false);
         }
 
         private void BuildBattlePanel(Transform parent)
@@ -989,25 +1103,23 @@ namespace VQSV
             battleLogText = CreateText(logBox.transform, "", 16, new Color(0.97f, 0.98f, 0.99f, 1f), TextAnchor.UpperLeft);
             battleLogText.rectTransform.offsetMin = new Vector2(12, 12); battleLogText.rectTransform.offsetMax = new Vector2(-12, -12);
 
-            AddAnchoredBtn(side.transform, "Tấn công", new Vector2(0.05f, 0.48f), new Vector2(0.48f, 0.66f), new Color(0.98f, 0.45f, 0.09f, 1f), () => CastAttackOrSkill(null));
-            AddAnchoredBtn(side.transform, "Kỹ năng", new Vector2(0.52f, 0.48f), new Vector2(0.95f, 0.66f), new Color(0.15f, 0.20f, 0.29f, 1f), () =>
-            {
-                var info = FindPet(party[0].petId);
-                var sk = loader.Skills.Find(s => s.element == (info?.element ?? 0) && s.power > 0);
-                CastAttackOrSkill(sk);
-            });
-            AddAnchoredBtn(side.transform, "Bắt Pet", new Vector2(0.05f, 0.26f), new Vector2(0.48f, 0.44f), new Color(0.15f, 0.20f, 0.29f, 1f), TryCaptureEnemy);
-            AddAnchoredBtn(side.transform, "Dùng Thuốc", new Vector2(0.52f, 0.26f), new Vector2(0.95f, 0.44f), new Color(0.15f, 0.20f, 0.29f, 1f), UseHealInBattle);
-            AddAnchoredBtn(side.transform, "Đổi Pet", new Vector2(0.05f, 0.05f), new Vector2(0.48f, 0.21f), new Color(0.15f, 0.20f, 0.29f, 1f), () =>
-            {
-                if (party.Count <= 1) { battleLog = "Chỉ có 1 sủng vật trong đội!"; RefreshBattleUI(); return; }
-                var first = party[0]; party.RemoveAt(0); party.Add(first);
-                var info = FindPet(party[0].petId);
-                if (info != null) StartCoroutine(PixelRenderer.LoadSprite(loader, info.spriteId, s => allyPetSpr = s));
-                battleLog = $"Đổi sang {info?.name}!";
-                RefreshBattleUI();
-            });
-            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.28f, 0.16f, 0.14f, 1f), () => EndBattle("Đã chạy thoát."));
+            battleMainGrid = CreatePanel(side.transform, "MainGrid", new Vector2(0, 0), new Vector2(1, 0.68f), new Color(0, 0, 0, 0), false);
+            AddAnchoredBtn(battleMainGrid.transform, "Tấn công", new Vector2(0.05f, 0.70f), new Vector2(0.48f, 0.96f), new Color(0.98f, 0.45f, 0.09f, 1f), () => CastAttackOrSkill(null));
+            AddAnchoredBtn(battleMainGrid.transform, "Kỹ năng", new Vector2(0.52f, 0.70f), new Vector2(0.95f, 0.96f), new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenBattleSubPicker("skills"));
+            AddAnchoredBtn(battleMainGrid.transform, "Bắt Pet", new Vector2(0.05f, 0.38f), new Vector2(0.48f, 0.64f), new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenBattleSubPicker("capture"));
+            AddAnchoredBtn(battleMainGrid.transform, "Dùng Thuốc", new Vector2(0.52f, 0.38f), new Vector2(0.95f, 0.64f), new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenBattleSubPicker("heal"));
+            AddAnchoredBtn(battleMainGrid.transform, "Đổi Pet", new Vector2(0.05f, 0.06f), new Vector2(0.48f, 0.32f), new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenBattleSubPicker("switch"));
+            AddAnchoredBtn(battleMainGrid.transform, "Chạy trốn", new Vector2(0.52f, 0.06f), new Vector2(0.95f, 0.32f), new Color(0.28f, 0.16f, 0.14f, 1f), () => EndBattle("Đã chạy thoát."));
+
+            battleSubPanel = CreatePanel(side.transform, "SubPicker", new Vector2(0.05f, 0.04f), new Vector2(0.95f, 0.67f), new Color(0.09f, 0.13f, 0.21f, 1f));
+            AddAnchoredBtn(battleSubPanel.transform, "← Quay lại", new Vector2(0.04f, 0.82f), new Vector2(0.46f, 0.97f), new Color(0.22f, 0.28f, 0.38f, 1f), CloseBattleSubPicker);
+            var subListGo = CreatePanel(battleSubPanel.transform, "SubList", new Vector2(0.03f, 0.03f), new Vector2(0.97f, 0.79f), new Color(0, 0, 0, 0), false);
+            var vSub = subListGo.AddComponent<VerticalLayoutGroup>();
+            vSub.spacing = 6;
+            vSub.childControlHeight = true;
+            vSub.childForceExpandHeight = false;
+            battleSubContent = subListGo.GetComponent<RectTransform>();
+            battleSubPanel.SetActive(false);
         }
 
         private void BuildModalPanel(Transform parent)

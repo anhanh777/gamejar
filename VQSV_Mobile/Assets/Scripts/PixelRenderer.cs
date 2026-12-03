@@ -19,6 +19,31 @@ namespace VQSV
         private static readonly int[] J2ME_TRANS = { 0, 5, 3, 6, 2, 4, 1, 7 };
         private static readonly Dictionary<int, LoadedSprite> spriteCache = new Dictionary<int, LoadedSprite>();
         private static readonly Dictionary<string, Texture2D> frameTexCache = new Dictionary<string, Texture2D>();
+        private static readonly Dictionary<int, Texture2D> itemIconCache = new Dictionary<int, Texture2D>();
+        public static int[,] LastCollisionGrid { get; private set; }
+
+        public static Texture2D CropItemIcon(Texture2D sheet, int iconIdx)
+        {
+            if (sheet == null) return null;
+            int safe = Mathf.Clamp(iconIdx, 0, 55);
+            if (itemIconCache.TryGetValue(safe, out var cached) && cached != null) return cached;
+            int sx = (safe % 8) * 14;
+            int syTop = (safe / 8) * 14;
+            var tex = new Texture2D(14, 14, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            for (int py = 0; py < 14; py++)
+            {
+                for (int px = 0; px < 14; px++)
+                {
+                    Color c = sheet.GetPixel(sx + px, sheet.height - 1 - (syTop + py));
+                    tex.SetPixel(px, 13 - py, c);
+                }
+            }
+            tex.Apply(false);
+            itemIconCache[safe] = tex;
+            return tex;
+        }
 
         public static IEnumerator LoadSprite(GameDataLoader loader, int spriteId, Action<LoadedSprite> callback)
         {
@@ -189,12 +214,26 @@ namespace VQSV
 
             if (mapDict.TryGetValue("layers", out var lObj) && lObj is List<object> layers)
             {
+                LastCollisionGrid = new int[mapH, mapW];
                 for (int layerIdx = 0; layerIdx < layers.Count; layerIdx++)
                 {
-                    // Skip layer 0 collision/attribute layer (水/墙/地)
-                    if (layerIdx == 0) continue;
                     if (!(layers[layerIdx] is Dictionary<string, object> layer)) continue;
                     int lType = GameDataLoader.GetInt(layer, "type");
+
+                    // Record collision/terrain attribute from layer 0 (0=ground, 1=path, 2=wall/water) without drawing it
+                    if (layerIdx == 0)
+                    {
+                        if (layer.TryGetValue("grid", out var cgObj) && cgObj is List<object> cgrid)
+                        {
+                            for (int ty = 0; ty < Math.Min(mapH, cgrid.Count); ty++)
+                            {
+                                if (!(cgrid[ty] is List<object> crow)) continue;
+                                for (int tx = 0; tx < Math.Min(mapW, crow.Count); tx++)
+                                    LastCollisionGrid[ty, tx] = Convert.ToInt32(crow[tx]);
+                            }
+                        }
+                        continue;
+                    }
 
                     if ((lType == 0 || lType == 1) && layer.TryGetValue("grid", out var gObj) && gObj is List<object> grid)
                     {
