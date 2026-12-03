@@ -69,6 +69,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [npcSprite, setNpcSprite] = useState<LoadedSprite | null>(null);
   const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
+  const [skillEffectSprite, setSkillEffectSprite] = useState<LoadedSprite | null>(null);
   const [menuBgImg, setMenuBgImg] = useState<HTMLImageElement | null>(null);
   const [goldImg, setGoldImg] = useState<HTMLImageElement | null>(null);
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
@@ -86,6 +87,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [showBag, setShowBag] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
+  const [showBattleSkills, setShowBattleSkills] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -420,13 +422,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (battleEffect) {
       const s = battleEffect.step;
       if (battleEffect.type === 'attack') {
-        const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
-        if (fireImg) {
-          ctx.drawImage(fireImg, 148, 32, 54, 54);
-        }
-        const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
-        if (starImg && s >= 2) {
-          ctx.drawImage(starImg, 162, 46, 28, 28);
+        if (skillEffectSprite && skillEffectSprite.def.frames && skillEffectSprite.def.frames.length > 0) {
+          const frameCount = skillEffectSprite.def.frames.length;
+          drawSpriteFrame(ctx, skillEffectSprite, s % frameCount, 175, 76);
+        } else {
+          const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
+          if (fireImg) {
+            ctx.drawImage(fireImg, 148, 32, 54, 54);
+          }
+          const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+          if (starImg && s >= 2) {
+            ctx.drawImage(starImg, 162, 46, 28, 28);
+          }
         }
       } else if (battleEffect.type === 'capture') {
         const ballSx = (25 % 8) * 14;
@@ -459,7 +466,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         }
       }
     }
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs, itemSheetImg]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs, itemSheetImg, skillEffectSprite]);
 
   const startWildBattle = useCallback(() => {
     if (mods.pets.length === 0) return;
@@ -655,12 +662,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
   };
 
-  const handleAttack = () => {
+  const handleUseSkill = async (skillId: number, skillName: string, skillPower: number) => {
     if (!battle || battleEffect) return;
+    setShowBattleSkills(false);
+    const fxSprite = await loadFullSprite(186 + skillId);
+    setSkillEffectSprite(fxSprite);
     setBattleEffect({ type: 'attack', step: 0 });
+
     const active = playerSave.party[0];
     const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
-    const dmg = Math.max(12, Math.round((myPet?.atk ?? 20) * 1.2 + Math.random() * 10));
+    const baseAtk = myPet?.atk ?? 20;
+    const dmg = Math.max(
+      14,
+      Math.round((baseAtk * Math.max(50, skillPower)) / 65 + Math.random() * 10)
+    );
     const nextEnemyHp = Math.max(0, battle.enemyHp - dmg);
 
     if (nextEnemyHp === 0) {
@@ -674,7 +689,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setTimeout(() => {
         showToast(`Thắng ${battle.enemyName}! +${rewardGold} Vàng`);
         setBattle(null);
-      }, 650);
+      }, 750);
       return;
     }
 
@@ -686,8 +701,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     setBattle({
       ...battle,
       enemyHp: nextEnemyHp,
-      log: `${myPet?.name || 'Sủng vật'} gây ${dmg} ST! Địch phản công ${enemyDmg} ST.`,
+      log: `${myPet?.name || 'Sủng vật'} dùng ${skillName} gây ${dmg} ST! Địch phản công ${enemyDmg} ST.`,
     });
+  };
+
+  const handleAttack = () => {
+    const active = playerSave.party[0];
+    const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
+    const baseSkillId = Math.min(60, (myPet?.element ?? 0) * 10);
+    handleUseSkill(baseSkillId, 'Đòn đánh thường', 75);
   };
 
   const handleUseItemInBattle = (itemId: number) => {
@@ -1314,10 +1336,61 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                       );
                     })}
                   </div>
+                ) : showBattleSkills ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      maxHeight: 115,
+                      overflowY: 'auto',
+                      background: 'rgba(15,23,42,0.92)',
+                      padding: 6,
+                      borderRadius: 6,
+                      border: '1px solid #f59e0b',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                      <strong>Chọn Kỹ năng ({activePetInfo?.name || 'Pet'}):</strong>
+                      <button
+                        style={{ color: '#fde047', fontSize: 11 }}
+                        onClick={() => setShowBattleSkills(false)}
+                      >
+                        Quay lại
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                      {gameDb.db[1]
+                        .map((row, idx) => ({ row, idx }))
+                        .filter(({ row }) => row[0] === (activePetInfo?.element ?? 0) && row[3] > 0)
+                        .slice(0, 4)
+                        .map(({ row, idx }) => {
+                          const sName = gameDb.chs[row[1]] || `Skill #${idx}`;
+                          return (
+                            <button
+                              key={idx}
+                              className="btn btn-primary"
+                              style={{ padding: '5px 6px', fontSize: 11, justifyContent: 'space-between' }}
+                              onClick={() => handleUseSkill(idx, sName, row[3])}
+                            >
+                              <span>{sName}</span>
+                              <span style={{ opacity: 0.85 }}>{row[3]}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button className="btn btn-primary" style={{ fontSize: 12, padding: '6px' }} onClick={handleAttack}>
                       Tấn công
+                    </button>
+                    <button
+                      className="btn btn-primary"
+                      style={{ fontSize: 12, padding: '6px', background: '#7c3aed' }}
+                      onClick={() => setShowBattleSkills(true)}
+                    >
+                      Kỹ năng
                     </button>
                     <button
                       className="btn btn-secondary"
@@ -1354,9 +1427,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                     </button>
                     <button
                       className="btn btn-danger"
-                      style={{ fontSize: 12, padding: '6px', gridColumn: '1 / -1' }}
+                      style={{ fontSize: 12, padding: '6px' }}
                       onClick={() => {
                         setShowBattleSwitch(false);
+                        setShowBattleSkills(false);
                         setBattle(null);
                       }}
                     >
