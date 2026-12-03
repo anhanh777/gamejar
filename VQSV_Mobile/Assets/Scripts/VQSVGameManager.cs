@@ -23,7 +23,7 @@ namespace VQSV
 
         private GameDataLoader loader;
         private SupabaseService supa;
-        private OnlineRoomService online;
+        private const string LOCAL_SAVE_KEY = "VQSV_OFFLINE_SAVE_V1";
 
         // Player state
         private int mapId = 0;
@@ -55,8 +55,8 @@ namespace VQSV
         private Font uiFont;
         private Canvas rootCanvas;
         private GameObject loginPanel, overworldPanel, battlePanel, modalPanel, npcDialogPanel, battleMainGrid, battleSubPanel;
-        private InputField userInput, passInput, chatInput;
         private Text loginStatusText, hudTitleText, hudGoldText, toastText, battleLogText, enemyInfoText, allyInfoText, npcDialogText;
+        private Button continueBtn;
         private RectTransform mapContainerRect, mapContentRect, playerActorRect, battleSubContent;
         private RawImage mapRawImage, playerRawImage, allyBattleImg, enemyBattleImg, fxBattleImg;
         private Image enemyHpFill, allyHpFill;
@@ -77,7 +77,6 @@ namespace VQSV
 
             loader = gameObject.AddComponent<GameDataLoader>();
             supa = gameObject.AddComponent<SupabaseService>();
-            online = gameObject.AddComponent<OnlineRoomService>();
             uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (uiFont == null) uiFont = Font.CreateDynamicFontFromOSFont("Arial", 20);
 
@@ -97,23 +96,38 @@ namespace VQSV
             }
 
             // Sync latest Web Studio mods from Supabase
-            loginStatusText.text = "Đang đồng bộ dữ liệu từ Web Studio (Supabase)...";
+            yield return SyncModsFromWeb();
+
+            if (!LoadLocalProgress()) ResetNewSave();
+            RefreshTitleButtons();
+            StartCoroutine(AnimLoop());
+        }
+
+        private IEnumerator SyncModsFromWeb()
+        {
+            loginStatusText.text = "Đang đồng bộ dữ liệu từ Web quản trị...";
             yield return supa.FetchModsFromCloud((mods, err) =>
             {
                 if (mods != null)
                 {
                     loader.ApplyCloudMods(mods);
-                    loginStatusText.text = $"Đã đồng bộ ({loader.Pets.Count} Pet, {loader.Items.Count} Vật phẩm). Sẵn sàng!";
+                    loginStatusText.text = $"Đã đồng bộ từ Web ({loader.Pets.Count} Pet, {loader.Items.Count} Vật phẩm).";
                 }
                 else
                 {
-                    loginStatusText.text = "Dùng dữ liệu gốc (chưa xuất bản mod lên Cloud). Sẵn sàng!";
+                    loginStatusText.text = $"Dùng dữ liệu gốc ({loader.Pets.Count} Pet, {loader.Items.Count} Vật phẩm).";
                 }
             });
+        }
 
-            ResetNewSave();
-            StartCoroutine(AnimLoop());
-            StartCoroutine(OnlinePresenceLoop());
+        private void RefreshTitleButtons()
+        {
+            if (continueBtn == null) return;
+            bool hasSave = PlayerPrefs.HasKey(LOCAL_SAVE_KEY);
+            continueBtn.interactable = hasSave;
+            var txt = continueBtn.GetComponentInChildren<Text>();
+            if (txt != null)
+                txt.text = hasSave ? $"Tiếp tục chơi (Map #{mapId} · {gold}G)" : "Tiếp tục chơi (Chưa có Save)";
         }
 
         private void ResetNewSave()
@@ -157,19 +171,6 @@ namespace VQSV
                     }
                 }
                 yield return new WaitForSeconds(0.18f);
-            }
-        }
-
-        private IEnumerator OnlinePresenceLoop()
-        {
-            while (true)
-            {
-                yield return new WaitForSeconds(3f);
-                if (overworldPanel.activeSelf && supa.IsLoggedIn && !inBattle)
-                {
-                    yield return online.SyncPresenceAndFetch(supa, mapId, playerX, playerY, RefreshWorldMarkers);
-                    if (activeModal == "chat") RenderModalContent();
-                }
             }
         }
 
@@ -251,7 +252,7 @@ namespace VQSV
             int titleIdx = 384 + mapId;
             string mapName = (titleIdx >= 0 && titleIdx < loader.Chs.Count) ? loader.Chs[titleIdx] : $"Khu vực #{mapId}";
             hudTitleText.text = $"{mapName} ({playerX},{playerY})";
-            hudGoldText.text = $"{gold}G · {(supa.IsLoggedIn ? "Online: " + supa.Username : "Offline")}";
+            hudGoldText.text = $"{gold}G";
         }
 
         private void UpdateCameraAndPlayerPos()
@@ -285,13 +286,6 @@ namespace VQSV
                 if (n.mapId != mapId) continue;
                 var npcTex = npcSpr != null ? PixelRenderer.RenderSpriteFrameTexture(npcSpr, 0, false, 64) : null;
                 var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale), npcTex, false);
-                dynamicWorldMarkers.Add(m);
-            }
-            foreach (var rp in online.RemotePlayers)
-            {
-                if (rp.mapId != mapId) continue;
-                var rpTex = playerSpr != null ? PixelRenderer.RenderSpriteFrameTexture(playerSpr, 0, false, 64) : null;
-                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale), rpTex, false);
                 dynamicWorldMarkers.Add(m);
             }
         }
@@ -599,17 +593,28 @@ namespace VQSV
             overworldPanel.SetActive(true);
             UpdateHud();
             ShowToast(msg);
-            SaveToCloudIfLoggedIn();
+            SaveLocalProgress(false);
         }
 
-        private void SaveToCloudIfLoggedIn()
+        private void SaveLocalProgress(bool showNotice = true)
         {
-            if (!supa.IsLoggedIn) return;
-            var saveDict = SerializeSave();
-            StartCoroutine(supa.SavePlayerProgress(saveDict, ok =>
+            string json = MiniJson.Serialize(SerializeSave());
+            PlayerPrefs.SetString(LOCAL_SAVE_KEY, json);
+            PlayerPrefs.Save();
+            if (showNotice) ShowToast("Đã lưu tiến trình vào máy!");
+        }
+
+        private bool LoadLocalProgress()
+        {
+            if (!PlayerPrefs.HasKey(LOCAL_SAVE_KEY)) return false;
+            string json = PlayerPrefs.GetString(LOCAL_SAVE_KEY, "");
+            if (string.IsNullOrEmpty(json)) return false;
+            if (MiniJson.Deserialize(json) is Dictionary<string, object> d)
             {
-                if (ok) ShowToast("Đã lưu tiến trình lên Cloud!");
-            }));
+                ApplySave(d);
+                return true;
+            }
+            return false;
         }
 
         private Dictionary<string, object> SerializeSave()
@@ -769,27 +774,14 @@ namespace VQSV
                     }, true);
                 }
             }
-            else if (activeModal == "chat")
+            else if (activeModal == "help")
             {
-                modalTitleText.text = $"Online Map #{mapId} ({online.RemotePlayers.Count + 1} người)";
-                foreach (var msg in online.ChatMessages)
-                    AddModalRow($"{msg.username}: {msg.message}", "", null, false);
-                var row = new GameObject("ChatInputRow");
-                row.transform.SetParent(modalBodyRect, false);
-                row.AddComponent<LayoutElement>().preferredHeight = 46;
-                var hlg = row.AddComponent<HorizontalLayoutGroup>();
-                hlg.spacing = 8;
-                chatInput = CreateInput(row.transform, "Nhập tin nhắn...", false);
-                chatInput.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
-                CreateBtn(row.transform, "Gửi", new Color(0.98f, 0.45f, 0.09f, 1f), () =>
-                {
-                    if (!supa.IsLoggedIn) { ShowToast("Cần đăng nhập để Chat!"); return; }
-                    StartCoroutine(online.SendChatMessage(supa, chatInput.text, () =>
-                    {
-                        chatInput.text = "";
-                        StartCoroutine(online.SyncPresenceAndFetch(supa, mapId, playerX, playerY, RenderModalContent));
-                    }));
-                }).gameObject.AddComponent<LayoutElement>().preferredWidth = 100;
+                modalTitleText.text = "Hướng Dẫn Chơi (Android)";
+                AddModalRow("• Dùng cụm phím D-Pad bên trái (giữ để đi liên tục).", "", null, false);
+                AddModalRow("• Bấm Tương tác (OK) khi đứng cạnh NPC để nói chuyện.", "", null, false);
+                AddModalRow("• Đi vào vòng tròn xanh trên map để sang khu vực mới.", "", null, false);
+                AddModalRow("• Dữ liệu Pet, Vật phẩm, Map tự động đồng bộ từ Web Studio.", "", null, false);
+                AddModalRow("• Tiến trình chơi được lưu trực tiếp trên điện thoại.", "", null, false);
             }
         }
 
@@ -869,7 +861,7 @@ namespace VQSV
 
         private void BuildLoginPanel(Transform parent)
         {
-            loginPanel = CreatePanel(parent, "LoginPanel", Vector2.zero, Vector2.one, new Color(0.05f, 0.08f, 0.15f, 1f));
+            loginPanel = CreatePanel(parent, "LoginPanel", Vector2.zero, Vector2.one, new Color(0.05f, 0.08f, 0.15f, 1f), false);
 
             // Left: Crisp 3:4 menu.png poster (never stretched!)
             var bgFrame = CreatePanel(loginPanel.transform, "PosterFrame", new Vector2(0.04f, 0.08f), new Vector2(0.42f, 0.92f), new Color(0.08f, 0.12f, 0.22f, 0.7f));
@@ -885,61 +877,41 @@ namespace VQSV
             fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             fit.aspectRatio = 0.75f; // 240x320
 
-            // Right: Auth Card
-            var card = CreatePanel(loginPanel.transform, "AuthCard", new Vector2(0.46f, 0.10f), new Vector2(0.95f, 0.90f), new Color(0.08f, 0.12f, 0.22f, 0.96f));
+            // Right: Clean Offline Title Card
+            var card = CreatePanel(loginPanel.transform, "TitleCard", new Vector2(0.46f, 0.10f), new Vector2(0.95f, 0.90f), new Color(0.08f, 0.12f, 0.22f, 0.96f));
             AddOutline(card, new Color(0.96f, 0.62f, 0.04f, 0.85f));
             var vlg = card.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(28, 28, 24, 24);
+            vlg.padding = new RectOffset(32, 32, 28, 28);
             vlg.spacing = 14;
 
-            CreateText(card.transform, "VƯƠNG QUỐC SỦNG VẬT - ANDROID ONLINE", 22, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleCenter)
-                .gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
-            loginStatusText = CreateText(card.transform, "Đang khởi tạo...", 15, Color.cyan, TextAnchor.MiddleCenter);
+            CreateText(card.transform, "VƯƠNG QUỐC SỦNG VẬT", 26, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleCenter)
+                .gameObject.AddComponent<LayoutElement>().preferredHeight = 42;
+            CreateText(card.transform, "Phiên bản Android · Dữ liệu đồng bộ từ Web Studio", 15, new Color(0.73f, 0.78f, 0.85f, 1f), TextAnchor.MiddleCenter)
+                .gameObject.AddComponent<LayoutElement>().preferredHeight = 24;
+            loginStatusText = CreateText(card.transform, "Đang khởi tạo...", 15, new Color(0.58f, 0.80f, 0.73f, 1f), TextAnchor.MiddleCenter);
             loginStatusText.gameObject.AddComponent<LayoutElement>().preferredHeight = 32;
 
-            userInput = CreateInput(card.transform, "Tên tài khoản (vd: anhhung01)", false);
-            userInput.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
-            passInput = CreateInput(card.transform, "Mật khẩu (tối thiểu 6 ký tự)", true);
-            passInput.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
-
-            var btnRow = new GameObject("AuthBtns");
-            btnRow.transform.SetParent(card.transform, false);
-            btnRow.AddComponent<LayoutElement>().preferredHeight = 52;
-            var hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 12;
-
-            CreateBtn(btnRow.transform, "Đăng nhập", new Color(0.98f, 0.45f, 0.09f, 1f), () =>
+            continueBtn = CreateBtn(card.transform, "Tiếp tục chơi", new Color(0.98f, 0.45f, 0.09f, 1f), () =>
             {
-                loginStatusText.text = "Đang đăng nhập...";
-                StartCoroutine(supa.SignIn(userInput.text, passInput.text, (ok, msg) =>
-                {
-                    loginStatusText.text = msg;
-                    if (ok)
-                    {
-                        StartCoroutine(supa.LoadPlayerSave(save =>
-                        {
-                            ApplySave(save);
-                            EnterOverworld();
-                        }));
-                    }
-                }));
+                LoadLocalProgress();
+                EnterOverworld();
             });
-            CreateBtn(btnRow.transform, "Đăng ký", new Color(0.2f, 0.4f, 0.75f, 1f), () =>
-            {
-                loginStatusText.text = "Đang tạo tài khoản...";
-                StartCoroutine(supa.SignUp(userInput.text, passInput.text, (ok, msg) =>
-                {
-                    loginStatusText.text = msg;
-                    if (ok)
-                    {
-                        SaveToCloudIfLoggedIn();
-                        EnterOverworld();
-                    }
-                }));
-            });
+            continueBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 54;
 
-            CreateBtn(card.transform, "Chơi ngay (Chế độ Khách / Offline)", new Color(0.22f, 0.28f, 0.38f, 1f), EnterOverworld)
-                .gameObject.AddComponent<LayoutElement>().preferredHeight = 46;
+            CreateBtn(card.transform, "Chơi mới (Từ đầu)", new Color(0.15f, 0.20f, 0.29f, 1f), () =>
+            {
+                ResetNewSave();
+                SaveLocalProgress(false);
+                EnterOverworld();
+            }).gameObject.AddComponent<LayoutElement>().preferredHeight = 50;
+
+            CreateBtn(card.transform, "Đồng bộ lại dữ liệu từ Web", new Color(0.14f, 0.35f, 0.48f, 1f), () =>
+            {
+                StartCoroutine(SyncModsFromWeb());
+            }).gameObject.AddComponent<LayoutElement>().preferredHeight = 46;
+
+            CreateBtn(card.transform, "Hướng dẫn điều khiển", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("help"))
+                .gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
         }
 
         private void BuildOverworldPanel(Transform parent)
@@ -977,7 +949,14 @@ namespace VQSV
 
             hudGoldText = CreateText(hud.transform, "1500G", 17, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleRight);
             hudGoldText.rectTransform.anchorMin = new Vector2(0.56f, 0);
-            hudGoldText.rectTransform.anchorMax = new Vector2(0.98f, 1);
+            hudGoldText.rectTransform.anchorMax = new Vector2(0.84f, 1);
+            AddAnchoredBtn(hud.transform, "Trang chính", new Vector2(0.86f, 0.14f), new Vector2(0.985f, 0.86f), new Color(0.15f, 0.20f, 0.29f, 1f), () =>
+            {
+                SaveLocalProgress(false);
+                RefreshTitleButtons();
+                overworldPanel.SetActive(false);
+                loginPanel.SetActive(true);
+            });
 
             // Bottom Docked Action Bar (.world-menu style from Web)
             var dock = CreatePanel(overworldPanel.transform, "WorldMenuDock", new Vector2(0, 0), new Vector2(1, 0.105f), new Color(0.06f, 0.10f, 0.16f, 0.96f), false);
@@ -991,11 +970,7 @@ namespace VQSV
             CreateBtn(dockNav.transform, "Sủng vật", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("upgrade"));
             CreateBtn(dockNav.transform, "Cửa hàng", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("shop"));
             CreateBtn(dockNav.transform, "Bản đồ", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("maps"));
-            CreateBtn(dockNav.transform, "Chat & Lưu", new Color(0.15f, 0.20f, 0.29f, 1f), () =>
-            {
-                if (supa.IsLoggedIn) SaveToCloudIfLoggedIn();
-                OpenModal("chat");
-            });
+            CreateBtn(dockNav.transform, "Lưu Game", new Color(0.15f, 0.20f, 0.29f, 1f), () => SaveLocalProgress(true));
 
             // LEFT COMPACT ROUNDED D-PAD (Above the bottom dock!)
             var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.13f), new Vector2(0.18f, 0.43f), new Color(0, 0, 0, 0), false);
@@ -1248,27 +1223,6 @@ namespace VQSV
             var hold = go.AddComponent<TouchHoldButton>();
             hold.onStep = onStep;
             CreateText(go.transform, label, 20, Color.white, TextAnchor.MiddleCenter);
-        }
-
-        private InputField CreateInput(Transform parent, string placeholder, bool password)
-        {
-            var go = new GameObject("Input");
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            img.sprite = UITheme.RoundedSprite;
-            img.type = Image.Type.Sliced;
-            img.color = new Color(0.12f, 0.17f, 0.27f, 1f);
-            AddOutline(go, new Color(0.3f, 0.4f, 0.55f, 0.6f));
-            var inp = go.AddComponent<InputField>();
-            if (password) inp.contentType = InputField.ContentType.Password;
-            var ph = CreateText(go.transform, placeholder, 16, new Color(0.6f, 0.67f, 0.78f, 1f), TextAnchor.MiddleLeft);
-            ph.rectTransform.offsetMin = new Vector2(12, 0);
-            var tx = CreateText(go.transform, "", 16, Color.white, TextAnchor.MiddleLeft);
-            tx.rectTransform.offsetMin = new Vector2(12, 0);
-            tx.supportRichText = false;
-            inp.placeholder = ph;
-            inp.textComponent = tx;
-            return inp;
         }
     }
 }
