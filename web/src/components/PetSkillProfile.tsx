@@ -44,7 +44,8 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
     </div>
     <div className="pet-profile-media-grid">
       <PetProfileMedia spriteId={pet.spriteId} imageUrl={imageSource(mods.customAssets, pet.battleAssetId)}
-        targetSpriteId={opponent.spriteId} targetImageUrl={imageSource(mods.customAssets, opponent.battleAssetId)} effectId={effectId}
+        targetSpriteId={opponent.spriteId} targetImageUrl={imageSource(mods.customAssets, opponent.battleAssetId)}
+        animations={pet.battleAnimations} targetAnimations={opponent.battleAnimations} images={mods.customAssets} effectId={effectId}
         support={row[3] === 0 && row[9] === 1} motion="attack" replay={replay} />
       <div className="pet-profile-stack">
         <strong>{name}</strong>

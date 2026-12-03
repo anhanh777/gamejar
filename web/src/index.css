@@ -325,6 +325,14 @@ summary { cursor: pointer; }
 .artwork-picker-grid img { width: 45px; height: 45px; object-fit: contain; background: #0b1220; border-radius: 5px; }
 .artwork-pages { align-items: center; }
 .asset-tile small { display: block; overflow-wrap: anywhere; }
+.pet-frame-editor { display: grid; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 9px; }
+.pet-catalog-form .pet-frame-editor .file-button { display: inline-flex; }
+.pet-frame-speed input { width: min(100%, 280px); }
+.pet-frame-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.pet-frame-list li { display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); }
+.pet-frame-list img { width: 54px; height: 54px; object-fit: contain; }
+.pet-frame-list span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pet-frame-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }
 .map-studio { display: grid; grid-template-columns: minmax(132px,18%) minmax(0,1fr) minmax(190px,26%); gap: 10px; align-items: start; }

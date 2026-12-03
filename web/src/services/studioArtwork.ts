@@ -1,4 +1,5 @@
 import type { CustomPet, StudioModState } from '../types/game.ts';
+import { battleFrameIds } from './battleAnimation.ts';
 
 export type StudioImages = StudioModState['customAssets'];
 
@@ -15,7 +16,8 @@ export function petPortraitSource(images: StudioImages, pet: CustomPet) {
 
 export function imageReferences(mods: StudioModState, id: string) {
   return [
-    ...mods.pets.filter((pet) => pet.portraitAssetId === id || pet.battleAssetId === id).map((pet) => pet.name),
+    ...mods.pets.filter((pet) => pet.portraitAssetId === id || pet.battleAssetId === id || battleFrameIds(pet.battleAnimations).includes(id))
+      .map((pet) => pet.name),
     ...mods.npcs.filter((npc) => npc.assetId === id).map((npc) => npc.name),
     ...mods.items.filter((item) => item.iconId === id).map((item) => item.name),
   ];
@@ -23,7 +25,7 @@ export function imageReferences(mods: StudioModState, id: string) {
 
 export function referencedArtwork(mods: StudioModState) {
   return [...new Set([
-    ...mods.pets.flatMap((pet) => [pet.portraitAssetId, pet.battleAssetId]),
+    ...mods.pets.flatMap((pet) => [pet.portraitAssetId, pet.battleAssetId, ...battleFrameIds(pet.battleAnimations)]),
     ...mods.npcs.map((npc) => npc.assetId),
   ].filter((id): id is string => id !== undefined))];
 }

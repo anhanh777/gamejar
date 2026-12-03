@@ -11,6 +11,7 @@ import type {
 import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay.ts';
 import { petFieldError } from './petCatalog.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
+import { isBattleAnimations } from './battleAnimation.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -208,6 +209,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
           legacyStorage ? typeof entry[key] === 'number' : isInt(entry[key])) &&
         ['isCustom', 'wild', 'archived'].every((key) => entry[key] === undefined || typeof entry[key] === 'boolean') &&
         ['portraitAssetId', 'battleAssetId'].every((key) => entry[key] === undefined || isText(entry[key]) && entry[key].length > 0) &&
+        (entry.battleAnimations === undefined || isBattleAnimations(entry.battleAnimations)) &&
         ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
         ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&
           Object.entries(entry[key]).every(([id, amount]) => /^(0|[1-9]\d*)$/.test(id) && isInt(amount)))) &&

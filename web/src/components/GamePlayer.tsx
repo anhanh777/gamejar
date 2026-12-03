@@ -34,6 +34,9 @@ import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkil
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
 import { imageSource, petPortraitSource } from '../services/studioArtwork';
+import { clipStepMs, HIT_START_STEP, poseDuringHit } from '../services/battleAnimation';
+import { drawBattleArtwork, loadBattleArtwork } from '../services/battleArtwork';
+import type { BattleArtwork } from '../services/battleArtwork';
 import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { PetRoster } from './PetRoster';
@@ -111,6 +114,7 @@ type BattlePlayback = {
   clip: BattleClip;
   remaining: BattleClip[];
   step: number;
+  startedAt: number;
   ally: PartyPetSlot;
   allyHp: number;
   enemyHp: number;
@@ -169,8 +173,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [tileImages, setTileImages] = useState<HTMLImageElement[]>([]);
   const [playerSprite, setPlayerSprite] = useState<LoadedSprite | null>(null);
   const [npcSprites, setNpcSprites] = useState<Record<string, EntitySprite | null>>({});
-  const [enemySprite, setEnemySprite] = useState<EntitySprite | null>(null);
-  const [myPetSprite, setMyPetSprite] = useState<EntitySprite | null>(null);
+  const [enemySprite, setEnemySprite] = useState<BattleArtwork | null>(null);
+  const [myPetSprite, setMyPetSprite] = useState<BattleArtwork | null>(null);
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
   const [stars, setStars] = useState<HTMLImageElement[]>([]);
   const [battleEffect, setBattleEffect] = useState<BattlePlayback | null>(null);
@@ -188,6 +192,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const visualPet = battleEffect?.ally ?? activePet;
   const visualPetInfo = mods.pets.find((pet) => pet.id === visualPet?.petId);
   const visualHit = battleEffect?.clip.type === 'attack' ? battleEffect.clip.hit : undefined;
+  const enemyPetInfo = mods.pets.find((pet) => pet.id === battle?.enemyPetId);
+  const allyAnimation = visualPetInfo?.battleAnimations;
+  const enemyAnimation = enemyPetInfo?.battleAnimations;
+  const battleStepLength = clipStepMs(visualHit, allyAnimation, enemyAnimation);
   const shownAllyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.allyHp : undefined)
     ?? battleEffect?.allyHp ?? visualPet?.hp ?? 0;
   const shownEnemyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.enemyHp : undefined)
@@ -207,7 +215,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const playBattleClips = (clips: BattleClip[], ally = activePet) => {
     const [clip, ...remaining] = clips;
     if (!clip || !battle || !ally) return false;
-    setBattleEffect({ clip, remaining, step: 0, ally, allyHp: ally.hp, enemyHp: battle.enemyHp });
+    setBattleEffect({ clip, remaining, step: 0, startedAt: performance.now(), ally, allyHp: ally.hp, enemyHp: battle.enemyHp });
     return true;
   };
 
@@ -330,7 +338,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const [clip, ...remaining] = battleEffect.remaining;
       if (clip) {
         const hit = battleEffect.clip.type === 'attack' ? battleEffect.clip.hit : undefined;
-        setBattleEffect({ ...battleEffect, clip, remaining, step: 0,
+        setBattleEffect({ ...battleEffect, clip, remaining, step: 0, startedAt: performance.now(),
           allyHp: hit?.allyHp ?? battleEffect.allyHp, enemyHp: hit?.enemyHp ?? battleEffect.enemyHp });
         return;
       }
@@ -338,9 +346,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const finish = afterBattlePlayback.current;
       afterBattlePlayback.current = undefined;
       finish?.();
-    }, battleEffect.clip.type === 'attack' && battleEffect.clip.hit.delayed ? 115 : 85);
+    }, battleStepLength);
     return () => clearTimeout(id);
-  }, [battleEffect]);
+  }, [battleEffect, battleStepLength]);
 
   useEffect(() => () => {
     clearTimeout(toastTimer.current);
@@ -379,20 +387,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const enemySpriteId = battle?.enemySpriteId;
   const allySpriteId = battle ? visualPetInfo?.spriteId : undefined;
-  const enemyImage = imageSource(mods.customAssets, mods.pets.find((pet) => pet.id === battle?.enemyPetId)?.battleAssetId);
+  const enemyImage = imageSource(mods.customAssets, enemyPetInfo?.battleAssetId);
   const allyImage = imageSource(mods.customAssets, visualPetInfo?.battleAssetId);
   useEffect(() => {
     if (enemySpriteId === undefined) return;
     let active = true;
-    void loadEntitySprite(enemySpriteId, enemyImage).then((sprite) => { if (active) setEnemySprite(sprite); });
+    void loadBattleArtwork(enemySpriteId, enemyImage, enemyAnimation, mods.customAssets).then((sprite) => { if (active) setEnemySprite(sprite); });
     return () => { active = false; };
-  }, [enemySpriteId, enemyImage]);
+  }, [enemySpriteId, enemyImage, enemyAnimation, mods.customAssets]);
   useEffect(() => {
     if (allySpriteId === undefined) return;
     let active = true;
-    void loadEntitySprite(allySpriteId, allyImage).then((sprite) => { if (active) setMyPetSprite(sprite); });
+    void loadBattleArtwork(allySpriteId, allyImage, allyAnimation, mods.customAssets).then((sprite) => { if (active) setMyPetSprite(sprite); });
     return () => { active = false; };
-  }, [allySpriteId, allyImage]);
+  }, [allySpriteId, allyImage, allyAnimation, mods.customAssets]);
 
   // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {
@@ -458,71 +466,83 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!canvas || !battle) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const hasSequence = Boolean(Object.keys(myPetSprite?.poses ?? {}).length || Object.keys(enemySprite?.poses ?? {}).length);
+    let animation = 0;
+    const draw = (now: number) => {
+      const elapsed = battleEffect ? Math.max(0, now - battleEffect.startedAt) : 0;
+      const poseTime = (pose: 'idle' | 'attack' | 'hit') => pose === 'idle' ? now
+        : pose === 'hit' ? Math.max(0, elapsed - battleStepLength * HIT_START_STEP) : elapsed;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    for (const { x, y } of [PLAYER_ANCHOR, ENEMY_ANCHOR]) {
-      ctx.beginPath();
-      ctx.ellipse(x, y + 3, 43, 10, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(7,14,29,0.58)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(187,220,244,0.27)';
-      ctx.stroke();
-    }
-
-    const step = battleEffect?.step ?? 0;
-    const shake = visualHit?.damage && step >= 3 && step <= 7 ? (step % 2 === 0 ? -4 : 4) : 0;
-    const lunge = visualHit && !visualHit.passive && !visualHit.guard && visualHit.skillId === undefined && step <= 5
-      ? Math.round(Math.sin(Math.PI * step / 5) * 22) : 0;
-    if (enemySprite) {
-      const hideForCapture = battleEffect?.clip.type === 'capture' && battleEffect.clip.caught && step >= 6;
-      if (!hideForCapture) {
-        const offset = visualHit?.enemyCast ? -lunge : visualHit?.target === 'enemy' ? shake : 0;
-        drawEntitySprite(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + offset, ENEMY_ANCHOR.y);
+      for (const { x, y } of [PLAYER_ANCHOR, ENEMY_ANCHOR]) {
+        ctx.beginPath();
+        ctx.ellipse(x, y + 3, 43, 10, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(7,14,29,0.58)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(187,220,244,0.27)';
+        ctx.stroke();
       }
-    }
-    if (myPetSprite) {
-      const offset = visualHit?.enemyCast || visualHit?.passive ? visualHit?.target === 'ally' ? shake : 0 : lunge;
-      drawEntitySprite(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + offset, PLAYER_ANCHOR.y, true);
-    }
 
-    // Draw Battle Effects (attack fire, capture ball throw, heal stars)
-    if (battleEffect) {
-      const s = battleEffect.step;
-      if (battleEffect.clip.type === 'attack') {
-        drawBattleHit(ctx, battleEffect.clip.hit, s);
-      } else if (battleEffect.clip.type === 'capture') {
-        const icon = battle.captureIcon ?? 25;
-        const ballSx = (icon % 8) * 14;
-        const ballSy = Math.floor(icon / 8) * 14;
-        if (s <= 5) {
-          const t = s / 5;
-          const bx = PLAYER_ANCHOR.x + (ENEMY_ANCHOR.x - PLAYER_ANCHOR.x) * t;
-          const by = PLAYER_ANCHOR.y - 18 + (ENEMY_ANCHOR.y - PLAYER_ANCHOR.y) * t - Math.sin(t * Math.PI) * 42;
-          if (itemSheetImg) {
-            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, bx - 10, by - 10, 20, 20);
-          }
-        } else {
-          // Impact & capture wobble stars
-          const wobble = s % 2 === 0 ? -4 : 4;
-          if (itemSheetImg) {
-            ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, ENEMY_ANCHOR.x - 10 + wobble, ENEMY_ANCHOR.y - 22, 20, 20);
-          }
-          const spark = stars[s % stars.length];
-          if (spark) {
-            ctx.drawImage(spark, ENEMY_ANCHOR.x - 23, ENEMY_ANCHOR.y - 38, 18, 18);
-            ctx.drawImage(spark, ENEMY_ANCHOR.x + 9, ENEMY_ANCHOR.y - 34, 18, 18);
-          }
-        }
-      } else if (battleEffect.clip.type === 'heal') {
-        const starImg = stars[s % stars.length];
-        if (starImg) {
-          ctx.drawImage(starImg, PLAYER_ANCHOR.x - 15, PLAYER_ANCHOR.y - 18 - s * 3, 24, 24);
-          ctx.drawImage(starImg, PLAYER_ANCHOR.x + 7, PLAYER_ANCHOR.y - 11 - s * 3, 20, 20);
+      const step = battleEffect?.step ?? 0;
+      const shake = visualHit?.damage && step >= 3 && step <= 7 ? (step % 2 === 0 ? -4 : 4) : 0;
+      const lunge = visualHit && !visualHit.passive && !visualHit.guard && visualHit.skillId === undefined && step <= 5
+        ? Math.round(Math.sin(Math.PI * step / 5) * 22) : 0;
+      if (enemySprite) {
+        const hideForCapture = battleEffect?.clip.type === 'capture' && battleEffect.clip.caught && step >= 6;
+        if (!hideForCapture) {
+          const offset = visualHit?.enemyCast ? -lunge : visualHit?.target === 'enemy' ? shake : 0;
+          const pose = poseDuringHit(visualHit, 'enemy', step);
+          drawBattleArtwork(ctx, enemySprite, pose, poseTime(pose), now, animTick % 4, ENEMY_ANCHOR.x + offset, ENEMY_ANCHOR.y);
         }
       }
-    }
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, stars, itemSheetImg]);
+      if (myPetSprite) {
+        const offset = visualHit?.enemyCast || visualHit?.passive ? visualHit?.target === 'ally' ? shake : 0 : lunge;
+        const pose = poseDuringHit(visualHit, 'ally', step);
+        drawBattleArtwork(ctx, myPetSprite, pose, poseTime(pose), now, animTick % 4, PLAYER_ANCHOR.x + offset, PLAYER_ANCHOR.y, true);
+      }
+
+      // Draw Battle Effects (attack fire, capture ball throw, heal stars)
+      if (battleEffect) {
+        const s = battleEffect.step;
+        if (battleEffect.clip.type === 'attack') {
+          drawBattleHit(ctx, battleEffect.clip.hit, s);
+        } else if (battleEffect.clip.type === 'capture') {
+          const icon = battle.captureIcon ?? 25;
+          const ballSx = (icon % 8) * 14;
+          const ballSy = Math.floor(icon / 8) * 14;
+          if (s <= 5) {
+            const t = s / 5;
+            const bx = PLAYER_ANCHOR.x + (ENEMY_ANCHOR.x - PLAYER_ANCHOR.x) * t;
+            const by = PLAYER_ANCHOR.y - 18 + (ENEMY_ANCHOR.y - PLAYER_ANCHOR.y) * t - Math.sin(t * Math.PI) * 42;
+            if (itemSheetImg) {
+              ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, bx - 10, by - 10, 20, 20);
+            }
+          } else {
+            // Impact & capture wobble stars
+            const wobble = s % 2 === 0 ? -4 : 4;
+            if (itemSheetImg) {
+              ctx.drawImage(itemSheetImg, ballSx, ballSy, 14, 14, ENEMY_ANCHOR.x - 10 + wobble, ENEMY_ANCHOR.y - 22, 20, 20);
+            }
+            const spark = stars[s % stars.length];
+            if (spark) {
+              ctx.drawImage(spark, ENEMY_ANCHOR.x - 23, ENEMY_ANCHOR.y - 38, 18, 18);
+              ctx.drawImage(spark, ENEMY_ANCHOR.x + 9, ENEMY_ANCHOR.y - 34, 18, 18);
+            }
+          }
+        } else if (battleEffect.clip.type === 'heal') {
+          const starImg = stars[s % stars.length];
+          if (starImg) {
+            ctx.drawImage(starImg, PLAYER_ANCHOR.x - 15, PLAYER_ANCHOR.y - 18 - s * 3, 24, 24);
+            ctx.drawImage(starImg, PLAYER_ANCHOR.x + 7, PLAYER_ANCHOR.y - 11 - s * 3, 20, 20);
+          }
+        }
+      }
+      if (hasSequence) animation = requestAnimationFrame(draw);
+    };
+    draw(performance.now());
+    return () => cancelAnimationFrame(animation);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg]);
 
   const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;

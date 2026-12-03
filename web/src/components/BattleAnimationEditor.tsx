@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { ArrowLeft, ArrowRight, Trash2, Upload } from 'lucide-react';
+import type { BattleAnimations, BattlePose } from '../types/game';
+import { BATTLE_POSES, DEFAULT_FRAME_MS, MAX_FRAME_MS, MIN_FRAME_MS } from '../services/battleAnimation';
+import { imageSource } from '../services/studioArtwork';
+import type { StudioImages } from '../services/studioArtwork';
+
+interface Props {
+  pose: BattlePose;
+  sequence: NonNullable<BattleAnimations[BattlePose]> | undefined;
+  images: StudioImages;
+  onChange: (frames: string[], frameMs: number) => void;
+  onUpload: (files: File[]) => void;
+  pending: boolean;
+}
+
+export function BattleAnimationEditor({ pose, sequence, images, onChange, onUpload, pending }: Props) {
+  const [existing, setExisting] = useState('');
+  const label = BATTLE_POSES.find(([key]) => key === pose)?.[1] ?? '';
+  const frames = sequence?.frames ?? [];
+  const frameMs = sequence?.frameMs ?? DEFAULT_FRAME_MS;
+  const available = Object.keys(images).filter((id) => imageSource(images, id));
+
+  function move(index: number, offset: -1 | 1) {
+    const ordered = [...frames];
+    const [frame] = ordered.splice(index, 1);
+    ordered.splice(index + offset, 0, frame);
+    onChange(ordered, frameMs);
+  }
+
+  return <section className="pet-frame-editor" aria-label={'Bộ khung hình ' + label}>
+    <h3>Bộ khung hình · {label}</h3>
+    <p className="muted">Tải một ảnh PNG/WebP cho mỗi khung. Dùng cùng kích thước ảnh và đặt chân sủng vật ở cùng vị trí để tránh bị giật.</p>
+    <div className="sheet-actions">
+      <label className="btn btn-primary file-button"><Upload size={16} /> Tải khung hình
+        <input type="file" multiple accept="image/png,image/webp" aria-label={'Tải khung hình · ' + label} disabled={pending}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            if (files.length) onUpload(files);
+          }} />
+      </label>
+      {available.length > 0 && <>
+        <select aria-label="Ảnh trong kho để thêm khung" value={existing} disabled={pending} onChange={(event) => setExisting(event.target.value)}>
+          <option value="">Ảnh trong kho</option>
+          {available.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <button type="button" className="btn btn-secondary" disabled={pending || !available.includes(existing)}
+          onClick={() => onChange([...frames, existing], frameMs)}>Thêm khung</button>
+      </>}
+    </div>
+    {pending && <p role="status">Đang kiểm tra khung hình…</p>}
+    {!frames.length && <p className="muted">Tư thế này sẽ dùng hình chiến đấu mặc định hoặc bộ khung Đứng nếu có.</p>}
+    {frames.length > 0 && <>
+      <label className="pet-frame-speed">Thời gian mỗi khung · {frameMs} ms
+        <input type="range" min={MIN_FRAME_MS} max={MAX_FRAME_MS} step={10} value={frameMs} disabled={pending}
+          onChange={(event) => onChange(frames, Number(event.target.value))} />
+      </label>
+      <ol className="pet-frame-list">
+        {frames.map((id, index) => <li key={id + ':' + index}>
+          <img className="pixel-canvas" src={imageSource(images, id)} alt={'Khung ' + (index + 1)} />
+          <span title={id}>{index + 1}. {id}</span>
+          <div className="pet-frame-controls">
+            <button type="button" className="btn btn-icon" aria-label={'Lùi khung ' + (index + 1)}
+              disabled={pending || index === 0} onClick={() => move(index, -1)}><ArrowLeft size={14} /></button>
+            <button type="button" className="btn btn-icon" aria-label={'Tiến khung ' + (index + 1)}
+              disabled={pending || index === frames.length - 1} onClick={() => move(index, 1)}><ArrowRight size={14} /></button>
+            <button type="button" className="btn btn-icon" aria-label={'Bỏ khung ' + (index + 1)} disabled={pending}
+              onClick={() => onChange(frames.filter((_, row) => row !== index), frameMs)}><Trash2 size={14} /></button>
+          </div>
+        </li>)}
+      </ol>
+    </>}
+  </section>;
+}

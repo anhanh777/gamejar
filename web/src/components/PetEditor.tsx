@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Copy, Eye, EyeOff, Gamepad2, Pencil, Plus, RotateCcw, Save, Search, Trash2, UserPlus, X } from 'lucide-react';
-import type { CustomPet, GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
+import type { BattlePose, CustomPet, GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { PARTY_LIMIT, receivePet, STORAGE_LIMIT } from '../services/gameplay';
 import { nextSpeciesId, PET_ELEMENTS, petFieldError, petReferences } from '../services/petCatalog';
 import { encounterSkills, speciesStarterSkills } from '../services/petSkillbook';
@@ -15,8 +15,10 @@ import { getPetCombatant } from '../services/battleRules';
 import { evolvePet, speciesEvolutions, speciesProfileError } from '../services/petProfile';
 import { ArtworkPicker } from './ArtworkPicker';
 import type { ArtworkChoice } from './ArtworkPicker';
-import { artworkKey, decodeArtwork, draftArtwork, imageSource, petPortraitSource } from '../services/studioArtwork';
+import { artworkKey, decodeArtwork, draftArtwork, imageSource, petPortraitSource, readArtwork } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
+import { BattleAnimationEditor } from './BattleAnimationEditor';
+import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS } from '../services/battleAnimation';
 
 const profileTabs = [
   ['stats', 'Chỉ số'], ['art', 'Hình ảnh'], ['skills', 'Kỹ năng & hiệu ứng'],
@@ -66,8 +68,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const [tab, setTab] = useState<typeof profileTabs[number][0]>('stats');
   const [level, setLevel] = useState(5);
   const [opponentId, setOpponentId] = useState<number>();
-  const [motion, setMotion] = useState<'idle' | 'attack' | 'hit'>('idle');
+  const [motion, setMotion] = useState<BattlePose>('idle');
   const [replay, setReplay] = useState(0);
+  const [loadingFrames, setLoadingFrames] = useState<BattlePose>();
+  const pendingFrames = useRef<AbortController>();
   const [practice, setPractice] = useState<{ id: number; mods: StudioModState; encounter: { petId: number; level: number }; save: PlayerSaveState }>();
   const runCount = useRef(0);
   const arenaRef = useRef<HTMLElement>(null);
@@ -75,7 +79,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     if (practice?.id) arenaRef.current?.scrollIntoView({ block: 'nearest' });
   }, [practice?.id]);
   const pendingSave = useRef<AbortController>();
-  useEffect(() => () => pendingSave.current?.abort(), []);
+  useEffect(() => () => { pendingSave.current?.abort(); pendingFrames.current?.abort(); }, []);
 
   const filtered = mods.pets.filter((pet) =>
     pet.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')) &&
@@ -95,7 +99,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const availableImages = { ...mods.customAssets, ...draft?.images };
   const petSpriteNames = new Map(originals.map((entry) => [entry.spriteId, entry.name]));
   const profileMods = profile ? { ...mods, customAssets: { ...mods.customAssets,
-    ...draftArtwork(draft?.images ?? {}, [profile.portraitAssetId, profile.battleAssetId]) }, pets: mods.pets.some((pet) => pet.id === profile.id)
+    ...draftArtwork(draft?.images ?? {}, [profile.portraitAssetId, profile.battleAssetId, ...battleFrameIds(profile.battleAnimations)]) }, pets: mods.pets.some((pet) => pet.id === profile.id)
     ? mods.pets.map((pet) => pet.id === profile.id ? profile : pet) : [profile, ...mods.pets] } : mods;
   const changeProfile = (change: Partial<CustomPet>) => setDraft((current) => current
     ? { ...current, base: { ...current.base, ...change } } : undefined);
@@ -115,6 +119,49 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     });
   }
   const artworkPending = (pending: boolean) => setPendingArtwork((count) => count + (pending ? 1 : -1));
+
+  function changeSequence(pose: BattlePose, frames: string[], frameMs: number) {
+    setDraft((current) => {
+      if (!current) return current;
+      const battleAnimations = { ...current.base.battleAnimations };
+      if (frames.length) battleAnimations[pose] = { frames, frameMs };
+      else delete battleAnimations[pose];
+      return { ...current, base: { ...current.base, battleAnimations } };
+    });
+  }
+
+  async function uploadFrames(pose: BattlePose, files: File[]) {
+    if (!draft || loadingFrames || busy) return;
+    const request = new AbortController();
+    pendingFrames.current = request;
+    setLoadingFrames(pose);
+    setMessage('');
+    try {
+      const uploads = await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) })));
+      if (request.signal.aborted) return;
+      setDraft((current) => {
+        if (!current) return current;
+        const images: StudioImages = Object.assign(Object.create(null), current.images);
+        const names: StudioImages = Object.assign(Object.create(null), mods.customAssets, images);
+        const battleAnimations = { ...current.base.battleAnimations };
+        const previous = battleAnimations[pose];
+        const frames = [...(previous?.frames ?? [])];
+        for (const upload of uploads) {
+          const id = artworkKey(upload.name, names);
+          images[id] = upload.data;
+          names[id] = upload.data;
+          frames.push(id);
+        }
+        battleAnimations[pose] = { frames, frameMs: previous?.frameMs ?? DEFAULT_FRAME_MS };
+        return { ...current, images, base: { ...current.base, battleAnimations } };
+      });
+      setReplay((previous) => previous + 1);
+    } catch (error) {
+      if (!request.signal.aborted) setMessage(error instanceof Error ? error.message : 'Không tải được bộ khung hình.');
+    } finally {
+      if (!request.signal.aborted) setLoadingFrames(undefined);
+    }
+  }
   const selectProfile = (id: number, keepTab = true) => {
     setSelectedId(id);
     setSearch('');
@@ -152,7 +199,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   }
 
   async function applyProfile(practiceMode: boolean, skillId?: number, targetId?: number) {
-    if (!profile || busy || pendingArtwork || (practiceMode && !opponent)) return;
+    if (!profile || busy || loadingFrames || pendingArtwork || (practiceMode && !opponent)) return;
     const error = petFieldError(profile) ?? speciesProfileError(gameDb, profileMods, profile);
     if (error) return setMessage(error);
     if (owned && draft && profile.element !== draft.base.element) return setMessage('Loài đang được nuôi nên hệ được khóa.');
@@ -161,7 +208,8 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     setBusy(true);
     try {
       const spriteIds = [...new Set([profile.spriteId, profile.portraitSpriteId ?? profile.spriteId])];
-      const uploaded = [...new Set([profile.portraitAssetId, profile.battleAssetId])].filter((id): id is string => id !== undefined);
+      const uploaded = [...new Set([profile.portraitAssetId, profile.battleAssetId, ...battleFrameIds(profile.battleAnimations)])]
+        .filter((id): id is string => id !== undefined);
       const artwork = await Promise.all([...spriteIds.map(hasSpriteArtwork), ...uploaded.map(async (id) => {
         const url = imageSource(profileMods.customAssets, id);
         return Boolean(url && await decodeArtwork(url));
@@ -280,7 +328,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             </div>
           </div>
           <div className="sheet-actions">
-            <button type="button" className="btn btn-secondary" disabled={busy || pendingArtwork > 0} onClick={() => void applyProfile(true)}>
+            <button type="button" className="btn btn-secondary" disabled={busy || !!loadingFrames || pendingArtwork > 0} onClick={() => void applyProfile(true)}>
               <Gamepad2 size={16} /> {draft ? 'Chơi thử bản nháp' : 'Chơi thử'}
             </button>
             {!draft && <button className="btn btn-primary" disabled={busy}
@@ -332,10 +380,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 <div><h3>Chân dung đội hình</h3>{previewId !== undefined && Number.isSafeInteger(previewId) &&
                   <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
-                  motion={motion} replay={replay} />
+                  animations={profile.battleAnimations} images={profileMods.customAssets} motion={motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
-                {([['idle', 'Đứng'], ['attack', 'Ra đòn'], ['hit', 'Trúng đòn']] as const).map(([key, label]) =>
+                {BATTLE_POSES.map(([key, label]) =>
                   <button type="button" key={key} className="btn btn-secondary" aria-pressed={motion === key}
                     onClick={() => { setMotion(key); setReplay(replay + 1); }}>{label}</button>)}
               </div>
@@ -346,9 +394,12 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 <ArtworkPicker label="Hình chiến đấu" spriteId={profile.spriteId} assetId={profile.battleAssetId}
                   images={availableImages} names={petSpriteNames} resetLabel="Dùng sprite JAR" onPendingChange={artworkPending}
                   onChange={(choice) => chooseArtwork('battle', choice)} />
-                <p className="muted">PNG/WebP tải lên dùng làm ảnh tĩnh. Sprite JAR có sẵn khung hình chuyển động.</p>
+                <BattleAnimationEditor key={motion} pose={motion} sequence={profile.battleAnimations?.[motion]}
+                  images={availableImages} pending={Boolean(loadingFrames)} onChange={(frames, frameMs) => changeSequence(motion, frames, frameMs)}
+                  onUpload={(files) => void uploadFrames(motion, files)} />
               </> : <p className="muted">Chân dung {profile.portraitAssetId ?? (profile.portraitSpriteId === undefined ? 'theo ảnh chiến đấu' : '#' + profile.portraitSpriteId)}
-                {' · '} Hình chiến đấu {profile.battleAssetId ?? '#' + profile.spriteId}</p>}
+                {' · '} Hình chiến đấu {profile.battleAssetId ?? '#' + profile.spriteId}
+                {' · '}{BATTLE_POSES.map(([key, label]) => label + ' ' + (profile.battleAnimations?.[key]?.frames.length ?? 0)).join(' · ')}</p>}
             </div>}
             {tab === 'skills' && opponent && <PetSkillProfile key={profile.id + ':' + profile.element}
               gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level}
@@ -380,9 +431,9 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             </div>}
           </fieldset>
           {draft && <div className="sheet-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy || pendingArtwork > 0}><Save size={16} /> {busy ? 'Đang kiểm tra…' : 'Lưu hồ sơ'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy || !!loadingFrames || pendingArtwork > 0}><Save size={16} /> {busy ? 'Đang kiểm tra…' : 'Lưu hồ sơ'}</button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
-              setDraft(undefined); setMessage(''); setPractice(undefined);
+              pendingFrames.current?.abort(); setLoadingFrames(undefined); setDraft(undefined); setMessage(''); setPractice(undefined);
             }}><X size={16} /> Hủy bản nháp</button>
           </div>}
         </form>
