@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, BookOpen, LockKeyhole } from 'lucide-react';
-import type { CustomPet, GameDatabase, PartyPetSlot } from '../types/game';
+import type { CustomPet, GameDatabase, PartyPetSlot, StudioModState } from '../types/game';
 import { learnedPetSkills, learnPetSkill, movePetSkill, PET_SKILL_LIMIT, skillCapacityAt, speciesSkills } from '../services/petSkillbook';
 import { SkillThumbnail } from './BattleMoveBar';
+import { imageSource } from '../services/studioArtwork';
 
-export function PetSkillbook({ gameDb, pet, slot, editable, onChange }: {
-  gameDb: GameDatabase; pet?: CustomPet; slot: PartyPetSlot; editable: boolean; onChange: (next: PartyPetSlot) => void;
+export function PetSkillbook({ gameDb, mods, pet, slot, editable, onChange }: {
+  gameDb: GameDatabase; mods: StudioModState; pet?: CustomPet; slot: PartyPetSlot; editable: boolean; onChange: (next: PartyPetSlot) => void;
 }) {
   const [replacement, setReplacement] = useState<{ incoming: number; outgoing: number }>();
   const learned = learnedPetSkills(gameDb, pet, slot);
@@ -22,7 +23,7 @@ export function PetSkillbook({ gameDb, pet, slot, editable, onChange }: {
     {learned.length > 0 && <ol className="learned-skills" aria-label="Chiêu đã học">
       {learned.map(({ id, name, row, remaining }, index) => <li key={id} className="pet-skill-row">
         <span className="skill-slot-number" aria-label={`Ô ${index + 1}`}>{index + 1}</span>
-        <SkillThumbnail id={id} />
+        <SkillThumbnail id={id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
         <span className="pet-skill-name"><strong>{name}</strong><small>{remaining}/{row[5]} lượt</small></span>
         {editable && <div className="pet-skill-actions">
           {([-1, 1] as const).map((direction) => {
@@ -47,7 +48,7 @@ export function PetSkillbook({ gameDb, pet, slot, editable, onChange }: {
         const canSwap = Boolean(legacy && replaceable.length);
         return <div key={id} className="learnable-skill">
           <div className="pet-skill-row">
-            <SkillThumbnail id={id} />
+            <SkillThumbnail id={id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
             <span className="pet-skill-name"><strong>{name}</strong><small>{legacy
               ? `Chiêu từ save cũ · ${Math.max(0, row[5] - (slot.skillUses?.[id] ?? 0))}/${row[5]} lượt`
               : requiredLevel === undefined ? 'Dòng này không học được' : `Cấp ${requiredLevel} · ${row[5]} lượt`}</small></span>

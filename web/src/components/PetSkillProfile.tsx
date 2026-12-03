@@ -7,6 +7,7 @@ import { speciesSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { SkillThumbnail } from './BattleMoveBar';
 import { PetProfileMedia } from './PetProfileMedia';
 import { imageSource } from '../services/studioArtwork';
+import { skillEffectVisualId } from '../services/skillArtwork';
 
 interface PetSkillProfileProps {
   gameDb: GameDatabase;
@@ -16,9 +17,10 @@ interface PetSkillProfileProps {
   level: number;
   onChange?: (change: Partial<CustomPet>) => void;
   onTest: (skillId: number) => void;
+  onOpenSkill?: (skillId: number) => void;
 }
 
-export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, onTest }: PetSkillProfileProps) {
+export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, onTest, onOpenSkill }: PetSkillProfileProps) {
   const [selectedId, setSelectedId] = useState<number>();
   const [replay, setReplay] = useState(0);
   const skills = speciesSkills(gameDb, pet);
@@ -30,7 +32,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
   const enemyHp = Math.max(40, Math.round(opponent.hp * level / 10));
   const target = getPetCombatant(gameDb, mods, { petId: opponent.id, level, hp: enemyHp, maxHp: enemyHp, exp: 0 });
   const damage = previewSkillDamage(actor, target, skill);
-  const effectId = pet.skillEffects?.[id] ?? id;
+  const effectId = skillEffectVisualId(id, pet);
   const usingEffect = mods.pets.filter((entry) => entry.id !== pet.id && speciesSkills(gameDb, entry)
     .some((entrySkill) => (entry.skillEffects?.[entrySkill.id] ?? entrySkill.id) === effectId)).length;
 
@@ -38,7 +40,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
     <div className="pet-skill-options" role="group" aria-label="Kỹ năng theo hệ">
       {skills.map((entry) => <button type="button" key={entry.id} className="btn btn-secondary"
         aria-pressed={id === entry.id} onClick={() => setSelectedId(entry.id)}>
-        <SkillThumbnail id={entry.id} />
+        <SkillThumbnail id={entry.id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[entry.id]?.iconAssetId)} />
         <span>{entry.name}<small>{entry.id === starter ? 'Khởi đầu' : entry.requiredLevel ? 'Cấp ' + entry.requiredLevel : 'Tắt học mới'}</small></span>
       </button>)}
     </div>
@@ -46,6 +48,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
       <PetProfileMedia spriteId={pet.spriteId} imageUrl={imageSource(mods.customAssets, pet.battleAssetId)}
         targetSpriteId={opponent.spriteId} targetImageUrl={imageSource(mods.customAssets, opponent.battleAssetId)}
         animations={pet.battleAnimations} targetAnimations={opponent.battleAnimations} images={mods.customAssets} effectId={effectId}
+        videoEffect={mods.skillArtwork?.[effectId]?.effect}
         support={row[3] === 0 && row[9] === 1} motion="attack" replay={replay} />
       <div className="pet-profile-stack">
         <strong>{name}</strong>
@@ -54,6 +57,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
         <div className="sheet-actions">
           <button type="button" className="btn btn-secondary" onClick={() => setReplay(replay + 1)}><Sparkles size={16} /> Xem lại hiệu ứng</button>
           <button type="button" className="btn btn-primary" onClick={() => onTest(id)}><Play size={16} /> Thử chiêu trong trận</button>
+          {onOpenSkill && <button type="button" className="btn btn-secondary" onClick={() => onOpenSkill(id)}>Mở trong Kho Kỹ năng</button>}
         </div>
       </div>
     </div>
@@ -78,7 +82,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
         else next[id] = Number(event.target.value);
         onChange({ skillEffects: next });
       }}>
-        <option value="">Hiệu ứng gốc của chiêu</option>
+        <option value="">Theo Kho Kỹ năng</option>
         {gameDb.db[1].map((entry, index) => <option value={index} key={index}>{gameDb.chs[entry[1]]}</option>)}
       </select></label>
     </div>}

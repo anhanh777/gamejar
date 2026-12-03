@@ -38,6 +38,9 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     setBusy(true);
     try {
       const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
+      if (Object.keys(next.skillArtwork ?? {}).some((id) => !gameDb.db[1][Number(id)])) {
+        throw new Error('Gói mod gán hình ảnh cho mã kỹ năng không có trong JAR.');
+      }
       const originalCount = gameDb.db[0].length;
       if (next.pets.filter((pet) => pet.id < originalCount).length !== originalCount) {
         throw new Error('Gói mod phải có đủ các loài gốc trong JAR.');

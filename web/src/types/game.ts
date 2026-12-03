@@ -2,6 +2,7 @@ export type StudioTab =
   | 'player'
   | 'items'
   | 'pets'
+  | 'skills'
   | 'maps'
   | 'scripts'
   | 'assets'
@@ -188,7 +189,21 @@ export interface StudioModState {
   editedMaps: Record<number, GameMap>;
   editedDialogs: Record<number, string[]>;
   customAssets: Record<string, string>; // key -> dataURL
+  skillArtwork?: Record<number, SkillArtwork>;
   itemSchema?: 2;
   nextPetId?: number;
   deletedPetIds?: number[];
+}
+
+export type SkillEffectPlacement = 'caster' | 'projectile' | 'target';
+
+export interface SkillVideoEffect {
+  frames: string[];
+  frameMs: number;
+  placement: SkillEffectPlacement;
+}
+
+export interface SkillArtwork {
+  iconAssetId?: string;
+  effect?: SkillVideoEffect;
 }

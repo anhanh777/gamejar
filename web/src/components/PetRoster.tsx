@@ -179,7 +179,7 @@ export function PetRoster({ gameDb, mods, playerSave, onUpdateSave, onToast }: {
         </details>
         <details className="pet-profile-section" key={`${selected.instanceId}-skills`}>
           <summary><Zap size={16} aria-hidden="true" /> Kỹ năng</summary>
-          <PetSkillbook gameDb={gameDb} pet={pet} slot={selected} editable={inParty} onChange={(next) => {
+          <PetSkillbook gameDb={gameDb} mods={mods} pet={pet} slot={selected} editable={inParty} onChange={(next) => {
             onUpdateSave({ ...playerSave, party: playerSave.party.map((entry) => entry.instanceId === next.instanceId ? next : entry) });
           }} />
         </details>

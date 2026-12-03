@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
-import type { BattlePose } from '../types/game';
 import { MAX_VIDEO_FRAMES, videoDuration, videoFramePlan } from '../services/videoFrames';
 import type { VideoFrameOptions } from '../services/videoFrames';
 
 interface Props {
   label: string;
-  pose: BattlePose;
+  loop?: boolean;
   pending: boolean;
   hasFrames: boolean;
   onExtract: (file: File, options: VideoFrameOptions) => Promise<boolean>;
 }
 
-export function BattleVideoImport({ label, pose, pending, hasFrames, onExtract }: Props) {
+export function BattleVideoImport({ label, loop = false, pending, hasFrames, onExtract }: Props) {
   const [file, setFile] = useState<File>();
   const [url, setUrl] = useState<string>();
   const [duration, setDuration] = useState<number>();
@@ -57,7 +56,7 @@ export function BattleVideoImport({ label, pose, pending, hasFrames, onExtract }
   async function extract() {
     if (!file || duration === undefined || pending) return;
     const options = { start: Number(start), end: Number(end), count: Number(count),
-      loop: pose === 'idle', removeDarkBackground };
+      loop, removeDarkBackground };
     try {
       videoFramePlan(duration, options);
       setError('');

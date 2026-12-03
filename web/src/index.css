@@ -340,6 +340,11 @@ summary { cursor: pointer; }
 .battle-video-import video { width: min(100%, 440px); max-height: 250px; background: #0b1220; border-radius: 6px; }
 .battle-video-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: 8px; }
 .battle-video-fields input { min-width: 0; width: 100%; }
+.skill-thumbnail { display: block; object-fit: contain; flex-shrink: 0; }
+.skill-library-fields label { display: grid; gap: 5px; min-width: 0; }
+.skill-library-details .search-field input, .skill-library-fields input, .skill-library-fields select { min-width: 0; width: 100%; }
+.skill-library-details .sheet-actions > select { min-width: 0; max-width: 100%; }
+.skill-library-details .battle-video-check { display: flex; align-items: center; gap: 6px; }
 .pet-catalog-form .battle-video-import .battle-video-check { display: flex; align-items: center; gap: 6px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }

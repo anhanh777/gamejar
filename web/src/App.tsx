@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
+import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
 import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
@@ -13,6 +13,7 @@ import { MapEditor } from './components/MapEditor';
 import { ScriptEditor } from './components/ScriptEditor';
 import { AssetManager } from './components/AssetManager';
 import { DataManager } from './components/DataManager';
+import { SkillLibrary } from './components/SkillLibrary';
 import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
 import type { StudioImages } from './services/studioArtwork';
 
@@ -20,6 +21,7 @@ const WORKSPACE_TABS = [
   { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
   { id: 'items', label: 'Vật phẩm', icon: Package },
   { id: 'pets', label: 'Sủng vật', icon: Flame },
+  { id: 'skills', label: 'Kho Kỹ năng', icon: BookOpen },
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
   { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
@@ -35,6 +37,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
   const [studioTab, setStudioTab] = useState<StudioTab>('items');
   const [studioMap, setStudioMap] = useState(0);
+  const [studioSkill, setStudioSkill] = useState(0);
   const [practiceSave, setPracticeSave] = useState<PlayerSaveState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [npcPractice, setNpcPractice] = useState<{ id: number; mods: StudioModState; save: PlayerSaveState }>();
@@ -168,7 +171,11 @@ export function App() {
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
-              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} />}
+              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} onOpenSkill={(id) => {
+                setStudioSkill(id); setStudioTab('skills'); setActiveTab('skills');
+              }} />}
+            {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
+              onSelect={setStudioSkill} onSave={handleUpdateMods} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}

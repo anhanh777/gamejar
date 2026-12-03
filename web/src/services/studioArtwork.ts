@@ -1,5 +1,6 @@
 import type { BattlePose, CustomPet, StudioModState } from '../types/game.ts';
 import { battleFrameIds } from './battleAnimation.ts';
+import { skillArtworkIds } from './skillArtwork.ts';
 
 export type StudioImages = StudioModState['customAssets'];
 export type PetArtworkSlot = 'portrait' | 'battle' | { pose: BattlePose; index: number };
@@ -41,6 +42,8 @@ export function imageReferences(mods: StudioModState, id: string) {
       .map((pet) => pet.name),
     ...mods.npcs.filter((npc) => npc.assetId === id).map((npc) => npc.name),
     ...mods.items.filter((item) => item.iconId === id).map((item) => item.name),
+    ...Object.entries(mods.skillArtwork ?? {}).filter(([, art]) => skillArtworkIds(art).includes(id))
+      .map(([skillId]) => 'Kỹ năng #' + skillId),
   ];
 }
 
@@ -48,6 +51,7 @@ export function referencedArtwork(mods: StudioModState) {
   return [...new Set([
     ...mods.pets.flatMap((pet) => [pet.portraitAssetId, pet.battleAssetId, ...battleFrameIds(pet.battleAnimations)]),
     ...mods.npcs.map((npc) => npc.assetId),
+    ...Object.values(mods.skillArtwork ?? {}).flatMap(skillArtworkIds),
   ].filter((id): id is string => id !== undefined))];
 }
 

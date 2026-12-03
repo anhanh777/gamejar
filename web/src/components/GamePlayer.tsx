@@ -43,6 +43,8 @@ import { PetRoster } from './PetRoster';
 import { SpritePreview } from './SpritePreview';
 import { BattleMove, BattleMoveBar } from './BattleMoveBar';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
+import { skillEffectVisualId, skillVideoLength } from '../services/skillArtwork';
+import { drawSkillVideo, loadedSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
 import { advanceCombatant, blocksBattleAction, findStatus, getPetCombatant, previewSkillDamage,
   resolveBattleSkill, statusName, type BattleStatus, type Combatant } from '../services/battleRules';
 
@@ -195,7 +197,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const enemyPetInfo = mods.pets.find((pet) => pet.id === battle?.enemyPetId);
   const allyAnimation = visualPetInfo?.battleAnimations;
   const enemyAnimation = enemyPetInfo?.battleAnimations;
-  const battleStepLength = clipStepMs(visualHit, allyAnimation, enemyAnimation);
+  const videoId = visualHit?.effectId ?? visualHit?.skillId;
+  const videoEffect = videoId === undefined ? undefined : mods.skillArtwork?.[videoId]?.effect;
+  const battleStepLength = Math.max(clipStepMs(visualHit, allyAnimation, enemyAnimation), Math.ceil(skillVideoLength(videoEffect) / 10));
   const shownAllyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.allyHp : undefined)
     ?? battleEffect?.allyHp ?? visualPet?.hp ?? 0;
   const shownEnemyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.enemyHp : undefined)
@@ -350,6 +354,24 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => clearTimeout(id);
   }, [battleEffect, battleStepLength]);
 
+  const enemySkillIds = battle?.enemyLearnedSkillIds;
+  useEffect(() => {
+    if (!enemySkillIds || !mods.skillArtwork) return;
+    const ids = [
+      ...enemySkillIds.map((id) => skillEffectVisualId(id, enemyPetInfo)),
+      ...(activePet?.learnedSkillIds ?? (activePetInfo ? [activePetInfo.starterSkillId ?? activePetInfo.element * 10] : []))
+        .map((id) => skillEffectVisualId(id, activePetInfo)),
+    ];
+    for (const id of new Set(ids)) {
+      const effect = mods.skillArtwork[id]?.effect;
+      if (effect) void loadSkillVideo(effect, mods.customAssets);
+    }
+  }, [enemySkillIds, activePet?.learnedSkillIds, activePetInfo, enemyPetInfo, mods.skillArtwork, mods.customAssets]);
+
+  useEffect(() => {
+    if (videoEffect) void loadSkillVideo(videoEffect, mods.customAssets);
+  }, [videoEffect, mods.customAssets]);
+
   useEffect(() => () => {
     clearTimeout(toastTimer.current);
   }, []);
@@ -466,7 +488,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!canvas || !battle) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const hasSequence = Boolean(Object.keys(myPetSprite?.poses ?? {}).length || Object.keys(enemySprite?.poses ?? {}).length);
+    const hasSequence = Boolean(videoEffect || Object.keys(myPetSprite?.poses ?? {}).length || Object.keys(enemySprite?.poses ?? {}).length);
     let animation = 0;
     const draw = (now: number) => {
       const elapsed = battleEffect ? Math.max(0, now - battleEffect.startedAt) : 0;
@@ -506,7 +528,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (battleEffect) {
         const s = battleEffect.step;
         if (battleEffect.clip.type === 'attack') {
-          drawBattleHit(ctx, battleEffect.clip.hit, s);
+          const hit = battleEffect.clip.hit;
+          const video = videoEffect && loadedSkillVideo(videoEffect, mods.customAssets);
+          if (videoEffect && video) {
+            drawSkillVideo(ctx, videoEffect, video, elapsed, hit.enemyCast ? ENEMY_ANCHOR : PLAYER_ANCHOR,
+              hit.enemyCast ? PLAYER_ANCHOR : ENEMY_ANCHOR);
+          }
+          drawBattleHit(ctx, hit, s, !video);
         } else if (battleEffect.clip.type === 'capture') {
           const icon = battle.captureIcon ?? 25;
           const ballSx = (icon % 8) * 14;
@@ -542,7 +570,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     draw(performance.now());
     return () => cancelAnimationFrame(animation);
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg, videoEffect, mods.customAssets]);
 
   const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
@@ -858,7 +886,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const caster = enemyCast ? mods.pets.find((pet) => pet.id === battle?.enemyPetId) : activePetInfo;
     return {
       target: support === enemyCast ? 'enemy' : 'ally',
-      skillId: skill?.id, effectId: skill && caster?.skillEffects?.[skill.id], enemyCast,
+      skillId: skill?.id, effectId: skill && skillEffectVisualId(skill.id, caster), enemyCast,
       guard: support,
       damage: first.result.damage + (repeated?.result.damage ?? 0),
       missed: first.result.missed && (!repeated || repeated.result.missed),
@@ -1089,7 +1117,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     { name: 'Đánh thường', damage: previewSkillDamage(allyPreview, enemyPreview), detail: 'Sát thương cơ bản trước né và chí mạng.' },
     ...battleSkills.map(({ row, id, name, remaining }) => {
       return {
-        id, name, guard: row[3] === 0,
+        id, name, guard: row[3] === 0, iconUrl: imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId),
         damage: previewSkillDamage(allyPreview, enemyPreview, { id, row }),
         detail: describeSkill(gameDb, { id, row }, allyPreview, enemyPreview), remaining,
       };
@@ -1443,14 +1471,15 @@ function mapCameraOffset(player: number, mapSize: number, viewSize: number, tile
     : Math.max(0, Math.min(mapSize - viewSize, player * tileSize + tileSize / 2 - viewSize / 2)));
 }
 
-function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, effectId, status, enemyCast, passive }: BattleHit, step: number) {
+function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, effectId, status, enemyCast, passive }: BattleHit,
+  step: number, useOriginalEffect: boolean) {
   const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
   ctx.save();
   ctx.strokeStyle = '#d7efff';
   if (skillId !== undefined) {
     const from = enemyCast ? ENEMY_ANCHOR : PLAYER_ANCHOR;
     const to = enemyCast ? PLAYER_ANCHOR : ENEMY_ANCHOR;
-    drawSkillEffect(ctx, effectId ?? skillId, from, to, step / 9, Boolean(guard));
+    if (useOriginalEffect) drawSkillEffect(ctx, effectId ?? skillId, from, to, step / 9, Boolean(guard));
   } else if (!passive && step >= 2 && step <= 6) {
     ctx.globalAlpha = 1 - (step - 2) * 0.15;
     ctx.lineWidth = 4;

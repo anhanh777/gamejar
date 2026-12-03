@@ -4,6 +4,7 @@ import { drawSkillIcon, loadSkillArt } from '../services/skillEffects';
 
 export interface BattleMove {
   id?: number;
+  iconUrl?: string;
   name: string;
   damage: number;
   detail: string;
@@ -47,7 +48,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
               onAttack(move.id);
             }}>
             <span className="battle-move-image">
-              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <SkillThumbnail id={move.id} />}
+              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <SkillThumbnail id={move.id} imageUrl={move.iconUrl} />}
             </span>
             <strong>{move.name}</strong>
             <small className="battle-move-charge" aria-hidden="true">{move.remaining ?? '∞'}</small>
@@ -60,7 +61,9 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
   </div>;
 }
 
-export function SkillThumbnail({ id }: { id: number }) {
+export function SkillThumbnail({ id, imageUrl }: { id: number; imageUrl?: string }) {
+  const [failed, setFailed] = useState<string>();
+  const custom = Boolean(imageUrl && imageUrl !== failed);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = ref.current?.getContext('2d');
@@ -73,6 +76,8 @@ export function SkillThumbnail({ id }: { id: number }) {
       drawSkillIcon(context, id, sprite);
     });
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, custom]);
+  if (custom) return <img src={imageUrl} className="skill-thumbnail pixel-canvas" width={32} height={32} alt=""
+    onError={() => setFailed(imageUrl)} />;
   return <canvas ref={ref} width={32} height={32} className="pixel-canvas" aria-hidden="true" />;
 }

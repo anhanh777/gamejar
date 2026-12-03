@@ -44,7 +44,7 @@ export function BattleAnimationEditor({ pose, sequence, images, onChange, onUplo
             if (files.length) onUpload(files);
           }} />
       </label>
-      <BattleVideoImport label={label} pose={pose} pending={pending} hasFrames={frames.length > 0} onExtract={onVideoUpload} />
+      <BattleVideoImport label={label} loop={pose === 'idle'} pending={pending} hasFrames={frames.length > 0} onExtract={onVideoUpload} />
       {available.length > 0 && <>
         <select aria-label="Ảnh trong kho để thêm khung" value={existing} disabled={pending} onChange={(event) => setExisting(event.target.value)}>
           <option value="">Ảnh trong kho</option>

@@ -11,6 +11,7 @@ import type {
 import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay.ts';
 import { petFieldError } from './petCatalog.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
+import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations } from './battleAnimation.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
@@ -235,7 +236,8 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
           (layer.objects === undefined || listOf(layer.objects, (object) => isRecord(object) &&
             fields(object, ['tileIdx', 'transform'], []) && Number.isSafeInteger(object.x) && Number.isSafeInteger(object.y)))))) ||
       !isRecord(value.editedDialogs) || !Object.values(value.editedDialogs).every((lines) => listOf(lines, isText)) ||
-      !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText)) {
+      !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText) ||
+      (value.skillArtwork !== undefined && !isSkillArtworkCatalog(value.skillArtwork))) {
     throw new Error('Gói mod không hợp lệ');
   }
   const mods = value as unknown as StudioModState;

@@ -35,6 +35,7 @@ interface PetEditorProps {
   onUpdateMods: (next: StudioModState) => void;
   onUpdateSave: (next: PlayerSaveState) => void;
   gameDb: GameDatabase;
+  onOpenSkill: (id: number) => void;
 }
 
 const numericFields = [
@@ -60,7 +61,7 @@ function makeDraft(base: CustomPet, creating = false): PetDraft {
       spd: String(base.spd), spriteId: String(base.spriteId) } };
 }
 
-export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateSave, gameDb }: PetEditorProps) {
+export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateSave, gameDb, onOpenSkill }: PetEditorProps) {
   const [search, setSearch] = useState('');
   const [elementFilter, setElementFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<number | undefined>(mods.pets[0]?.id);
@@ -433,7 +434,8 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             </div>}
             {tab === 'skills' && opponent && <PetSkillProfile key={profile.id + ':' + profile.element}
               gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level}
-              onChange={draft ? changeProfile : undefined} onTest={(skill) => void applyProfile(true, skill)} />}
+              onChange={draft ? changeProfile : undefined} onOpenSkill={draft ? undefined : onOpenSkill}
+              onTest={(skill) => void applyProfile(true, skill)} />}
             {tab === 'evolution' && <PetEvolutionProfile gameDb={gameDb} mods={profileMods} pet={profile}
               editing={Boolean(draft)} onChange={(evolutions) => changeProfile({ evolutions })} onSelect={selectProfile}
               onTest={(target) => void applyProfile(true, undefined, target)} />}

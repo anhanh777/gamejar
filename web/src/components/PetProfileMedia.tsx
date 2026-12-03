@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
 import { drawBattleArtwork, loadBattleArtwork } from '../services/battleArtwork';
-import type { BattleAnimations, BattlePose } from '../types/game';
+import type { BattleAnimations, BattlePose, SkillVideoEffect } from '../types/game';
 import type { StudioImages } from '../services/studioArtwork';
+import { drawSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
 
 interface PetProfileMediaProps {
   spriteId: number;
@@ -13,13 +14,14 @@ interface PetProfileMediaProps {
   targetAnimations?: BattleAnimations;
   images?: StudioImages;
   effectId?: number;
+  videoEffect?: SkillVideoEffect;
   support?: boolean;
   motion: BattlePose;
   replay: number;
 }
 
 export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images,
-  effectId, support, motion, replay }: PetProfileMediaProps) {
+  effectId, videoEffect, support, motion, replay }: PetProfileMediaProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +33,8 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
       loadBattleArtwork(spriteId, imageUrl, animations, images),
       targetSpriteId === undefined ? null : loadBattleArtwork(targetSpriteId, targetImageUrl, targetAnimations, images),
       effectId === undefined ? null : loadSkillArt(Math.floor(effectId / 10)),
-    ]).then(([sprite, target]) => {
+      videoEffect && images ? loadSkillVideo(videoEffect, images) : null,
+    ]).then(([sprite, target, , video]) => {
       if (cancelled) return;
       const start = performance.now();
       const sequence = sprite.poses[motion];
@@ -49,7 +52,9 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
         if (target) drawBattleArtwork(ctx, target, 'idle', elapsed, elapsed, tick % 4, 246, 92);
         drawBattleArtwork(ctx, sprite, elapsed < poseDuration ? motion : 'idle', elapsed, elapsed, tick % 4,
           x + lunge + shake, 98, Boolean(target));
-        if (effectId !== undefined && progress < 1) {
+        if (videoEffect && video) {
+          drawSkillVideo(ctx, videoEffect, video, elapsed, { x, y: 98 }, { x: 246, y: 92 });
+        } else if (effectId !== undefined && progress < 1) {
           drawSkillEffect(ctx, effectId, { x, y: 98 }, { x: 246, y: 92 }, progress, Boolean(support));
         }
         frame = requestAnimationFrame(draw);
@@ -57,7 +62,7 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
       frame = requestAnimationFrame(draw);
     });
     return () => { cancelled = true; cancelAnimationFrame(frame); };
-  }, [spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images, effectId, support, motion, replay]);
+  }, [spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images, effectId, videoEffect, support, motion, replay]);
 
   return <canvas ref={canvas} className="pet-profile-preview pixel-canvas" width={320} height={128}
     role="img" aria-label={effectId === undefined ? 'Xem trước chuyển động sủng vật' : 'Xem trước hiệu ứng trên sủng vật đích'} />;
