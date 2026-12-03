@@ -107,6 +107,18 @@ export interface CustomNpc {
   dialog: string;
 }
 
+export interface PartyPetSlot {
+  petId: number;
+  level: number;
+  hp: number;
+  maxHp: number;
+  exp: number;
+  bonusAtk?: number;
+  bonusDef?: number;
+  bonusHp?: number;
+  equippedItemId?: number;
+}
+
 export interface PlayerSaveState {
   playerName: string;
   mapId: number;
@@ -115,7 +127,8 @@ export interface PlayerSaveState {
   direction: 'down' | 'up' | 'left' | 'right';
   gold: number;
   steps: number;
-  party: { petId: number; level: number; hp: number; maxHp: number; exp: number }[];
+  eggs?: number;
+  party: PartyPetSlot[];
   inventory: { itemId: number; qty: number }[];
   savedAt: string;
 }

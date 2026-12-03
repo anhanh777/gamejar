@@ -25,6 +25,7 @@ import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
+import { PetUpgradeOverlay } from './PetUpgradeOverlay';
 import { SpritePreview } from './SpritePreview';
 
 interface GamePlayerProps {
@@ -86,6 +87,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [showBag, setShowBag] = useState(false);
   const [showShop, setShowShop] = useState(false);
+  const [showUpgrade, setShowUpgrade] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [showBattleSkills, setShowBattleSkills] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
@@ -346,12 +348,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       drawSpriteFrame(ctx, playerSprite, dirFrameOffset + (animTick % 2), plX, plY, flip);
     }
 
-    // Top J2ME Status Bar
+    // Top J2ME Status Bar with real Vietnamese area name
+    const mapTitle = gameDb.chs[384 + currentMap.id] || `Khu vực #${currentMap.id}`;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
     ctx.fillRect(0, 0, NATIVE_W, 20);
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(`Khu vực #${currentMap.id}`, 6, 13);
+    ctx.fillText(mapTitle.slice(0, 24), 6, 13);
     if (goldImg) {
       ctx.drawImage(goldImg, NATIVE_W - 64, 3, 13, 13);
     }
@@ -671,7 +674,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
     const active = playerSave.party[0];
     const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
-    const baseAtk = myPet?.atk ?? 20;
+    const baseAtk = (myPet?.atk ?? 20) + (active?.level ?? 1) * 3 + (active?.bonusAtk ?? 0);
     const dmg = Math.max(
       14,
       Math.round((baseAtk * Math.max(50, skillPower)) / 65 + Math.random() * 10)
@@ -680,14 +683,36 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
     if (nextEnemyHp === 0) {
       const rewardGold = battle.enemyLevel * 25;
+      const rewardExp = battle.enemyLevel * 35;
+      let leveledUp = false;
+      const nextParty = playerSave.party.map((p, idx) => {
+        if (idx !== 0) return p;
+        let nextExp = p.exp + rewardExp;
+        let nextLv = p.level;
+        let nextMaxHp = p.maxHp;
+        let nextHp = p.hp;
+        while (nextExp >= nextLv * 50) {
+          nextExp -= nextLv * 50;
+          nextLv += 1;
+          nextMaxHp += 18;
+          nextHp = nextMaxHp;
+          leveledUp = true;
+        }
+        return { ...p, level: nextLv, exp: nextExp, maxHp: nextMaxHp, hp: nextHp };
+      });
       const nextSave: PlayerSaveState = {
         ...playerSave,
         gold: playerSave.gold + rewardGold,
+        party: nextParty,
       };
       onUpdateSave(nextSave);
       savePlayerSave(nextSave);
       setTimeout(() => {
-        showToast(`Thắng ${battle.enemyName}! +${rewardGold} Vàng`);
+        showToast(
+          leveledUp
+            ? `Thắng! +${rewardGold}G, +${rewardExp}EXP · LÊN CẤP Lv.${nextParty[0].level}!`
+            : `Thắng ${battle.enemyName}! +${rewardGold}G, +${rewardExp}EXP`
+        );
         setBattle(null);
       }, 750);
       return;
@@ -847,7 +872,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             className="btn btn-secondary"
             onClick={() => {
               setGameScreen('overworld');
+              setShowUpgrade((v) => !v);
+              setShowBag(false);
+              setShowShop(false);
+            }}
+          >
+            Nâng cấp Pet
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setGameScreen('overworld');
               setShowBag((v) => !v);
+              setShowUpgrade(false);
+              setShowShop(false);
             }}
           >
             <Backpack size={15} /> Túi đồ ({playerSave.inventory.length})
@@ -965,6 +1003,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 }}
               >
                 Đội hình &amp; Túi đồ
+              </button>
+              <button
+                className="btn btn-secondary"
+                style={{ justifyContent: 'center' }}
+                onClick={() => {
+                  setShowPauseMenu(false);
+                  setShowUpgrade(true);
+                }}
+              >
+                Nâng cấp &amp; Tiến hóa
               </button>
               <button
                 className="btn btn-secondary"
@@ -1185,7 +1233,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 </button>
               </div>
               {mods.items
-                .filter((i) => i.category === 'consumable' || i.category === 'capture')
+                .filter(
+                  (i) =>
+                    i.category === 'consumable' ||
+                    i.category === 'capture' ||
+                    i.category === 'equipment'
+                )
                 .map((item) => (
                   <div
                     key={item.id}
@@ -1217,6 +1270,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   </div>
                 ))}
             </div>
+          )}
+
+          {/* Pet Upgrade & Evolution Overlay */}
+          {showUpgrade && !battle && (
+            <PetUpgradeOverlay
+              gameDb={gameDb}
+              mods={mods}
+              playerSave={playerSave}
+              onUpdateSave={onUpdateSave}
+              onClose={() => setShowUpgrade(false)}
+              onToast={showToast}
+            />
           )}
 
           {/* Turn-Based Battle Overlay with Real Pixel-Art Sprites */}
