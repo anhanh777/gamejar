@@ -50,6 +50,7 @@ namespace VQSV
 
         // UI references
         private Font uiFont;
+        private Sprite whiteSprite;
         private Canvas rootCanvas;
         private GameObject loginPanel, overworldPanel, battlePanel, modalPanel;
         private InputField userInput, passInput, chatInput;
@@ -89,7 +90,7 @@ namespace VQSV
 
             if (menuBgTex != null && loginPanel != null)
             {
-                var bg = loginPanel.transform.Find("MenuBg")?.GetComponent<RawImage>();
+                var bg = loginPanel.transform.Find("PosterFrame/MenuBg")?.GetComponent<RawImage>();
                 if (bg != null) bg.texture = menuBgTex;
             }
 
@@ -664,6 +665,7 @@ namespace VQSV
         // ==================== PROCEDURAL LANDSCAPE UI ====================
         private void BuildUI()
         {
+            whiteSprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, Texture2D.whiteTexture.width, Texture2D.whiteTexture.height), new Vector2(0.5f, 0.5f));
             if (FindAnyObjectByType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem");
@@ -700,16 +702,25 @@ namespace VQSV
 
         private void BuildLoginPanel(Transform parent)
         {
-            loginPanel = CreatePanel(parent, "LoginPanel", Vector2.zero, Vector2.one, new Color(0.06f, 0.09f, 0.16f, 1f));
+            loginPanel = CreatePanel(parent, "LoginPanel", Vector2.zero, Vector2.one, new Color(0.05f, 0.08f, 0.15f, 1f));
+
+            // Left: Crisp 3:4 menu.png poster (never stretched!)
+            var bgFrame = CreatePanel(loginPanel.transform, "PosterFrame", new Vector2(0.04f, 0.08f), new Vector2(0.42f, 0.92f), new Color(0.08f, 0.12f, 0.22f, 0.7f));
+            AddOutline(bgFrame, new Color(0.96f, 0.62f, 0.04f, 0.8f));
             var bgGo = new GameObject("MenuBg");
-            bgGo.transform.SetParent(loginPanel.transform, false);
+            bgGo.transform.SetParent(bgFrame.transform, false);
             var bgrt = bgGo.AddComponent<RectTransform>();
-            bgrt.anchorMin = Vector2.zero; bgrt.anchorMax = Vector2.one;
+            bgrt.anchorMin = new Vector2(0.03f, 0.03f); bgrt.anchorMax = new Vector2(0.97f, 0.97f);
             bgrt.offsetMin = Vector2.zero; bgrt.offsetMax = Vector2.zero;
             var raw = bgGo.AddComponent<RawImage>();
-            raw.color = new Color(1, 1, 1, 0.4f);
+            raw.color = Color.white;
+            var fit = bgGo.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 0.75f; // 240x320
 
-            var card = CreatePanel(loginPanel.transform, "AuthCard", new Vector2(0.28f, 0.14f), new Vector2(0.72f, 0.86f), new Color(0.08f, 0.12f, 0.22f, 0.94f));
+            // Right: Auth Card
+            var card = CreatePanel(loginPanel.transform, "AuthCard", new Vector2(0.46f, 0.10f), new Vector2(0.95f, 0.90f), new Color(0.08f, 0.12f, 0.22f, 0.96f));
+            AddOutline(card, new Color(0.96f, 0.62f, 0.04f, 0.85f));
             var vlg = card.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(28, 28, 24, 24);
             vlg.spacing = 14;
@@ -817,27 +828,37 @@ namespace VQSV
 
         private void BuildBattlePanel(Transform parent)
         {
-            battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.07f, 0.14f, 0.24f, 1f));
+            battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.08f, 0.14f, 0.25f, 1f));
+
+            // Arena Sky & Ground Backdrop
+            CreatePanel(battlePanel.transform, "ArenaGround", new Vector2(0f, 0f), new Vector2(0.66f, 0.42f), new Color(0.11f, 0.18f, 0.28f, 1f));
+            CreatePanel(battlePanel.transform, "HorizonLine", new Vector2(0f, 0.415f), new Vector2(0.66f, 0.425f), new Color(0.28f, 0.42f, 0.58f, 0.7f));
+            CreatePanel(battlePanel.transform, "EnemyShadow", new Vector2(0.41f, 0.36f), new Vector2(0.59f, 0.41f), new Color(0f, 0f, 0f, 0.35f));
+            CreatePanel(battlePanel.transform, "AllyShadow", new Vector2(0.08f, 0.22f), new Vector2(0.26f, 0.27f), new Color(0f, 0f, 0f, 0.35f));
 
             // Enemy HUD Card (Top-Right of Battle Stage)
-            var eCard = CreatePanel(battlePanel.transform, "EnemyCard", new Vector2(0.32f, 0.79f), new Vector2(0.64f, 0.94f), new Color(0.06f, 0.09f, 0.16f, 0.85f));
+            var eCard = CreatePanel(battlePanel.transform, "EnemyCard", new Vector2(0.30f, 0.79f), new Vector2(0.64f, 0.95f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
+            AddOutline(eCard, new Color(0.96f, 0.62f, 0.04f, 0.8f));
             enemyInfoText = CreateText(eCard.transform, "Enemy", 17, Color.white, TextAnchor.UpperLeft);
             enemyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
             enemyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
             var eBarBg = CreatePanel(eCard.transform, "EnemyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
             var eFill = CreatePanel(eBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.94f, 0.27f, 0.27f, 1f));
             enemyHpFill = eFill.GetComponent<Image>();
+            enemyHpFill.sprite = whiteSprite;
             enemyHpFill.type = Image.Type.Filled;
             enemyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
             // Ally HUD Card (Bottom-Left of Battle Stage)
-            var aCard = CreatePanel(battlePanel.transform, "AllyCard", new Vector2(0.03f, 0.05f), new Vector2(0.35f, 0.20f), new Color(0.06f, 0.09f, 0.16f, 0.85f));
+            var aCard = CreatePanel(battlePanel.transform, "AllyCard", new Vector2(0.03f, 0.04f), new Vector2(0.37f, 0.20f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
+            AddOutline(aCard, new Color(0.13f, 0.77f, 0.37f, 0.8f));
             allyInfoText = CreateText(aCard.transform, "Ally", 17, new Color(0.52f, 0.94f, 0.67f, 1f), TextAnchor.UpperLeft);
             allyInfoText.rectTransform.anchorMin = new Vector2(0.05f, 0.45f);
             allyInfoText.rectTransform.anchorMax = new Vector2(0.95f, 0.92f);
             var aBarBg = CreatePanel(aCard.transform, "AllyHPBg", new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.36f), new Color(0.2f, 0.25f, 0.33f, 1f));
             var aFill = CreatePanel(aBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.13f, 0.77f, 0.37f, 1f));
             allyHpFill = aFill.GetComponent<Image>();
+            allyHpFill.sprite = whiteSprite;
             allyHpFill.type = Image.Type.Filled;
             allyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
@@ -845,7 +866,7 @@ namespace VQSV
             var allyGo = new GameObject("AllySprite");
             allyGo.transform.SetParent(battlePanel.transform, false);
             var art = allyGo.AddComponent<RectTransform>();
-            art.anchorMin = new Vector2(0.05f, 0.23f); art.anchorMax = new Vector2(0.29f, 0.63f);
+            art.anchorMin = new Vector2(0.06f, 0.24f); art.anchorMax = new Vector2(0.28f, 0.62f);
             art.offsetMin = Vector2.zero; art.offsetMax = Vector2.zero;
             allyBattleImg = allyGo.AddComponent<RawImage>();
             var aFit = allyGo.AddComponent<AspectRatioFitter>();
@@ -855,7 +876,7 @@ namespace VQSV
             var enGo = new GameObject("EnemySprite");
             enGo.transform.SetParent(battlePanel.transform, false);
             var ert = enGo.AddComponent<RectTransform>();
-            ert.anchorMin = new Vector2(0.38f, 0.38f); ert.anchorMax = new Vector2(0.62f, 0.76f);
+            ert.anchorMin = new Vector2(0.39f, 0.38f); ert.anchorMax = new Vector2(0.61f, 0.76f);
             ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
             enemyBattleImg = enGo.AddComponent<RawImage>();
             var eFit = enGo.AddComponent<AspectRatioFitter>();
@@ -865,7 +886,7 @@ namespace VQSV
             var fxGo = new GameObject("FxSprite");
             fxGo.transform.SetParent(battlePanel.transform, false);
             var frt = fxGo.AddComponent<RectTransform>();
-            frt.anchorMin = new Vector2(0.36f, 0.36f); frt.anchorMax = new Vector2(0.64f, 0.78f);
+            frt.anchorMin = new Vector2(0.36f, 0.35f); frt.anchorMax = new Vector2(0.64f, 0.79f);
             frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
             fxBattleImg = fxGo.AddComponent<RawImage>();
             var fxFit = fxGo.AddComponent<AspectRatioFitter>();
@@ -874,8 +895,10 @@ namespace VQSV
             fxGo.SetActive(false);
 
             // Right Battle Controls
-            var side = CreatePanel(battlePanel.transform, "BattleSide", new Vector2(0.67f, 0.05f), new Vector2(0.97f, 0.95f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
-            var logBox = CreatePanel(side.transform, "Log", new Vector2(0.05f, 0.7f), new Vector2(0.95f, 0.96f), new Color(0.12f, 0.16f, 0.25f, 1f));
+            var side = CreatePanel(battlePanel.transform, "BattleSide", new Vector2(0.67f, 0.04f), new Vector2(0.97f, 0.96f), new Color(0.06f, 0.09f, 0.16f, 0.95f));
+            AddOutline(side, new Color(0.3f, 0.38f, 0.52f, 0.8f));
+            var logBox = CreatePanel(side.transform, "Log", new Vector2(0.05f, 0.7f), new Vector2(0.95f, 0.96f), new Color(0.10f, 0.14f, 0.23f, 1f));
+            AddOutline(logBox, new Color(0.25f, 0.32f, 0.45f, 0.8f));
             battleLogText = CreateText(logBox.transform, "", 16, Color.white, TextAnchor.UpperLeft);
             battleLogText.rectTransform.offsetMin = new Vector2(10, 10); battleLogText.rectTransform.offsetMax = new Vector2(-10, -10);
 
@@ -956,11 +979,19 @@ namespace VQSV
             return t;
         }
 
+        private void AddOutline(GameObject go, Color col)
+        {
+            var o = go.AddComponent<Outline>();
+            o.effectColor = col;
+            o.effectDistance = new Vector2(2, -2);
+        }
+
         private Button CreateBtn(Transform parent, string label, Color col, Action onClick)
         {
             var go = new GameObject("Btn_" + label);
             go.transform.SetParent(parent, false);
             go.AddComponent<Image>().color = col;
+            AddOutline(go, new Color(1f, 1f, 1f, 0.22f));
             var btn = go.AddComponent<Button>();
             if (onClick != null) btn.onClick.AddListener(() => onClick());
             CreateText(go.transform, label, 16, Color.white, TextAnchor.MiddleCenter);
@@ -982,7 +1013,8 @@ namespace VQSV
             var rt = go.AddComponent<RectTransform>();
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
-            go.AddComponent<Image>().color = new Color(0.15f, 0.22f, 0.34f, 0.78f);
+            go.AddComponent<Image>().color = new Color(0.12f, 0.18f, 0.29f, 0.85f);
+            AddOutline(go, new Color(0.96f, 0.62f, 0.04f, 0.65f));
             var hold = go.AddComponent<TouchHoldButton>();
             hold.onStep = onStep;
             CreateText(go.transform, label, 22, Color.white, TextAnchor.MiddleCenter);
