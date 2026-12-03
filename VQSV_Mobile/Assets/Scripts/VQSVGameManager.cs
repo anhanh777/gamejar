@@ -222,6 +222,13 @@ namespace VQSV
             StartCoroutine(LoadCurrentMap());
         }
 
+        private float CurrentMapScale()
+        {
+            float viewW = mapContainerRect != null ? mapContainerRect.rect.width : 1280f;
+            float baseW = Mathf.Max(1f, mapW * tileSize);
+            return Mathf.Max(3.6f, viewW / baseW);
+        }
+
         private IEnumerator LoadCurrentMap()
         {
             ShowToast($"Đang tải Khu vực #{mapId}...");
@@ -231,7 +238,7 @@ namespace VQSV
                 if (tex != null && mapRawImage != null)
                 {
                     mapRawImage.texture = tex;
-                    float scale = 3.2f;
+                    float scale = CurrentMapScale();
                     mapContentRect.sizeDelta = new Vector2(w * ts * scale, h * ts * scale);
                     UpdateCameraAndPlayerPos();
                     RefreshWorldMarkers();
@@ -250,7 +257,7 @@ namespace VQSV
 
         private void UpdateCameraAndPlayerPos()
         {
-            float scale = 3.2f;
+            float scale = CurrentMapScale();
             float px = (playerX + 0.5f) * tileSize * scale;
             float pyTop = (playerY + 1f) * tileSize * scale;
             playerActorRect.anchoredPosition = new Vector2(px, -pyTop);
@@ -266,29 +273,31 @@ namespace VQSV
         {
             foreach (var go in dynamicWorldMarkers) Destroy(go);
             dynamicWorldMarkers.Clear();
-            float scale = 3.2f;
+            float scale = CurrentMapScale();
 
             foreach (var p in loader.Portals)
             {
                 if (p.fromMapId != mapId) continue;
-                var m = CreateBadgeMarker(new Color(0.22f, 0.74f, 0.97f, 0.8f), "Cổng", new Vector2((p.x + 0.5f) * tileSize * scale, -(p.y + 0.5f) * tileSize * scale));
+                var m = CreateBadgeMarker(new Color(0.22f, 0.74f, 0.97f, 0.8f), "Cổng", new Vector2((p.x + 0.5f) * tileSize * scale, -(p.y + 0.5f) * tileSize * scale), null);
                 dynamicWorldMarkers.Add(m);
             }
             foreach (var n in loader.Npcs)
             {
                 if (n.mapId != mapId) continue;
-                var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale));
+                var npcTex = npcSpr != null ? PixelRenderer.RenderSpriteFrameTexture(npcSpr, 0, false, 64) : null;
+                var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale), npcTex);
                 dynamicWorldMarkers.Add(m);
             }
             foreach (var rp in online.RemotePlayers)
             {
                 if (rp.mapId != mapId) continue;
-                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale));
+                var rpTex = playerSpr != null ? PixelRenderer.RenderSpriteFrameTexture(playerSpr, 0, false, 64) : null;
+                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale), rpTex);
                 dynamicWorldMarkers.Add(m);
             }
         }
 
-        private GameObject CreateBadgeMarker(Color col, string label, Vector2 pos)
+        private GameObject CreateBadgeMarker(Color col, string label, Vector2 pos, Texture2D spriteTex)
         {
             var go = new GameObject("Marker_" + label);
             go.transform.SetParent(mapContentRect, false);
@@ -296,10 +305,18 @@ namespace VQSV
             rt.anchorMin = new Vector2(0, 1);
             rt.anchorMax = new Vector2(0, 1);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(36, 36);
+            rt.sizeDelta = spriteTex != null ? new Vector2(72, 72) : new Vector2(36, 36);
             rt.anchoredPosition = pos;
-            var img = go.AddComponent<Image>();
-            img.color = col;
+            if (spriteTex != null)
+            {
+                var raw = go.AddComponent<RawImage>();
+                raw.texture = spriteTex;
+            }
+            else
+            {
+                var img = go.AddComponent<Image>();
+                img.color = col;
+            }
 
             var txtGo = new GameObject("Label");
             txtGo.transform.SetParent(go.transform, false);
@@ -877,31 +894,34 @@ namespace VQSV
             allyHpFill.type = Image.Type.Filled;
             allyHpFill.fillMethod = Image.FillMethod.Horizontal;
 
-            // Ally & Enemy Sprites (separated cleanly with 1:1 aspect ratio)
+            // Ally & Enemy Sprites inside dedicated container boxes so AspectRatioFitter fits inside each box
+            var allyBox = CreatePanel(battlePanel.transform, "AllyBox", new Vector2(0.04f, 0.22f), new Vector2(0.28f, 0.62f), new Color(0, 0, 0, 0));
             var allyGo = new GameObject("AllySprite");
-            allyGo.transform.SetParent(battlePanel.transform, false);
+            allyGo.transform.SetParent(allyBox.transform, false);
             var art = allyGo.AddComponent<RectTransform>();
-            art.anchorMin = new Vector2(0.02f, 0.22f); art.anchorMax = new Vector2(0.24f, 0.56f);
+            art.anchorMin = Vector2.zero; art.anchorMax = Vector2.one;
             art.offsetMin = Vector2.zero; art.offsetMax = Vector2.zero;
             allyBattleImg = allyGo.AddComponent<RawImage>();
             var aFit = allyGo.AddComponent<AspectRatioFitter>();
             aFit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             aFit.aspectRatio = 1f;
 
+            var enemyBox = CreatePanel(battlePanel.transform, "EnemyBox", new Vector2(0.38f, 0.38f), new Vector2(0.62f, 0.78f), new Color(0, 0, 0, 0));
             var enGo = new GameObject("EnemySprite");
-            enGo.transform.SetParent(battlePanel.transform, false);
+            enGo.transform.SetParent(enemyBox.transform, false);
             var ert = enGo.AddComponent<RectTransform>();
-            ert.anchorMin = new Vector2(0.40f, 0.41f); ert.anchorMax = new Vector2(0.64f, 0.76f);
+            ert.anchorMin = Vector2.zero; ert.anchorMax = Vector2.one;
             ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
             enemyBattleImg = enGo.AddComponent<RawImage>();
             var eFit = enGo.AddComponent<AspectRatioFitter>();
             eFit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             eFit.aspectRatio = 1f;
 
+            var fxBox = CreatePanel(battlePanel.transform, "FxBox", new Vector2(0.36f, 0.35f), new Vector2(0.64f, 0.79f), new Color(0, 0, 0, 0));
             var fxGo = new GameObject("FxSprite");
-            fxGo.transform.SetParent(battlePanel.transform, false);
+            fxGo.transform.SetParent(fxBox.transform, false);
             var frt = fxGo.AddComponent<RectTransform>();
-            frt.anchorMin = new Vector2(0.36f, 0.35f); frt.anchorMax = new Vector2(0.64f, 0.79f);
+            frt.anchorMin = Vector2.zero; frt.anchorMax = Vector2.one;
             frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
             fxBattleImg = fxGo.AddComponent<RawImage>();
             var fxFit = fxGo.AddComponent<AspectRatioFitter>();
