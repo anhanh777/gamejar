@@ -15,7 +15,7 @@ interface ScriptEditorProps {
 }
 
 export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEditorProps) {
-  const [view, setView] = useState<'original' | 'quest' | 'dialog'>('original');
+  const [view, setView] = useState<'original' | 'quest' | 'dialog'>('quest');
   const [search, setSearch] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [selectedNpc, setSelectedNpc] = useState(mods.npcs[0]?.id);

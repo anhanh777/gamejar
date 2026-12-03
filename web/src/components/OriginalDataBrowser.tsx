@@ -14,6 +14,7 @@ export function OriginalDataBrowser() {
   const [path, setPath] = useState('data/event/scene_0.mid');
   const [roomId, setRoomId] = useState(0);
   const [loadError, setLoadError] = useState('');
+  const [hasJarRunner, setHasJarRunner] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -23,6 +24,14 @@ export function OriginalDataBrowser() {
       if (active) setLoadError('Không tải được dữ liệu JAR gốc.');
     });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/j2me-runtime/ready.json', { signal: controller.signal }).then(async (response) => {
+      if (response.ok && (await response.json()).runtime === 'freej2me-web') setHasJarRunner(true);
+    }).catch(() => {});
+    return () => controller.abort();
   }, []);
 
   const files = source?.files.filter((file) => file.path.startsWith('data/' + group + '/')) ?? [];
@@ -46,6 +55,8 @@ export function OriginalDataBrowser() {
   const room = preview?.rooms?.find((entry) => entry.id === roomId) ?? preview?.rooms?.[0];
   return <div className="editor-layout">
     <aside className="studio-card panel editor-browser">
+      {hasJarRunner && <a className="btn btn-secondary" href="/j2me-runtime/run.html?fractionScale=1&mobile=1"
+        target="_blank" rel="noopener">Đối chiếu JAR ở tab riêng</a>}
       <label className="settings-field">Nhóm dữ liệu
         <select value={group} onChange={(event) => { setGroup(event.target.value); setPath(''); setRoomId(0); }}>
           {sourceGroups.map(([id, name]) => <option key={id} value={id}>{name}</option>)}

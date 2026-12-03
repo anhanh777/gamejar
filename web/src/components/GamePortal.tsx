@@ -6,11 +6,10 @@ interface GamePortalProps {
   gameDb: GameDatabase;
   playerSave: PlayerSaveState;
   hasSave: boolean;
-  hasBrowserJar: boolean;
-  onOpen: (game: GameEntry, mode: 'new' | 'continue' | 'studio' | 'jar') => void;
+  onOpen: (game: GameEntry, mode: 'new' | 'continue' | 'studio') => void;
 }
 
-export function GamePortal({ games, gameDb, playerSave, hasSave, hasBrowserJar, onOpen }: GamePortalProps) {
+export function GamePortal({ games, gameDb, playerSave, hasSave, onOpen }: GamePortalProps) {
   const area = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
   return (
     <main className="portal-page">
@@ -35,7 +34,6 @@ export function GamePortal({ games, gameDb, playerSave, hasSave, hasBrowserJar, 
               <button className="btn btn-secondary" onClick={() => onOpen(game, 'new')}>
                 {hasSave ? <Plus size={18} /> : <Play size={18} />} {hasSave ? 'Chơi thử mới' : 'Chơi thử bản web'}
               </button>
-              {hasBrowserJar && <button className="btn btn-secondary" onClick={() => onOpen(game, 'jar')}><Gamepad2 size={18} /> Đối chiếu JAR</button>}
             </div>
           </div>
           <div className="portal-art" aria-hidden="true">

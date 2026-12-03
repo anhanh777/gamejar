@@ -1,5 +1,4 @@
 {
-  "buildCommand": "npm run build:deploy",
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]

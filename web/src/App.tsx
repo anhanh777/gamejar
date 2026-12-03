@@ -6,7 +6,6 @@ import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loa
 import { findSpawn } from './services/gameplay';
 import { GamePortal } from './components/GamePortal';
 import { GamePlayer } from './components/GamePlayer';
-import { JarPlayer } from './components/JarPlayer';
 import { ItemEditor } from './components/ItemEditor';
 import { PetEditor } from './components/PetEditor';
 import { initializePetSkillbooks } from './services/petSkillbook';
@@ -39,8 +38,6 @@ export function App() {
   const [saveWarning, setSaveWarning] = useState('');
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
-  const [playJar, setPlayJar] = useState(false);
-  const [browserJar, setBrowserJar] = useState<{ jar: string; revision: string }>();
   const [studioTab, setStudioTab] = useState<StudioTab>('items');
   const [studioMap, setStudioMap] = useState(0);
   const [studioSkill, setStudioSkill] = useState(0);
@@ -61,18 +58,6 @@ export function App() {
       setGameDb(db);
       setMods(loadedMods);
     }).catch(() => setLoadFailed(true));
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/j2me-runtime/ready.json', { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) return;
-      const manifest = await response.json();
-      if (manifest.runtime === 'freej2me-web' && typeof manifest.jar === 'string' && /^[a-f0-9]{40}$/.test(manifest.revision)) {
-        setBrowserJar({ jar: manifest.jar, revision: manifest.revision });
-      }
-    }).catch(() => {});
-    return () => controller.abort();
   }, []);
 
   const handleUpdateMods = (next: StudioModState) => {
@@ -99,13 +84,12 @@ export function App() {
     }
   };
 
-  const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio' | 'jar') => {
+  const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio') => {
     if (mode === 'new') {
       if (hasSave && !window.confirm('Chơi mới sẽ thay thế tiến trình đang lưu. Bạn muốn tiếp tục?')) return;
       handleUpdateSave(createPlayerSave());
     }
     setActiveGame(game);
-    setPlayJar(mode === 'jar');
     setActiveTab(mode === 'studio' ? studioTab : 'player');
   };
 
@@ -153,8 +137,7 @@ export function App() {
   }
 
   if (!activeGame) {
-    return <GamePortal games={GAMES_CATALOG} gameDb={gameDb} playerSave={playerSave} hasSave={hasSave}
-      hasBrowserJar={Boolean(browserJar)} onOpen={play} />;
+    return <GamePortal games={GAMES_CATALOG} gameDb={gameDb} playerSave={playerSave} hasSave={hasSave} onOpen={play} />;
   }
 
   const currentTab = WORKSPACE_TABS.find((tab) => tab.id === activeTab);
@@ -191,15 +174,10 @@ export function App() {
       </header>
       {activeTab === 'player' ? (
         <main className="play-page">
-          {browserJar && !practiceSave && <nav className="mode-switch sheet-tabs" aria-label="Chế độ chơi">
-            <button type="button" className="mode-button" aria-pressed={!playJar} onClick={() => setPlayJar(false)}>Chơi bản web</button>
-            <button type="button" className="mode-button" aria-pressed={playJar} onClick={() => setPlayJar(true)}>Đối chiếu JAR</button>
-          </nav>}
-          {saveWarning && !playJar && !practiceSave && <p className="panel play-save-warning" role="alert">{saveWarning}</p>}
-          {playJar && browserJar && !practiceSave ? <JarPlayer {...browserJar} onPlayWeb={() => setPlayJar(false)} />
-            : <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
+          {saveWarning && !practiceSave && <p className="panel play-save-warning" role="alert">{saveWarning}</p>}
+          <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
             testing={Boolean(practiceSave)} playerSave={practiceSave ?? playerSave}
-            onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />}
+            onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />
         </main>
       ) : (
         <main className="studio-shell">
