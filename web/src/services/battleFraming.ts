@@ -1,6 +1,6 @@
 interface Bounds { left: number; top: number; right: number; bottom: number }
 interface Component extends Bounds { pixels: number }
-export interface BattleFraming { size: number; centerX: number; baseline: number }
+export interface BattleFraming { size: number; span: number; centerX: number; baseline: number }
 
 export function subjectBounds({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>): Bounds | undefined {
   const remaining = Uint8Array.from({ length: width * height }, (_, pixel) => Number(data[pixel * 4 + 3] >= 96));
@@ -47,8 +47,11 @@ export function subjectBounds({ data, width, height }: Pick<ImageData, 'data' | 
 }
 
 export function describeFraming(bounds: Bounds, anchorX: number, anchorY: number): BattleFraming {
+  const width = bounds.right - bounds.left;
+  const height = bounds.bottom - bounds.top;
   return {
-    size: Math.sqrt((bounds.right - bounds.left) * (bounds.bottom - bounds.top)),
+    size: Math.sqrt(width * height),
+    span: Math.max(width, height),
     centerX: (bounds.left + bounds.right) / 2 - anchorX,
     baseline: bounds.bottom - anchorY,
   };
@@ -61,7 +64,20 @@ export function typicalFraming(frames: BattleFraming[]): BattleFraming | undefin
     const middle = Math.floor(sorted.length / 2);
     return (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2;
   }
-  return { size: median('size'), centerX: median('centerX'), baseline: median('baseline') };
+  return { size: median('size'), span: median('span'), centerX: median('centerX'), baseline: median('baseline') };
+}
+
+export function standingFraming(frame: BattleFraming, frameSize: number, battleSize: number): BattleFraming {
+  const nominal = battleSize / frameSize;
+  const minimumSpan = battleSize * .88;
+  const scale = Math.max(nominal, minimumSpan / frame.span);
+  const zoomed = scale > nominal;
+  return {
+    size: frame.size * scale,
+    span: frame.span * scale,
+    centerX: zoomed ? 0 : frame.centerX * nominal,
+    baseline: zoomed ? 0 : frame.baseline * nominal,
+  };
 }
 
 export function matchFraming(pose: BattleFraming, reference: BattleFraming) {

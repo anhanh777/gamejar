@@ -1,4 +1,5 @@
 import { MAX_FRAME_MS, MIN_FRAME_MS } from './battleAnimation.ts';
+import { subjectBounds } from './battleFraming.ts';
 
 export const MAX_VIDEO_FRAMES = 32;
 const OUTPUT_SIZE = 128;
@@ -10,6 +11,7 @@ export interface VideoFrameOptions {
   count: number;
   loop: boolean;
   removeDarkBackground: boolean;
+  cropToSubject?: boolean;
 }
 
 export function videoFramePlan(duration: number, { start, end, count, loop }: VideoFrameOptions) {
@@ -69,7 +71,7 @@ function drawingSurface(width: number, height: number) {
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
-function removeDarkBackground(frame: ImageData, bounds: Bounds) {
+function removeDarkBackground(frame: ImageData, bounds?: Bounds) {
   const { data, width } = frame;
   for (let index = 0; index < data.length; index += 4) {
     const r = data[index], g = data[index + 1], b = data[index + 2];
@@ -80,7 +82,7 @@ function removeDarkBackground(frame: ImageData, bounds: Bounds) {
       for (let channel = 0; channel < 3; channel++) data[index + channel] = (data[index + channel] - 23 * (1 - alpha)) / alpha;
     }
     data[index + 3] = Math.round(alpha * 255);
-    if (alpha >= .5) {
+    if (bounds && alpha >= .5) {
       const pixel = index / 4;
       const x = pixel % width, y = Math.floor(pixel / width);
       bounds.left = Math.min(bounds.left, x);
@@ -89,6 +91,28 @@ function removeDarkBackground(frame: ImageData, bounds: Bounds) {
       bounds.bottom = Math.max(bounds.bottom, y + 1);
     }
   }
+}
+
+export function videoSubjectCrop(frames: Pick<ImageData, 'data' | 'width' | 'height'>[]): Bounds | undefined {
+  const first = frames[0];
+  if (!first) return;
+  const bounds = { left: first.width, top: first.height, right: 0, bottom: 0 };
+  for (const frame of frames) {
+    const region = subjectBounds(frame);
+    if (!region) continue;
+    bounds.left = Math.min(bounds.left, region.left);
+    bounds.top = Math.min(bounds.top, region.top);
+    bounds.right = Math.max(bounds.right, region.right);
+    bounds.bottom = Math.max(bounds.bottom, region.bottom);
+  }
+  if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return;
+  const padding = Math.max(2, Math.ceil(Math.max(bounds.right - bounds.left, bounds.bottom - bounds.top) * .04));
+  return {
+    left: Math.max(0, bounds.left - padding),
+    top: Math.max(0, bounds.top - padding),
+    right: Math.min(first.width, bounds.right + padding),
+    bottom: Math.min(first.height, bounds.bottom + padding),
+  };
 }
 
 export async function extractVideoFrames(file: File, options: VideoFrameOptions, signal: AbortSignal) {
@@ -106,7 +130,7 @@ export async function extractVideoFrames(file: File, options: VideoFrameOptions,
     const { canvas, ctx } = drawingSurface(width, height);
     const output = drawingSurface(OUTPUT_SIZE, OUTPUT_SIZE);
     output.ctx.imageSmoothingQuality = 'high';
-    const bounds: Bounds = options.removeDarkBackground
+    let bounds: Bounds = options.removeDarkBackground
       ? { left: width, top: height, right: 0, bottom: 0 }
       : { left: 0, top: 0, right: width, bottom: height };
     const frames: ImageData[] = [];
@@ -118,8 +142,11 @@ export async function extractVideoFrames(file: File, options: VideoFrameOptions,
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(video, 0, 0, width, height);
       const frame = ctx.getImageData(0, 0, width, height);
-      if (options.removeDarkBackground) removeDarkBackground(frame, bounds);
+      if (options.removeDarkBackground) removeDarkBackground(frame, options.cropToSubject ? undefined : bounds);
       frames.push(frame);
+    }
+    if (options.removeDarkBackground && options.cropToSubject) {
+      bounds = videoSubjectCrop(frames) ?? bounds;
     }
     const cropWidth = bounds.right - bounds.left;
     const cropHeight = bounds.bottom - bounds.top;

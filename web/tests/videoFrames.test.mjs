@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { videoFramePlan, MAX_VIDEO_FRAMES } from '../src/services/videoFrames.ts';
+import { videoFramePlan, videoSubjectCrop, MAX_VIDEO_FRAMES } from '../src/services/videoFrames.ts';
 
 const options = { start: 1.13, end: 4.97, count: 16, loop: true, removeDarkBackground: false };
 
@@ -25,4 +25,17 @@ test('rejects incomplete, reversed, out-of-range, or oversized requests', () => 
     { start: NaN }, { end: 10.1 }, { start: 5 }, { start: 4.95 },
     { count: 1 }, { count: 2.5 }, { count: MAX_VIDEO_FRAMES + 1 },
   ]) assert.throws(() => videoFramePlan(10, { ...options, ...values }));
+});
+
+test('crops a pet video around the body across the sequence and ignores a far-away speck', () => {
+  const frames = [20, 30].map((left) => {
+    const width = 100, height = 80;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 24; y < 54; y++) {
+      for (let x = left; x < left + 22; x++) data[(y * width + x) * 4 + 3] = 255;
+    }
+    data[(72 * width + 93) * 4 + 3] = 255;
+    return { width, height, data };
+  });
+  assert.deepEqual(videoSubjectCrop(frames), { left: 18, top: 22, right: 54, bottom: 56 });
 });

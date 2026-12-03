@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeFraming, matchFraming, subjectBounds, typicalFraming } from '../src/services/battleFraming.ts';
+import { describeFraming, matchFraming, standingFraming, subjectBounds, typicalFraming } from '../src/services/battleFraming.ts';
 
 function silhouette(width, height, regions) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -33,4 +33,18 @@ test('matches action size and ground position to standing art without cancelling
   const first = attack[0].centerX * placed.scale + placed.x;
   const last = attack.at(-1).centerX * placed.scale + placed.x;
   assert.equal(first - last, 22);
+});
+
+test('standing frames with excess padding fill the battle stage while full-size sprites keep their framing', () => {
+  const padded = describeFraming({ left: 110, top: 104, right: 150, bottom: 150 }, 128, 160);
+  const reference = standingFraming(padded, 128, 66);
+  const placement = matchFraming(padded, reference);
+  assert.ok(Math.abs(padded.span * placement.scale - 58.08) < .001);
+  assert.equal(padded.centerX * placement.scale + placement.x, 0);
+  assert.equal(padded.baseline * placement.scale + placement.y, 0);
+
+  const filled = describeFraming({ left: 69, top: 36, right: 185, bottom: 154 }, 128, 160);
+  const unchanged = standingFraming(filled, 128, 66);
+  assert.equal(matchFraming(filled, unchanged).scale, 66 / 128);
+  assert.equal(unchanged.baseline, filled.baseline * 66 / 128);
 });

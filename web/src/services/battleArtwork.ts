@@ -1,6 +1,6 @@
 import type { BattleAnimations, BattlePose } from '../types/game';
 import { BATTLE_POSES, battleFrameIds, frameIndex } from './battleAnimation';
-import { describeFraming, matchFraming, subjectBounds, typicalFraming } from './battleFraming';
+import { describeFraming, matchFraming, standingFraming, subjectBounds, typicalFraming } from './battleFraming';
 import type { BattleFraming } from './battleFraming';
 import { decodeArtwork, imageSource } from './studioArtwork';
 import type { StudioImages } from './studioArtwork';
@@ -39,7 +39,7 @@ export async function loadBattleArtwork(spriteId: number, url?: string, animatio
     })),
   ]);
   const poses: BattleArtwork['poses'] = {};
-  const defaultReference = { size: BATTLE_SIZE, centerX: 0, baseline: 0 };
+  const defaultReference = { size: BATTLE_SIZE, span: BATTLE_SIZE, centerX: 0, baseline: 0 };
   if (!loaded.length) return { fallback, poses, reference: defaultReference };
 
   const canvas = document.createElement('canvas');
@@ -77,10 +77,7 @@ export async function loadBattleArtwork(spriteId: number, url?: string, animatio
 
   let reference: BattleFraming | undefined;
   if (poses.idle) {
-    // Preserve the standing animation's existing on-screen scale and anchor.
-    const factor = BATTLE_SIZE / FRAME_SIZE;
-    const { size, centerX, baseline } = poses.idle.framing;
-    reference = { size: size * factor, centerX: centerX * factor, baseline: baseline * factor };
+    reference = standingFraming(poses.idle.framing, FRAME_SIZE, BATTLE_SIZE);
   } else if (fallback) {
     const count = 'image' in fallback ? 1 : Math.min(4, fallback.def.frames?.length ?? 0);
     reference = typicalFraming(Array.from({ length: count }, (_, frame) =>

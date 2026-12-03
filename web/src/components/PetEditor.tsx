@@ -427,7 +427,8 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                   onUpload={(files) => void loadFrames(motion, async () => ({
                     uploads: await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) }))),
                   }))}
-                  onVideoUpload={(file, options) => loadFrames(motion, (signal) => extractVideoFrames(file, options, signal))} />
+                  onVideoUpload={(file, options) => loadFrames(motion, (signal) =>
+                    extractVideoFrames(file, { ...options, cropToSubject: true }, signal))} />
               </> : <p className="muted">Chân dung {profile.portraitAssetId ?? (profile.portraitSpriteId === undefined ? 'theo ảnh chiến đấu' : '#' + profile.portraitSpriteId)}
                 {' · '} Hình chiến đấu {profile.battleAssetId ?? '#' + profile.spriteId}
                 {' · '}{BATTLE_POSES.map(([key, label]) => label + ' ' + (profile.battleAnimations?.[key]?.frames.length ?? 0)).join(' · ')}</p>}
