@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -107,6 +107,30 @@ test('patches only the JAR constructor for the starting balances, leaving all da
   assert.throws(() => packJar({ newGameChanges: [
     { category: 'currency', currency: 'gold', mode: 'add', quantity: 2147483647 },
   ] }, base, join(folder, 'invalid.jar')), /vượt giới hạn/);
+}));
+
+test('only-currency mode explicitly builds from a full export without touching its data', () => temporary((folder) => {
+  const input = join(folder, 'studio.json');
+  const output = join(folder, 'currency.jar');
+  const original = '\uFEFF' + JSON.stringify({
+    ...defaults(),
+    customAssets: { draft: 'test-only-picture' },
+    newGameChanges: [
+      { category: 'pet', petId: 101, level: 5, destination: 'party' },
+      { category: 'currency', currency: 'gold', mode: 'set', quantity: 80000 },
+    ],
+  });
+  writeFileSync(input, original);
+  const cli = fileURLToPath(new URL('./repack_jar.mjs', import.meta.url));
+  assert.throws(() => execFileSync(process.execPath, [cli, input, output, base], { stdio: 'pipe' }), /customAssets/);
+  assert.equal(existsSync(output), false);
+  const run = execFileSync(process.execPath, [cli, '--chi-tien', input, output, base], { encoding: 'utf8' });
+  assert.match(run, /game\/g\.class/);
+  assert.equal(readFileSync(input, 'utf8'), original);
+  const patched = join(folder, 'extracted');
+  unpack(output, patched);
+  const code = execFileSync('javap', ['-c', '-p', join(patched, 'game/g.class')], { encoding: 'utf8' });
+  assert.match(code, /494:\s+ldc_w\s+#\d+\s+\/\/ int 80000/);
 }));
 
 test('equipment, key items, pet names and NPC dialogue keep their original table coordinates', () => temporary((folder) => {

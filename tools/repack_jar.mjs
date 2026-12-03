@@ -305,12 +305,27 @@ export function packJar(mods, source, output) {
       return readFileSync(join(temporary, file));
     };
     const patches = planPatches(mods, read);
+    const entries = () => execFileSync('jar', ['tf', patched], { encoding: 'utf8' })
+      .split(/\r?\n/).filter((entry) => entry && !entry.endsWith('/')).sort();
+    const expectedEntries = patches.size ? entries() : [];
+    const manifest = patches.size ? read('META-INF/MANIFEST.MF') : undefined;
     for (const [file, data] of patches) {
       const target = join(temporary, file);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, data);
     }
-    if (patches.size) execFileSync('jar', ['uf', patched, ...patches.keys()], { cwd: temporary });
+    if (patches.size) {
+      execFileSync('jar', ['uf', patched, ...patches.keys()], { cwd: temporary });
+      if (!isDeepStrictEqual(entries(), expectedEntries)) fail('JAR mới bị thay đổi danh sách tệp ngoài dự kiến.');
+      const check = join(temporary, 'verify');
+      mkdirSync(check);
+      const expected = new Map(patches);
+      expected.set('META-INF/MANIFEST.MF', manifest);
+      execFileSync('jar', ['xf', patched, ...expected.keys()], { cwd: check });
+      for (const [file, contents] of expected) {
+        if (!readFileSync(join(check, file)).equals(contents)) fail('Kiểm tra lại JAR thất bại ở ' + file);
+      }
+    }
     copyFileSync(patched, output, constants.COPYFILE_EXCL);
     return [...patches.keys()];
   } finally {
@@ -320,10 +335,37 @@ export function packJar(mods, source, output) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const [input, output = join(root, 'vqsv-modded.jar'), source = join(root, 'vqsv-6.jar')] = process.argv.slice(2);
-    if (!input) fail('Cách dùng: node tools/repack_jar.mjs <gói-mod.json> [JAR-mới] [JAR-gốc]');
-    const changed = packJar(JSON.parse(readFileSync(input, 'utf8')), resolve(source), resolve(output));
+    const args = process.argv.slice(2);
+    const flags = args.filter((arg) => arg.startsWith('--'));
+    const [input, requestedOutput, source = join(root, 'vqsv-6.jar'), extra] = args.filter((arg) => !arg.startsWith('--'));
+    if (!input || extra || flags.some((flag) => !['--chi-tien', '--tu-dat-ten'].includes(flag))) {
+      fail('Cách dùng: node tools/repack_jar.mjs [--chi-tien] [--tu-dat-ten] <gói-mod.json> [JAR-mới] [JAR-gốc]');
+    }
+    const onlyCurrency = flags.includes('--chi-tien');
+    const autoName = flags.includes('--tu-dat-ten');
+    let output = requestedOutput ?? join(root, onlyCurrency ? 'vqsv-modded-tien.jar' : 'vqsv-modded.jar');
+    if (autoName && !requestedOutput) {
+      let index = 1;
+      do {
+        const number = String(index++).padStart(2, '0');
+        output = join(root, `vqsv-build-${number}${onlyCurrency ? '-tien' : ''}.jar`);
+      } while (existsSync(output));
+    }
+
+    // Windows editors can save a valid JSON export with a UTF-8 byte-order mark.
+    const original = JSON.parse(readFileSync(input, 'utf8').replace(/^\uFEFF/, ''));
+    let mods = original;
+    if (onlyCurrency) {
+      record(original, 'Gói mod');
+      if (!Array.isArray(original.newGameChanges)) fail('Gói JSON chưa có cấu hình tiền khởi đầu.');
+      const currency = original.newGameChanges.filter((change) => change?.category === 'currency');
+      if (!currency.length) fail('Gói JSON chưa có thay đổi vàng hoặc huy chương khởi đầu.');
+      mods = { newGameChanges: currency };
+      console.log('Chế độ chỉ tiền: chỉ áp dụng vàng và huy chương khi chơi mới.');
+    }
+    const changed = packJar(mods, resolve(source), resolve(output));
     console.log(changed.length ? 'Đã ghi: ' + changed.join(', ') : 'Gói không có chỉnh sửa. Đã sao chép nguyên JAR gốc.');
+    if (changed.length) console.log('Đã kiểm tra danh sách tệp, manifest và các tệp đã ghi.');
     console.log('JAR mới: ' + resolve(output));
   } catch (error) {
     console.error(error.message);
