@@ -8,6 +8,7 @@ import {
   StudioModState,
   TileDef,
 } from '../types/game';
+import { SURVEY_NPC_ID } from './gameplay';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -230,7 +231,7 @@ export function normalizeStudioMods(mods: StudioModState, gameDb: GameDatabase):
   const portals = oldPortal
     ? mods.portals.map((portal) => portal === oldPortal ? { ...portal, x: 9, y: 7 } : portal)
     : mods.portals;
-  const npcs = mods.npcs.map((npc) => npc.id === 'npc-1' && !npc.quest && oldPortal
+  const npcs = mods.npcs.map((npc) => npc.id === SURVEY_NPC_ID && !npc.quest && oldPortal
     ? { ...npc, quest: { title: 'Khảo sát khu vực lân cận', targetMapId: 1, gold: 200 } }
     : npc);
   return {
@@ -272,7 +273,7 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
     ],
     npcs: [
       {
-        id: 'npc-1',
+        id: SURVEY_NPC_ID,
         mapId: 0,
         x: 8,
         y: 6,

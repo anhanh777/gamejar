@@ -3,20 +3,29 @@ import { CustomItem, CustomNpc, GameMap, PartyPetSlot, PlayerSaveState } from '.
 export const PARTY_LIMIT = 6;
 export const STORAGE_LIMIT = 100;
 export const LEVEL_LIMIT = 50;
+export const SURVEY_NPC_ID = 'npc-1';
 
-export function canEnterTile(map: GameMap, x: number, y: number) {
-  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false;
-  const terrain = map.layers[0]?.grid?.[y]?.[x];
-  return terrain !== 1 && terrain !== 2;
+export function hasWaterAccess(save: PlayerSaveState) {
+  return save.questProgress?.[SURVEY_NPC_ID] === 'complete';
 }
 
-export function findSpawn(map: GameMap, x: number, y: number, npcs: CustomNpc[]) {
+export function isWaterTile(map: GameMap, x: number, y: number) {
+  return map.layers[0]?.grid?.[y]?.[x] === 2;
+}
+
+export function canEnterTile(map: GameMap, x: number, y: number, waterAccess = false) {
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return false;
+  const terrain = map.layers[0]?.grid?.[y]?.[x];
+  return terrain !== 1 && (terrain !== 2 || waterAccess);
+}
+
+export function findSpawn(map: GameMap, x: number, y: number, npcs: CustomNpc[], waterAccess = false) {
   let best: { x: number; y: number } | undefined;
   let nearest = Infinity;
   for (let row = 0; row < map.height; row++) {
     for (let column = 0; column < map.width; column++) {
       const distance = Math.abs(x - column) + Math.abs(y - row);
-      if (distance >= nearest || !canEnterTile(map, column, row)) continue;
+      if (distance >= nearest || !canEnterTile(map, column, row, waterAccess)) continue;
       if (npcs.some((npc) => npc.mapId === map.id && npc.x === column && npc.y === row)) continue;
       best = { x: column, y: row };
       nearest = distance;

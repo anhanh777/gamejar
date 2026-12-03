@@ -24,7 +24,7 @@ import {
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave, savePlayerSave } from '../services/gameData';
 import { advanceNpcQuest, canEnterTile, captureChance, consumeItem, eggWinsNeeded, elementalMultiplier, findSpawn,
-  LEVEL_LIMIT, petStats, receivePet, visitMap } from '../services/gameplay';
+  hasWaterAccess, isWaterTile, LEVEL_LIMIT, petStats, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
 import { resolveItemIconProps } from './ItemEditor';
@@ -69,6 +69,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const movingBetweenMaps = useRef(false);
   const battleAction = useRef(false);
   const battleTimer = useRef<ReturnType<typeof setTimeout>>();
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const [gameScreen, setGameScreen] = useState<GameScreen>('title');
   const [titleMenuIdx, setTitleMenuIdx] = useState(0);
@@ -109,10 +110,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
+    clearTimeout(toastTimer.current);
     setStatusToast(msg);
-    setTimeout(() => setStatusToast(null), 2200);
-  };
+    toastTimer.current = setTimeout(() => setStatusToast(null), 2200);
+  }, []);
 
   const switchActivePet = (idx: number) => {
     if (battleAction.current || battleEffect || idx <= 0 || idx >= playerSave.party.length || playerSave.party[idx].hp <= 0) return;
@@ -255,7 +257,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => clearTimeout(id);
   }, [battleEffect]);
 
-  useEffect(() => () => clearTimeout(battleTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(battleTimer.current);
+    clearTimeout(toastTimer.current);
+  }, []);
 
   // Load map & tileset whenever playerSave.mapId or mods.editedMaps changes
   useEffect(() => {
@@ -594,7 +599,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     movingBetweenMaps.current = true;
     try {
       const map = mods.editedMaps[mapId] ?? await loadMap(mapId);
-      const spawn = findSpawn(map, x, y, mods.npcs);
+      const spawn = findSpawn(map, x, y, mods.npcs, hasWaterAccess(save));
       if (!spawn) throw new Error('Không có ô trống');
       const next = { ...save, mapId, ...spawn };
       onUpdateSave(countForQuest ? visitMap(next, mods.npcs) : next);
@@ -618,9 +623,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       }
       const nx = playerSave.x + dx;
       const ny = playerSave.y + dy;
-      if (!canEnterTile(currentMap, nx, ny) ||
+      const waterAccess = hasWaterAccess(playerSave);
+      if (!canEnterTile(currentMap, nx, ny, waterAccess) ||
           mods.npcs.some((npc) => npc.mapId === currentMap.id && npc.x === nx && npc.y === ny)) {
         if (playerSave.direction !== dir) onUpdateSave({ ...playerSave, direction: dir });
+        if (!waterAccess && isWaterTile(currentMap, nx, ny)) {
+          showToast('Hoàn thành nhiệm vụ Khảo sát khu vực lân cận để đi xuống nước.');
+        }
         return;
       }
       const moving = {
@@ -658,6 +667,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       mods.npcs,
       changeMap,
       onUpdateSave,
+      showToast,
       startWildBattle,
     ]
   );
@@ -687,9 +697,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const next = advanceNpcQuest(playerSave, npc);
       if (next) onUpdateSave(next);
       const status = next?.questProgress?.[npc.id];
+      const waterReward = npc.id === SURVEY_NPC_ID;
       const extra = npc.quest && status === 'active'
-        ? `\nNhiệm vụ: ${npc.quest.title}. Đến Map #${npc.quest.targetMapId} rồi quay lại.`
-        : npc.quest && status === 'complete' ? `\nHoàn thành ${npc.quest.title}. +${npc.quest.gold} vàng, +1 huy chương.` : '';
+        ? `\nNhiệm vụ: ${npc.quest.title}. Đến Map #${npc.quest.targetMapId} rồi quay lại.${waterReward ? ' Phần thưởng mở khóa đi dưới nước.' : ''}`
+        : npc.quest && status === 'complete'
+          ? `\nHoàn thành ${npc.quest.title}. +${npc.quest.gold} vàng, +1 huy chương.${waterReward ? ' Đã mở khóa đi dưới nước.' : ''}`
+          : '';
       const defeated = playerSave.defeatedTrainers?.includes(npc.id);
       setDialogTrainer(npc.challenge && !defeated ? npc : undefined);
       setDialogText(`${npc.name}: ${lines?.join('\n') || npc.dialog}${extra}${defeated ? '\nĐã hoàn thành trận đấu tập.' : ''}`);
@@ -1722,7 +1735,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 if (!status || !npc.quest) return null;
                 return <p key={npc.id}><strong>{npc.quest.title}</strong><br />
                   {status === 'active' ? `Đến Map #${npc.quest.targetMapId}`
-                    : status === 'ready' ? `Quay lại gặp ${npc.name} tại Map #${npc.mapId}` : 'Đã hoàn thành'}
+                    : status === 'ready' ? `Quay lại gặp ${npc.name} tại Map #${npc.mapId}`
+                      : npc.id === SURVEY_NPC_ID ? 'Đã hoàn thành · Đã mở khóa đi dưới nước' : 'Đã hoàn thành'}
                 </p>;
               })
               : <p>Chưa nhận nhiệm vụ.</p>}
