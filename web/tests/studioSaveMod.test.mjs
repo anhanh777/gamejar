@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { createPlayerSave, createStudioMods, parsePlayerSave } from '../src/services/gameData.ts';
+import { createPlayerSave, createStartingSave, createStudioMods, parsePlayerSave, parseStudioMods } from '../src/services/gameData.ts';
 import { applySaveModChanges, modItemQuantity } from '../src/services/studioSaveMod.ts';
 import { receivePet, STORAGE_LIMIT } from '../src/services/gameplay.ts';
 
@@ -74,4 +74,37 @@ test('stages gold and medals independently, preserving other legacy save fields'
   assert.equal(cleared.medal, 7);
   assert.match(applySaveModChanges(save, mods, [{ category: 'currency', currency: 'medal', mode: 'set', quantity: -1 }]).error, /nguyên hợp lệ/);
   assert.match(applySaveModChanges(save, mods, [{ category: 'currency', currency: 'gold', mode: 'add', quantity: Number.MAX_SAFE_INTEGER }]).error, /giới hạn/);
+});
+
+test('replays saved starter changes on independent new games and preserves the current save', () => {
+  const current = { ...createPlayerSave(), gold: 8000, steps: 32, questProgress: { survey: 'complete' } };
+  const change = { ...mods, newGameChanges: [
+    { category: 'currency', currency: 'gold', mode: 'set', quantity: 25000 },
+    { category: 'currency', currency: 'medal', mode: 'set', quantity: 15 },
+    addItem(23, 10),
+    { ...deposit(0, 12), destination: 'party' },
+    { ...deposit(0, 13), destination: 'bank' },
+  ] };
+  const imported = parseStudioMods(JSON.stringify(change));
+  assert.deepEqual(imported.newGameChanges, change.newGameChanges);
+  const { save: first } = createStartingSave(imported);
+  const { save: second } = createStartingSave(imported);
+  assert.deepEqual([first.gold, first.medal, first.steps, first.questProgress], [25000, 15, 0, undefined]);
+  assert.equal(first.inventory.find(({ itemId }) => itemId === 23).qty, 15);
+  assert.equal(first.party.at(-1).level, 12);
+  assert.equal(first.storedPets[0].level, 13);
+  assert.notEqual(first.party.at(-1).instanceId, first.storedPets[0].instanceId);
+  first.party.at(-1).level = 50;
+  assert.equal(second.party.at(-1).level, 12);
+  assert.deepEqual([current.gold, current.steps, current.questProgress], [8000, 32, { survey: 'complete' }]);
+  assert.equal(createStartingSave(mods).save.gold, 1000);
+});
+
+test('rejects an invalid saved starter plan before creating a new save', () => {
+  const malformed = { ...mods, newGameChanges: [{ ...deposit(0, 5), destination: 'other' }] };
+  assert.throws(() => parseStudioMods(JSON.stringify(malformed)), /Gói mod không hợp lệ/);
+  const missing = { ...mods, newGameChanges: [addItem(99999, 1)] };
+  assert.match(createStartingSave(missing).error, /Vật phẩm không còn/);
+  const overfull = { ...mods, newGameChanges: Array.from({ length: 5 }, () => ({ ...deposit(0, 5), destination: 'party' })) };
+  assert.match(createStartingSave(overfull).error, /Đội hình sủng vật đã đầy/);
 });

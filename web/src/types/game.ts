@@ -182,6 +182,13 @@ export interface GameDatabase {
   originalPortals: CustomPortal[];
 }
 
+export type ModCurrency = 'gold' | 'medal';
+
+export type SaveModChange =
+  | { category: 'item'; itemId: number; quantity: number; mode: 'add' | 'set' }
+  | { category: 'currency'; currency: ModCurrency; quantity: number; mode: 'add' | 'set' }
+  | { category: 'pet'; petId: number; level: number; destination?: 'party' | 'bank' };
+
 export interface StudioModState {
   items: CustomItem[];
   pets: CustomPet[];
@@ -194,6 +201,7 @@ export interface StudioModState {
   itemSchema?: 2;
   nextPetId?: number;
   deletedPetIds?: number[];
+  newGameChanges?: SaveModChange[];
 }
 
 export type SkillEffectPlacement = 'caster' | 'projectile' | 'target';

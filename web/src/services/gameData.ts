@@ -13,6 +13,7 @@ import { petFieldError } from './petCatalog.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations } from './battleAnimation.ts';
+import { applySaveModChanges, STARTING_CURRENCY_MAX } from './studioSaveMod.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -163,6 +164,15 @@ const listOf = (value: unknown, check: (entry: unknown) => boolean) =>
 const fields = (value: unknown, integers: string[], strings: string[]) =>
   isRecord(value) && integers.every((key) => isInt(value[key])) && strings.every((key) => isText(value[key]));
 
+function isStartChange(value: unknown) {
+  if (!isRecord(value)) return false;
+  if (value.category === 'pet') return isInt(value.petId) && isInt(value.level) &&
+    (value.destination === undefined || value.destination === 'party' || value.destination === 'bank');
+  if (!isInt(value.quantity) || (value.mode !== 'add' && value.mode !== 'set')) return false;
+  return value.category === 'item' ? isInt(value.itemId)
+    : value.category === 'currency' && (value.currency === 'gold' || value.currency === 'medal');
+}
+
 export function parsePlayerSave(raw: string): PlayerSaveState {
   const value: unknown = JSON.parse(raw);
   const isPet = (entry: unknown) => isRecord(entry) &&
@@ -214,6 +224,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         (entry.speciesKey === undefined || typeof entry.speciesKey === 'string' && entry.speciesKey.length > 0)) ||
       (value.nextPetId !== undefined && !isInt(value.nextPetId)) ||
       (value.deletedPetIds !== undefined && !listOf(value.deletedPetIds, isInt)) ||
+      (value.newGameChanges !== undefined && !listOf(value.newGameChanges, isStartChange)) ||
       !listOf(value.portals, (entry) => fields(entry, ['fromMapId', 'toMapId', 'x', 'y', 'toX', 'toY'], ['id', 'label'])) ||
       !listOf(value.npcs, (entry) => isRecord(entry) &&
         fields(entry, ['mapId', 'x', 'y', 'spriteId'], ['id', 'name', 'dialog']) &&
@@ -359,7 +370,7 @@ export function createPlayerSave(): PlayerSaveState {
     x: 7,
     y: 7,
     direction: 'down',
-    gold: 1500,
+    gold: 1000,
     steps: 0,
     party: [
       { instanceId: 'pet-1', petId: 0, level: 5, hp: 120, maxHp: 120, exp: 0, learnedSkillIds: [0] },
@@ -371,6 +382,10 @@ export function createPlayerSave(): PlayerSaveState {
     ],
     savedAt: new Date().toISOString(),
   };
+}
+
+export function createStartingSave(mods: StudioModState) {
+  return applySaveModChanges(createPlayerSave(), mods, mods.newGameChanges ?? [], STARTING_CURRENCY_MAX);
 }
 
 export function loadPlayerSave(): PlayerSaveState {

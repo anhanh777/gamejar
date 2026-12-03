@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
+import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -192,11 +193,12 @@ function patchMap(raw, before, after, tileLimit) {
 function planPatches(mods, read) {
   record(mods, 'Gói mod');
   const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
-    'skillArtwork', 'nextPetId', 'deletedPetIds'];
+    'skillArtwork', 'nextPetId', 'deletedPetIds', 'newGameChanges'];
   const extra = Object.keys(mods).find((key) => !allowed.includes(key));
   if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
   if (mods.items !== undefined && mods.itemSchema !== 2) fail('Danh sách vật phẩm cần itemSchema 2 để xác định mã gốc.');
+  if (mods.newGameChanges !== undefined && !Array.isArray(mods.newGameChanges)) fail('Cấu hình Khi chơi mới phải là một danh sách.');
   for (const key of ['portals', 'npcs', 'deletedPetIds']) {
     if (mods[key] !== undefined && (!Array.isArray(mods[key]) || mods[key].length)) fail('Chưa hỗ trợ xuất ' + key + '.');
   }
@@ -204,6 +206,8 @@ function planPatches(mods, read) {
     if (mods[key] !== undefined && Object.keys(record(mods[key], key)).length) fail('Chưa hỗ trợ xuất ' + key + '.');
   }
   const patches = new Map();
+  const start = initialJarBalances(mods.newGameChanges ?? []);
+  if (start) patches.set('game/g.class', patchStartingCurrency(read('game/g.class'), start));
   const tables = (file) => {
     const data = read(file);
     return readOriginalTable(file, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));

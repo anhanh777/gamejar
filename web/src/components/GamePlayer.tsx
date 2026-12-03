@@ -27,6 +27,7 @@ import {
   TileDef,
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
+import type { createStartingSave } from '../services/gameData';
 import { missingOwnedSpecies } from '../services/petCatalog';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
@@ -55,6 +56,7 @@ interface GamePlayerProps {
   testing?: boolean;
   embeddedTest?: boolean;
   studioEncounter?: { petId: number; level: number };
+  getStartingSave?: () => ReturnType<typeof createStartingSave>;
   onUpdateSave: (save: PlayerSaveState) => false | void;
 }
 
@@ -130,6 +132,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   testing = false,
   embeddedTest = false,
   studioEncounter,
+  getStartingSave,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -621,14 +624,19 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       if (idx === 0) {
         setGameScreen('overworld');
       } else if (idx === 1) {
+        const initial = getStartingSave?.() ?? { save: createPlayerSave() };
+        if ('error' in initial) {
+          showToast('Sửa cấu hình Khi chơi mới trong tab Mod. ' + initial.error);
+          return;
+        }
         if (!testing && !window.confirm('Chơi mới sẽ thay thế tiến trình đang lưu. Bạn muốn tiếp tục?')) return;
-        onUpdateSave(createPlayerSave());
+        onUpdateSave(initial.save);
         setGameScreen('overworld');
       } else {
         setGameScreen('help');
       }
     },
-    [onUpdateSave, testing]
+    [getStartingSave, onUpdateSave, showToast, testing]
   );
 
   const changeMap = useCallback(async (

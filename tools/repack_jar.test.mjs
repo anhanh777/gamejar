@@ -85,8 +85,28 @@ test('unsupported additions, deletions, and identifier conflicts fail without cr
   newItem.items.push({ id: 9000, isCustom: true });
   assert.throws(() => packJar(newItem, base, output), /bản ghi mới/);
   assert.throws(() => packJar({ npcs: [{ id: 'draft' }] }, base, output), /npcs/);
+  assert.throws(() => packJar({ newGameChanges: [{ category: 'pet', petId: 0, level: 5 }] }, base, output),
+    /chỉ hỗ trợ vàng và huy chương/);
   assert.equal(existsSync(output), false);
   assert.throws(() => packJar({}, base, base), /đã tồn tại/);
+}));
+
+test('patches only the JAR constructor for the starting balances, leaving all data files intact', () => temporary((folder) => {
+  const output = join(folder, 'starting-currency.jar');
+  assert.deepEqual(packJar({ newGameChanges: [
+    { category: 'currency', currency: 'gold', mode: 'add', quantity: 24000 },
+    { category: 'currency', currency: 'medal', mode: 'set', quantity: 70000 },
+  ] }, base, output), ['game/g.class']);
+  const original = unpack(base, join(folder, 'original'));
+  const patched = unpack(output, join(folder, 'patched'));
+  assert.deepEqual(Object.keys(patched).sort(), Object.keys(original).sort());
+  assert.deepEqual(Object.keys(original).filter((path) => patched[path] !== original[path]), ['game/g.class']);
+  const code = execFileSync('javap', ['-c', '-p', join(folder, 'patched/game/g.class')], { encoding: 'utf8' });
+  assert.match(code, /494:\s+ldc_w\s+#\d+\s+\/\/ int 25000\s+497:\s+putfield\s+#87/);
+  assert.match(code, /501:\s+ldc_w\s+#\d+\s+\/\/ int 70000\s+504:\s+putfield\s+#88/);
+  assert.throws(() => packJar({ newGameChanges: [
+    { category: 'currency', currency: 'gold', mode: 'add', quantity: 2147483647 },
+  ] }, base, join(folder, 'invalid.jar')), /vượt giới hạn/);
 }));
 
 test('equipment, key items, pet names and NPC dialogue keep their original table coordinates', () => temporary((folder) => {

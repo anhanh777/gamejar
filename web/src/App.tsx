@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
 import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
-import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
+import { createStartingSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
 import { findSpawn } from './services/gameplay';
 import { GamePortal } from './components/GamePortal';
@@ -86,8 +86,15 @@ export function App() {
 
   const play = (game: GameEntry, mode: 'new' | 'continue' | 'studio') => {
     if (mode === 'new') {
+      if (!mods) return;
+      const initial = createStartingSave(mods);
+      if ('error' in initial) {
+        setActiveGame(game);
+        setActiveTab('mod');
+        return;
+      }
       if (hasSave && !window.confirm('Chơi mới sẽ thay thế tiến trình đang lưu. Bạn muốn tiếp tục?')) return;
-      handleUpdateSave(createPlayerSave());
+      handleUpdateSave(initial.save);
     }
     setActiveGame(game);
     setActiveTab(mode === 'studio' ? studioTab : 'player');
@@ -177,6 +184,7 @@ export function App() {
           {saveWarning && !practiceSave && <p className="panel play-save-warning" role="alert">{saveWarning}</p>}
           <GamePlayer key={practiceSave ? 'practice' : 'play'} gameDb={gameDb} mods={mods}
             testing={Boolean(practiceSave)} playerSave={practiceSave ?? playerSave}
+            getStartingSave={practiceSave ? undefined : () => createStartingSave(mods)}
             onUpdateSave={practiceSave ? setPracticeSave : handleUpdateSave} />
         </main>
       ) : (
@@ -191,7 +199,12 @@ export function App() {
               }} />}
             {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
               onSelect={setStudioSkill} onSave={handleUpdateMods} />}
-            {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave} />}
+            {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave}
+              onSaveStarting={(changes) => {
+                const next = { ...mods, newGameChanges: changes.length ? changes : undefined };
+                saveStudioMods(next);
+                setMods(next);
+              }} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}

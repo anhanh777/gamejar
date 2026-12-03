@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CloudDownload, CloudUpload, Download, RotateCcw, Upload } from 'lucide-react';
 import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { fetchModsFromCloud, publishModsToCloud } from '../services/supabaseClient';
-import { createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
+import { createStartingSave, createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { speciesProfileError } from '../services/petProfile';
@@ -49,6 +49,8 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
         throw new Error('Gói mod có loài gốc hoặc loài tùy chỉnh dùng sai vùng mã.');
       }
       const checked = replacePetCatalog(mods, next, playerSave, originalCount);
+      const initial = createStartingSave(checked);
+      if ('error' in initial) throw new Error('Cấu hình Khi chơi mới. ' + initial.error);
       const current = new Map(mods.pets.map((pet) => [pet.id, pet]));
       const sprites = new Set<number>();
       for (const pet of checked.pets) {

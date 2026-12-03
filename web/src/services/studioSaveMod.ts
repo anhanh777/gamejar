@@ -1,15 +1,9 @@
-import type { CustomItem, PlayerSaveState, StudioModState } from '../types/game.ts';
-import { LEVEL_LIMIT, receivePet } from './gameplay.ts';
+import type { CustomItem, PlayerSaveState, SaveModChange, StudioModState } from '../types/game.ts';
+import { LEVEL_LIMIT, PARTY_LIMIT, receivePet } from './gameplay.ts';
 import { speciesStarterSkills } from './petSkillbook.ts';
 
-export type SaveModChange =
-  | { category: 'item'; itemId: number; quantity: number; mode: 'add' | 'set' }
-  | { category: 'currency'; currency: ModCurrency; quantity: number; mode: 'add' | 'set' }
-  | { category: 'pet'; petId: number; level: number };
-
-export type ModCurrency = 'gold' | 'medal';
-
 const ORIGINAL_EGG_ID = 1000;
+export const STARTING_CURRENCY_MAX = 2147483647;
 
 export function isHatchingEgg(item: CustomItem) {
   return item.id === ORIGINAL_EGG_ID && !item.isCustom;
@@ -19,7 +13,8 @@ export function modItemQuantity(save: PlayerSaveState, item: CustomItem) {
   return isHatchingEgg(item) ? save.eggs ?? 0 : save.inventory.find((entry) => entry.itemId === item.id)?.qty ?? 0;
 }
 
-export function applySaveModChanges(save: PlayerSaveState, mods: StudioModState, changes: readonly SaveModChange[]):
+export function applySaveModChanges(save: PlayerSaveState, mods: StudioModState, changes: readonly SaveModChange[],
+  currencyLimit = Number.MAX_SAFE_INTEGER):
   { save: PlayerSaveState } | { error: string } {
   let next = save;
   for (const change of changes) {
@@ -30,8 +25,9 @@ export function applySaveModChanges(save: PlayerSaveState, mods: StudioModState,
         return { error: 'Cấp sủng vật phải từ 1 đến ' + LEVEL_LIMIT + '.' };
       }
       if (!Number.isSafeInteger(pet.hp) || pet.hp < 1) return { error: 'Loài này cần có HP cơ bản lớn hơn 0.' };
+      if (change.destination === 'party' && next.party.length >= PARTY_LIMIT) return { error: 'Đội hình sủng vật đã đầy.' };
       const received = receivePet(next, { petId: pet.id, level: change.level, hp: pet.hp, maxHp: pet.hp, exp: 0,
-        learnedSkillIds: speciesStarterSkills(pet) }, 'bank');
+        learnedSkillIds: speciesStarterSkills(pet) }, change.destination === 'party' ? 'auto' : 'bank');
       if (!received) return { error: 'Ngân hàng sủng vật đã đầy.' };
       next = received;
       continue;
@@ -46,6 +42,7 @@ export function applySaveModChanges(save: PlayerSaveState, mods: StudioModState,
     const quantity = change.mode === 'add' ? previous + change.quantity : change.quantity;
     if (!Number.isSafeInteger(quantity)) return { error: 'Số lượng vượt giới hạn lưu được.' };
     if (typeof target === 'string') {
+      if (quantity > currencyLimit) return { error: 'Số dư khởi đầu vượt giới hạn lưu được của JAR.' };
       next = { ...next, [target]: quantity };
       continue;
     }
