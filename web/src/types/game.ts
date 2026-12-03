@@ -85,6 +85,8 @@ export interface CustomPet {
   spd: number;
   spriteId: number;
   portraitSpriteId?: number;
+  portraitAssetId?: string;
+  battleAssetId?: string;
   starterSkillId?: number;
   skillLevels?: Record<number, number>;
   skillEffects?: Record<number, number>;
@@ -115,6 +117,7 @@ export interface CustomPortal {
 }
 
 export interface CustomNpc {
+  assetId?: string;
   id: string;
   mapId: number;
   x: number;

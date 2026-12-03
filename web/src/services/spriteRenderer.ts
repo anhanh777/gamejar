@@ -1,4 +1,5 @@
 import { drawRegionTransformed, loadImgElement } from './mapRenderer';
+import { decodeArtwork } from './studioArtwork';
 
 export interface SprDef {
   id: number;
@@ -27,6 +28,33 @@ export function loadSprDef(sprId: number): Promise<SprDef> {
 export interface LoadedSprite {
   def: SprDef;
   images: HTMLImageElement[];
+}
+
+export type EntitySprite = LoadedSprite | { image: HTMLImageElement; size: number };
+
+export async function loadEntitySprite(spriteId: number, url?: string, size = 66): Promise<EntitySprite | null> {
+  if (url) {
+    const image = await decodeArtwork(url);
+    if (image) return { image, size };
+  }
+  return loadFullSprite(spriteId);
+}
+
+export function drawEntitySprite(ctx: CanvasRenderingContext2D, sprite: EntitySprite, frame: number, x: number, y: number, flip = false) {
+  if (!('image' in sprite)) {
+    drawSpriteFrame(ctx, sprite, frame, x, y, flip);
+    return;
+  }
+  const { image, size } = sprite;
+  const scale = size / Math.max(image.naturalWidth, image.naturalHeight);
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(x), Math.round(y));
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(image, -Math.floor(width / 2), -height, width, height);
+  ctx.restore();
 }
 
 export async function loadFullSprite(spriteId: number): Promise<LoadedSprite | null> {

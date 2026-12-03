@@ -5,6 +5,7 @@ import { createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecover
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { speciesProfileError } from '../services/petProfile';
+import { decodeArtwork, imageSource, referencedArtwork } from '../services/studioArtwork';
 
 interface DataManagerProps {
   mods: StudioModState;
@@ -58,6 +59,11 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
       if (request.signal.aborted) return;
       const missing = spriteIds.filter((_, index) => !artwork[index]);
       if (missing.length) throw new Error(`Không tìm thấy ảnh sprite ${missing.join(', ')}.`);
+      const uploaded = referencedArtwork(checked);
+      const decoded = await Promise.all(uploaded.map((id) => decodeArtwork(imageSource(checked.customAssets, id) ?? '')));
+      if (request.signal.aborted) return;
+      const broken = uploaded.filter((_, index) => !decoded[index]);
+      if (broken.length) throw new Error('Không mở được ảnh trong gói mod: ' + broken.join(', '));
       onUpdateMods(checked);
       setMessage('Đã nạp và lưu gói mod.');
     } catch (error) {

@@ -3,6 +3,7 @@ import type { CustomPet, GameDatabase, PetEvolution, StudioModState } from '../t
 import { speciesEvolutions } from '../services/petProfile';
 import { PET_ELEMENTS } from '../services/petCatalog';
 import { SpritePreview } from './SpritePreview';
+import { petPortraitSource } from '../services/studioArtwork';
 
 interface PetEvolutionProfileProps {
   gameDb: GameDatabase;
@@ -38,7 +39,7 @@ export function PetEvolutionProfile({ gameDb, mods, pet, editing, onChange, onSe
       const item = mods.items.find((entry) => entry.id === branch.itemId);
       return <article className="pet-evolution-option" key={index}>
         <div className="pet-evolution-flow">
-          {target && <SpritePreview spriteId={target.portraitSpriteId ?? target.spriteId} size={42} />}
+          {target && <SpritePreview spriteId={target.portraitSpriteId ?? target.spriteId} imageUrl={petPortraitSource(mods.customAssets, target)} size={42} />}
           <button type="button" className="btn btn-secondary" disabled={editing || !target}
             onClick={() => onSelect(branch.targetId)}>{target?.name ?? '#' + branch.targetId}</button>
           <span>{branch.kind === 'mutation' ? 'Dị hóa' : 'Tiến hóa'} · Cấp {branch.level}

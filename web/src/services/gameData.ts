@@ -10,6 +10,7 @@ import type {
 } from '../types/game.ts';
 import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay.ts';
 import { petFieldError } from './petCatalog.ts';
+import { imageSource, referencedArtwork } from './studioArtwork.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -206,6 +207,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         ['element', 'hp', 'atk', 'def', 'spd', 'spriteId'].every((key) =>
           legacyStorage ? typeof entry[key] === 'number' : isInt(entry[key])) &&
         ['isCustom', 'wild', 'archived'].every((key) => entry[key] === undefined || typeof entry[key] === 'boolean') &&
+        ['portraitAssetId', 'battleAssetId'].every((key) => entry[key] === undefined || isText(entry[key]) && entry[key].length > 0) &&
         ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
         ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&
           Object.entries(entry[key]).every(([id, amount]) => /^(0|[1-9]\d*)$/.test(id) && isInt(amount)))) &&
@@ -218,6 +220,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
       !listOf(value.portals, (entry) => fields(entry, ['fromMapId', 'toMapId', 'x', 'y', 'toX', 'toY'], ['id', 'label'])) ||
       !listOf(value.npcs, (entry) => isRecord(entry) &&
         fields(entry, ['mapId', 'x', 'y', 'spriteId'], ['id', 'name', 'dialog']) &&
+        (entry.assetId === undefined || isText(entry.assetId) && entry.assetId.length > 0) &&
         (entry.dialogIndex === undefined || isInt(entry.dialogIndex)) &&
         (entry.quest === undefined || fields(entry.quest, ['targetMapId', 'gold'], ['title'])) &&
         (entry.challenge === undefined || fields(entry.challenge, ['petId', 'level'], []))) ||
@@ -244,6 +247,8 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
   if (mods.npcs.some(({ challenge }) => challenge && !speciesIds.has(challenge.petId))) {
     throw new Error('Gói mod có NPC tham chiếu đến loài sủng vật bị thiếu.');
   }
+  const missingArtwork = referencedArtwork(mods).filter((id) => !imageSource(mods.customAssets, id));
+  if (missingArtwork.length) throw new Error('Gói mod thiếu ảnh đã gán: ' + missingArtwork.join(', '));
   return mods;
 }
 

@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { BookOpen, MessageSquare, Search } from 'lucide-react';
-import { GameDatabase, StudioModState } from '../types/game';
+import { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { NpcInspector } from './NpcInspector';
+import { withNpcDraft } from '../services/studioNpc';
+import type { StudioImages } from '../services/studioArtwork';
 
 interface ScriptEditorProps {
   gameDb: GameDatabase;
   mods: StudioModState;
   onUpdateMods: (next: StudioModState) => void;
+  onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
 }
 
-export function ScriptEditor({ gameDb, mods, onUpdateMods }: ScriptEditorProps) {
+export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEditorProps) {
   const [view, setView] = useState<'quest' | 'dialog'>('quest');
   const [search, setSearch] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -46,7 +49,7 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods }: ScriptEditorProps) 
         {view === 'quest' ? npc ? <>
           <h2>{npc.name} · Map #{npc.mapId}</h2>
           <NpcInspector key={npc.id} initial={npc} exists gameDb={gameDb} mods={mods}
-            onSave={(next) => onUpdateMods({ ...mods, npcs: mods.npcs.map((entry) => entry.id === next.id ? next : entry) })} />
+            onSave={(next, images) => onUpdateMods(withNpcDraft(mods, next, images))} onTest={onTestNpc} />
         </> : <p className="muted">Đặt NPC trong mục Bản đồ và NPC để tạo nhiệm vụ.</p> : current ? <>
           <h2>Hội thoại #{current.idx}</h2>
           {current.lines.map((line, index) => <label className="settings-field" key={index}>Dòng {index + 1}

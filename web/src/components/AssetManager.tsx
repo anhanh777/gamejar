@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search, Trash2, Upload } from 'lucide-react';
 import { StudioModState } from '../types/game';
+import { artworkKey, imageReferences, readArtwork } from '../services/studioArtwork';
 
 interface AssetManagerProps {
   mods: StudioModState;
@@ -13,33 +14,35 @@ export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
   const [view, setView] = useState<'all' | 'img' | 'tex' | 'custom'>('all');
   const [loadError, setLoadError] = useState(false);
   const [message, setMessage] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const mounted = useRef(false);
   useEffect(() => {
     let current = true;
+    mounted.current = true;
     fetch('/assets/catalog.json').then((response) => {
       if (!response.ok) throw new Error('Không tải được danh mục.');
       return response.json() as Promise<string[]>;
     }).then((files) => {
       if (current) setCatalog(files);
     }).catch(() => { if (current) setLoadError(true); });
-    return () => { current = false; };
+    return () => { current = false; mounted.current = false; };
   }, []);
 
-  function upload(file: File) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const key = file.name.replace(/\.[^.]+$/, '');
-      try {
-        if (!key || typeof reader.result !== 'string') throw new Error('Không đọc được ảnh.');
-        onUpdateMods({ ...mods, customAssets: { ...mods.customAssets, [key]: reader.result } });
-        setView('custom');
-        setFilter('');
-        setMessage('Đã lưu ' + file.name + '.');
-      } catch {
-        setMessage('Không thể lưu ảnh. Hãy kiểm tra dung lượng lưu trữ của trình duyệt.');
-      }
-    };
-    reader.onerror = () => setMessage('Không đọc được ảnh.');
-    reader.readAsDataURL(file);
+  async function upload(file: File) {
+    setUploading(true);
+    try {
+      const data = await readArtwork(file);
+      if (!mounted.current) return;
+      const key = artworkKey(file.name, mods.customAssets);
+      onUpdateMods({ ...mods, customAssets: { ...mods.customAssets, [key]: data } });
+      setView('custom');
+      setFilter('');
+      setMessage('Đã lưu ' + key + '.');
+    } catch (error) {
+      if (mounted.current) setMessage(error instanceof Error ? error.message : 'Không thể lưu ảnh.');
+    } finally {
+      if (mounted.current) setUploading(false);
+    }
   }
 
   const files = catalog.map((file) => {
@@ -61,9 +64,9 @@ export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
         </select>
       </div>
       <label className="btn btn-primary file-button"><Upload size={18} /> Tải ảnh lên
-        <input type="file" accept="image/png,image/webp" aria-label="Tải ảnh lên" onChange={(event) => {
+        <input type="file" accept="image/png,image/webp" aria-label="Tải ảnh lên" disabled={uploading} onChange={(event) => {
           const file = event.target.files?.[0];
-          if (file) upload(file);
+          if (file) void upload(file);
           event.target.value = '';
         }} />
       </label>
@@ -72,16 +75,21 @@ export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
     {loadError && <p role="alert">Không tải được danh mục ảnh gốc.</p>}
     {!visible.length && <p className="muted">{catalog.length || loadError || view === 'custom' ? 'Không tìm thấy ảnh.' : 'Đang tải tài nguyên…'}</p>}
     <div className="asset-grid">
-      {visible.map((item) => <figure className="asset-tile" key={item.kind + ':' + item.name}>
+      {visible.map((item) => {
+        const references = item.kind === 'custom' ? imageReferences(mods, item.name) : [];
+        return <figure className="asset-tile" key={item.kind + ':' + item.name}>
         <img className="pixel-canvas" src={item.src} alt="" loading="lazy" decoding="async" />
         <figcaption>{item.name}</figcaption>
-        {item.kind === 'custom' && <button className="btn btn-quiet" aria-label={'Xóa ' + item.name} onClick={() => {
+        {references.length > 0 && <small className="muted">Đang dùng: {references.join(', ')}</small>}
+        {item.kind === 'custom' && <button className="btn btn-quiet" aria-label={'Xóa ' + item.name}
+          disabled={uploading || references.length > 0} onClick={() => {
           const next = { ...mods.customAssets };
           delete next[item.name];
           onUpdateMods({ ...mods, customAssets: next });
           setMessage('Đã xóa ' + item.name + '.');
         }}><Trash2 size={16} /> Xóa</button>}
-      </figure>)}
+      </figure>;
+      })}
     </div>
   </section>;
 }

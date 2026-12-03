@@ -13,6 +13,10 @@ import { PetSkillProfile } from './PetSkillProfile';
 import { PetEvolutionProfile } from './PetEvolutionProfile';
 import { getPetCombatant } from '../services/battleRules';
 import { evolvePet, speciesEvolutions, speciesProfileError } from '../services/petProfile';
+import { ArtworkPicker } from './ArtworkPicker';
+import type { ArtworkChoice } from './ArtworkPicker';
+import { artworkKey, decodeArtwork, draftArtwork, imageSource, petPortraitSource } from '../services/studioArtwork';
+import type { StudioImages } from '../services/studioArtwork';
 
 const profileTabs = [
   ['stats', 'Chỉ số'], ['art', 'Hình ảnh'], ['skills', 'Kỹ năng & hiệu ứng'],
@@ -42,10 +46,11 @@ type PetDraft = {
   wild: boolean;
   numbers: Record<NumericField, string>;
   creating: boolean;
+  images: StudioImages;
 };
 
 function makeDraft(base: CustomPet, creating = false): PetDraft {
-  return { base, creating, name: base.name, element: base.element, wild: base.wild !== false,
+  return { base, creating, images: {}, name: base.name, element: base.element, wild: base.wild !== false,
     numbers: { hp: String(base.hp), atk: String(base.atk), def: String(base.def),
       spd: String(base.spd), spriteId: String(base.spriteId) } };
 }
@@ -57,6 +62,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const [draft, setDraft] = useState<PetDraft>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pendingArtwork, setPendingArtwork] = useState(0);
   const [tab, setTab] = useState<typeof profileTabs[number][0]>('stats');
   const [level, setLevel] = useState(5);
   const [opponentId, setOpponentId] = useState<number>();
@@ -86,10 +92,29 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const number = (key: NumericField) => draft?.numbers[key].trim() ? Number(draft.numbers[key]) : NaN;
   const profile = draft ? { ...draft.base, name: draft.name.trim(), element: draft.element, wild: draft.wild,
     hp: number('hp'), atk: number('atk'), def: number('def'), spd: number('spd'), spriteId: number('spriteId') } : selected;
-  const profileMods = profile ? { ...mods, pets: mods.pets.some((pet) => pet.id === profile.id)
+  const availableImages = { ...mods.customAssets, ...draft?.images };
+  const petSpriteNames = new Map(originals.map((entry) => [entry.spriteId, entry.name]));
+  const profileMods = profile ? { ...mods, customAssets: { ...mods.customAssets,
+    ...draftArtwork(draft?.images ?? {}, [profile.portraitAssetId, profile.battleAssetId]) }, pets: mods.pets.some((pet) => pet.id === profile.id)
     ? mods.pets.map((pet) => pet.id === profile.id ? profile : pet) : [profile, ...mods.pets] } : mods;
   const changeProfile = (change: Partial<CustomPet>) => setDraft((current) => current
     ? { ...current, base: { ...current.base, ...change } } : undefined);
+  function chooseArtwork(role: 'portrait' | 'battle', choice: ArtworkChoice) {
+    setDraft((current) => {
+      if (!current) return current;
+      const upload = choice && 'fileName' in choice ? choice : undefined;
+      const assetId = upload ? artworkKey(upload.fileName, { ...mods.customAssets, ...current.images })
+        : choice && 'assetId' in choice ? choice.assetId : undefined;
+      const spriteId = choice && 'spriteId' in choice ? choice.spriteId : undefined;
+      const images = upload && assetId ? { ...current.images, [assetId]: upload.data } : current.images;
+      return role === 'portrait'
+        ? { ...current, images, base: { ...current.base, portraitAssetId: assetId,
+          portraitSpriteId: assetId ? current.base.portraitSpriteId : spriteId } }
+        : { ...current, images, base: { ...current.base, battleAssetId: assetId },
+          numbers: spriteId === undefined ? current.numbers : { ...current.numbers, spriteId: String(spriteId) } };
+    });
+  }
+  const artworkPending = (pending: boolean) => setPendingArtwork((count) => count + (pending ? 1 : -1));
   const selectProfile = (id: number, keepTab = true) => {
     setSelectedId(id);
     setSearch('');
@@ -127,7 +152,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   }
 
   async function applyProfile(practiceMode: boolean, skillId?: number, targetId?: number) {
-    if (!profile || busy || (practiceMode && !opponent)) return;
+    if (!profile || busy || pendingArtwork || (practiceMode && !opponent)) return;
     const error = petFieldError(profile) ?? speciesProfileError(gameDb, profileMods, profile);
     if (error) return setMessage(error);
     if (owned && draft && profile.element !== draft.base.element) return setMessage('Loài đang được nuôi nên hệ được khóa.');
@@ -136,9 +161,13 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     setBusy(true);
     try {
       const spriteIds = [...new Set([profile.spriteId, profile.portraitSpriteId ?? profile.spriteId])];
-      const artwork = await Promise.all(spriteIds.map(hasSpriteArtwork));
+      const uploaded = [...new Set([profile.portraitAssetId, profile.battleAssetId])].filter((id): id is string => id !== undefined);
+      const artwork = await Promise.all([...spriteIds.map(hasSpriteArtwork), ...uploaded.map(async (id) => {
+        const url = imageSource(profileMods.customAssets, id);
+        return Boolean(url && await decodeArtwork(url));
+      })]);
       if (request.signal.aborted) return;
-      if (artwork.includes(false)) return setMessage('Mã sprite này chưa có ảnh dùng được.');
+      if (artwork.includes(false)) return setMessage('Có ảnh hoặc sprite chưa dùng được. Hãy chọn lại trong mục Hình ảnh.');
       if (practiceMode && opponent) {
         const source = structuredClone({ ...playerSave, party: playerSave.party.slice(0, PARTY_LIMIT - 1) });
         const branch = targetId === undefined ? undefined : speciesEvolutions(gameDb, profile).find((entry) => entry.targetId === targetId);
@@ -208,6 +237,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   }
 
   const previewId = profile?.portraitSpriteId ?? profile?.spriteId;
+  const portraitUrl = profile && petPortraitSource(profileMods.customAssets, profile);
   const previewStats = profile && !petFieldError(profile) ? getPetCombatant(gameDb, profileMods,
     { petId: profile.id, level, hp: profile.hp, maxHp: profile.hp, exp: 0 }) : undefined;
   const savedStats = draft && !draft.creating ? getPetCombatant(gameDb, mods,
@@ -231,7 +261,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         {filtered.map((pet) => <button key={pet.id} className="pet-catalog-row" type="button"
           aria-pressed={selected?.id === pet.id} disabled={Boolean(draft)}
           onClick={() => { setSelectedId(pet.id); setMessage(''); setPractice(undefined); setTab('stats'); }}>
-          <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} size={40} />
+          <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={40} />
           <span><strong>{pet.name}</strong><small>#{pet.id} · {PET_ELEMENTS[pet.element]} · HP {pet.hp}</small></span>
           {pet.archived && <span className="badge">Đã ẩn</span>}
         </button>)}
@@ -243,14 +273,14 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         <header className="studio-toolbar">
           <div className="pet-catalog-title">
             {previewId !== undefined && Number.isSafeInteger(previewId) && previewId >= 0 &&
-              <SpritePreview spriteId={previewId} size={70} />}
+              <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={70} />}
             <div>
               <h2>{profile.name || 'Loài mới'}</h2>
               <p className="muted">#{selected.id} · {draft ? 'Bản nháp' : selected.archived ? 'Đã ẩn' : original ? 'Loài gốc' : 'Loài tùy chỉnh'}</p>
             </div>
           </div>
           <div className="sheet-actions">
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void applyProfile(true)}>
+            <button type="button" className="btn btn-secondary" disabled={busy || pendingArtwork > 0} onClick={() => void applyProfile(true)}>
               <Gamepad2 size={16} /> {draft ? 'Chơi thử bản nháp' : 'Chơi thử'}
             </button>
             {!draft && <button className="btn btn-primary" disabled={busy}
@@ -300,22 +330,25 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             {tab === 'art' && <div className="pet-profile-stack">
               <div className="pet-profile-media-grid">
                 <div><h3>Chân dung đội hình</h3>{previewId !== undefined && Number.isSafeInteger(previewId) &&
-                  <SpritePreview spriteId={previewId} size={104} />}</div>
-                <PetProfileMedia spriteId={Number.isSafeInteger(profile.spriteId) ? profile.spriteId : -1} motion={motion} replay={replay} />
+                  <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
+                <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
+                  motion={motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
                 {([['idle', 'Đứng'], ['attack', 'Ra đòn'], ['hit', 'Trúng đòn']] as const).map(([key, label]) =>
                   <button type="button" key={key} className="btn btn-secondary" aria-pressed={motion === key}
                     onClick={() => { setMotion(key); setReplay(replay + 1); }}>{label}</button>)}
               </div>
-              <div className="editor-fields">
-                <label>Mã sprite chiến đấu<input type="number" min={0} value={draft?.numbers.spriteId ?? profile.spriteId}
-                  readOnly={!draft} onChange={(event) => draft && setDraft({ ...draft,
-                    numbers: { ...draft.numbers, spriteId: event.target.value } })} /></label>
-                <label>Mã sprite chân dung<input type="number" min={0} value={profile.portraitSpriteId ?? ''}
-                  placeholder="Dùng sprite chiến đấu" readOnly={!draft}
-                  onChange={(event) => changeProfile({ portraitSpriteId: event.target.value === '' ? undefined : Number(event.target.value) })} /></label>
-              </div>
+              {draft ? <>
+                <ArtworkPicker label="Chân dung" spriteId={previewId ?? profile.spriteId} assetId={profile.portraitAssetId}
+                  images={availableImages} names={petSpriteNames} resetLabel="Theo ảnh chiến đấu" onPendingChange={artworkPending}
+                  onChange={(choice) => chooseArtwork('portrait', choice)} />
+                <ArtworkPicker label="Hình chiến đấu" spriteId={profile.spriteId} assetId={profile.battleAssetId}
+                  images={availableImages} names={petSpriteNames} resetLabel="Dùng sprite JAR" onPendingChange={artworkPending}
+                  onChange={(choice) => chooseArtwork('battle', choice)} />
+                <p className="muted">PNG/WebP tải lên dùng làm ảnh tĩnh. Sprite JAR có sẵn khung hình chuyển động.</p>
+              </> : <p className="muted">Chân dung {profile.portraitAssetId ?? (profile.portraitSpriteId === undefined ? 'theo ảnh chiến đấu' : '#' + profile.portraitSpriteId)}
+                {' · '} Hình chiến đấu {profile.battleAssetId ?? '#' + profile.spriteId}</p>}
             </div>}
             {tab === 'skills' && opponent && <PetSkillProfile key={profile.id + ':' + profile.element}
               gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level}
@@ -347,7 +380,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             </div>}
           </fieldset>
           {draft && <div className="sheet-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy}><Save size={16} /> {busy ? 'Đang kiểm tra…' : 'Lưu hồ sơ'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy || pendingArtwork > 0}><Save size={16} /> {busy ? 'Đang kiểm tra…' : 'Lưu hồ sơ'}</button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
               setDraft(undefined); setMessage(''); setPractice(undefined);
             }}><X size={16} /> Hủy bản nháp</button>
@@ -359,7 +392,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     {practice && <section ref={arenaRef} className="panel studio-pet-playtest">
       <header className="studio-toolbar"><div><h2>Trận đấu thử</h2><p className="muted">Dữ liệu riêng của phiên thử</p></div>
         <button type="button" className="btn btn-secondary" onClick={() => setPractice(undefined)}><X size={16} /> Đóng trận thử</button></header>
-      <GamePlayer key={practice.id} gameDb={gameDb} mods={practice.mods} testing studioEncounter={practice.encounter}
+      <GamePlayer key={practice.id} gameDb={gameDb} mods={practice.mods} testing embeddedTest studioEncounter={practice.encounter}
         playerSave={practice.save} onUpdateSave={(save) => setPractice((current) => current ? { ...current, save } : undefined)} />
     </section>}
   </div>;

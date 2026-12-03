@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon, Upload, X } from 'lucide-react';
+import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
+import { imageSource, readArtwork } from '../services/studioArtwork';
+import type { StudioImages } from '../services/studioArtwork';
+import { SpritePreview } from './SpritePreview';
+
+export type ArtworkChoice =
+  | { spriteId: number }
+  | { assetId: string }
+  | { fileName: string; data: string }
+  | undefined;
+
+interface Props {
+  label: string;
+  spriteId: number;
+  assetId?: string;
+  images: StudioImages;
+  names?: ReadonlyMap<number, string>;
+  onChange: (choice: ArtworkChoice) => void;
+  onPendingChange?: (pending: boolean) => void;
+  resetLabel?: string;
+}
+
+const PAGE_SIZE = 16;
+
+export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onPendingChange, resetLabel }: Props) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'sprite' | 'upload'>(assetId ? 'upload' : 'sprite');
+  const [table, setTable] = useState<number[]>();
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef(false);
+  const notifyPending = useRef(onPendingChange);
+  notifyPending.current = onPendingChange;
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    notifyPending.current?.(true);
+    return () => notifyPending.current?.(false);
+  }, [busy]);
+
+  useEffect(() => {
+    if (!open || mode !== 'sprite' || table) return;
+    let current = true;
+    void loadSpriteTable().then((entries) => {
+      if (current) setTable(entries.flatMap((entry, id) => entry?.length >= 2 ? [id] : []));
+    }).catch(() => {
+      if (current) setError('Không tải được danh sách sprite JAR.');
+    });
+    return () => { current = false; };
+  }, [open, mode, table]);
+
+  function pick(choice: ArtworkChoice) {
+    onChange(choice);
+    setOpen(false);
+    setError('');
+  }
+
+  async function selectSprite(id: number) {
+    setBusy(true);
+    try {
+      const available = await hasSpriteArtwork(id);
+      if (!active.current) return;
+      if (available) pick({ spriteId: id });
+      else setError('Sprite này không có khung hình dùng được.');
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+
+  async function upload(file: File) {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await readArtwork(file);
+      if (active.current) pick({ fileName: file.name, data });
+    } catch (error) {
+      if (active.current) setError(error instanceof Error ? error.message : 'Không mở được ảnh.');
+    } finally {
+      if (active.current) setBusy(false);
+    }
+  }
+
+  const phrase = search.trim().toLocaleLowerCase('vi');
+  const sprites = (table ?? []).filter((id) => ('#' + id + ' ' + (names?.get(id) ?? '')).toLocaleLowerCase('vi').includes(phrase))
+    .sort((left, right) => Number(names?.has(right) ?? false) - Number(names?.has(left) ?? false) || left - right);
+  const uploaded = Object.keys(images).filter((id) => imageSource(images, id) && id.toLocaleLowerCase('vi').includes(phrase));
+  const entries = mode === 'sprite' ? sprites : uploaded;
+  const pageCount = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
+  const shownPage = Math.min(page, pageCount - 1);
+
+  return <section className="artwork-picker" aria-label={label}>
+    <div className="artwork-picker-current">
+      <SpritePreview spriteId={spriteId} imageUrl={imageSource(images, assetId)} size={52} />
+      <div><strong>{label}</strong><small className="muted">{assetId ?? 'Sprite #' + spriteId}</small></div>
+      <button type="button" className="btn btn-secondary" aria-expanded={open} aria-label={(open ? 'Đóng · ' : 'Chọn ảnh · ') + label}
+        disabled={busy} onClick={() => { setOpen(!open); setMode(assetId ? 'upload' : 'sprite'); setError(''); }}>
+        {open ? <X size={16} /> : <ImageIcon size={16} />} {open ? 'Đóng' : 'Chọn ảnh'}
+      </button>
+      {resetLabel && (assetId !== undefined || open) && <button type="button" className="btn btn-quiet"
+        disabled={busy} onClick={() => pick(undefined)}>{resetLabel}</button>}
+    </div>
+    {open && <div className="artwork-picker-panel">
+      <div className="sheet-actions">
+        <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sprite'} disabled={busy}
+          onClick={() => { setMode('sprite'); setPage(0); setError(''); }}>Sprite JAR</button>
+        <button type="button" className="btn btn-secondary" aria-pressed={mode === 'upload'} disabled={busy}
+          onClick={() => { setMode('upload'); setPage(0); setError(''); }}>Ảnh trong kho</button>
+        <label className="btn btn-primary file-button"><Upload size={16} /> Tải ảnh mới
+          <input type="file" accept="image/png,image/webp" disabled={busy} aria-label={'Tải ảnh mới · ' + label}
+            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void upload(file); }} />
+        </label>
+      </div>
+      <input type="search" aria-label={'Tìm ảnh · ' + label} placeholder={mode === 'sprite' ? 'Tìm mã sprite hoặc tên' : 'Tìm ảnh trong kho'}
+        value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+      {busy && <p className="muted" role="status">Đang kiểm tra ảnh…</p>}
+      {error && <p role="alert">{error}</p>}
+      {!entries.length && !error && <p className="muted">{mode === 'sprite' && !table ? 'Đang tải sprite JAR…' : 'Không có ảnh phù hợp.'}</p>}
+      <div className="artwork-picker-grid">
+        {entries.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE).map((id) => {
+          const isSprite = typeof id === 'number';
+          const title = isSprite ? 'Sprite #' + id : id;
+          return <button type="button" key={id} className="btn btn-secondary" aria-label={title}
+            aria-pressed={isSprite ? assetId === undefined && spriteId === id : assetId === id} disabled={busy}
+            onClick={() => isSprite ? void selectSprite(id) : pick({ assetId: id })}>
+            {isSprite ? <SpritePreview spriteId={id} size={45} /> :
+              <img src={imageSource(images, id)} className="pixel-canvas" alt="" />}
+            <span>{isSprite ? names?.get(id) ?? '#' + id : id}</span>
+          </button>;
+        })}
+      </div>
+      {pageCount > 1 && <div className="sheet-actions artwork-pages">
+        <button type="button" className="btn btn-secondary" disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>Trước</button>
+        <span>{shownPage + 1}/{pageCount}</span>
+        <button type="button" className="btn btn-secondary" disabled={shownPage + 1 === pageCount} onClick={() => setPage(shownPage + 1)}>Sau</button>
+      </div>}
+    </div>}
+  </section>;
+}

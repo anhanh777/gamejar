@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
-import { GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
+import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
 import { findSpawn } from './services/gameplay';
@@ -13,6 +13,8 @@ import { MapEditor } from './components/MapEditor';
 import { ScriptEditor } from './components/ScriptEditor';
 import { AssetManager } from './components/AssetManager';
 import { DataManager } from './components/DataManager';
+import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
+import type { StudioImages } from './services/studioArtwork';
 
 const WORKSPACE_TABS = [
   { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
@@ -35,6 +37,13 @@ export function App() {
   const [studioMap, setStudioMap] = useState(0);
   const [practiceSave, setPracticeSave] = useState<PlayerSaveState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [npcPractice, setNpcPractice] = useState<{ id: number; mods: StudioModState; save: PlayerSaveState }>();
+  const npcTestRequest = useRef(0);
+  const npcTestRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (npcPractice) npcTestRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [npcPractice?.id]);
 
   useEffect(() => {
     loadGameDatabase().then((db) => {
@@ -73,8 +82,25 @@ export function App() {
   };
 
   function playTest(save: PlayerSaveState) {
+    closeNpcPractice();
     setPracticeSave(save);
     setActiveTab('player');
+  }
+
+  function closeNpcPractice() {
+    npcTestRequest.current++;
+    setNpcPractice(undefined);
+  }
+
+  async function testNpc(npc: CustomNpc, images: StudioImages) {
+    if (!mods) return;
+    const id = ++npcTestRequest.current;
+    const map = mods.editedMaps[npc.mapId] ?? await loadMap(npc.mapId);
+    if (npcTestRequest.current !== id) return;
+    const draftMods = withNpcDraft(mods, npc, images);
+    const spawn = npcTestSpawn(map, npc, draftMods, playerSave);
+    if (!spawn) throw new Error('Bản đồ chưa có ô trống để chơi thử NPC.');
+    setNpcPractice({ id, mods: draftMods, save: { ...structuredClone(playerSave), ...spawn } });
   }
 
   async function testMap(mapId: number) {
@@ -106,6 +132,7 @@ export function App() {
             <button className="btn btn-secondary" onClick={() => {
               setActiveGame(null);
               setPracticeSave(null);
+              closeNpcPractice();
             }}><ArrowLeft size={16} aria-hidden="true" /> Danh sách Game</button>
             <div className="workspace-game">
               <img src={activeGame.iconUrl} alt="" className="pixel-canvas" />
@@ -118,6 +145,7 @@ export function App() {
               {WORKSPACE_TABS.map(({ id, icon: Icon, label }) => (
                 <button key={id} type="button" className={'btn ' + (activeTab === id ? 'btn-primary' : 'btn-secondary')}
                   aria-current={activeTab === id ? 'page' : undefined} onClick={() => {
+                    if (activeTab !== id) closeNpcPractice();
                     setActiveTab(id);
                     if (id !== 'player') setStudioTab(id);
                   }}>
@@ -142,10 +170,18 @@ export function App() {
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
-              selectedMapId={studioMap} onSelectMap={setStudioMap} onTestMap={testMap} />}
-            {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />}
+              selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
+            {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
             {activeTab === 'data' && <DataManager gameDb={gameDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
+            {npcPractice && <section className="panel studio-pet-playtest" ref={npcTestRef} aria-label="Chơi thử NPC">
+              <header className="studio-toolbar"><div><h2>Chơi thử NPC trên bản đồ</h2>
+                <p className="muted">Dùng Tương tác để nói chuyện và kiểm tra bản nháp.</p></div>
+                <button className="btn btn-secondary" type="button" onClick={closeNpcPractice}>Đóng bản đồ thử</button>
+              </header>
+              <GamePlayer key={npcPractice.id} gameDb={gameDb} mods={npcPractice.mods} testing embeddedTest playerSave={npcPractice.save}
+                onUpdateSave={(save) => setNpcPractice((current) => current?.id === npcPractice.id ? { ...current, save } : current)} />
+            </section>}
           </div>
         </main>
       )}

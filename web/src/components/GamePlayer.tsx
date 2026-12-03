@@ -32,7 +32,8 @@ import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consu
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
-import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
+import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
+import { imageSource, petPortraitSource } from '../services/studioArtwork';
 import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { PetRoster } from './PetRoster';
@@ -47,6 +48,7 @@ interface GamePlayerProps {
   mods: StudioModState;
   playerSave: PlayerSaveState;
   testing?: boolean;
+  embeddedTest?: boolean;
   studioEncounter?: { petId: number; level: number };
   onUpdateSave: (save: PlayerSaveState) => void;
 }
@@ -120,6 +122,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   playerSave,
   onUpdateSave,
   testing = false,
+  embeddedTest = false,
   studioEncounter,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -165,9 +168,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [tiles, setTiles] = useState<TileDef[]>([]);
   const [tileImages, setTileImages] = useState<HTMLImageElement[]>([]);
   const [playerSprite, setPlayerSprite] = useState<LoadedSprite | null>(null);
-  const [npcSprites, setNpcSprites] = useState<Record<number, LoadedSprite | null>>({});
-  const [enemySprite, setEnemySprite] = useState<LoadedSprite | null>(null);
-  const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
+  const [npcSprites, setNpcSprites] = useState<Record<string, EntitySprite | null>>({});
+  const [enemySprite, setEnemySprite] = useState<EntitySprite | null>(null);
+  const [myPetSprite, setMyPetSprite] = useState<EntitySprite | null>(null);
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
   const [stars, setStars] = useState<HTMLImageElement[]>([]);
   const [battleEffect, setBattleEffect] = useState<BattlePlayback | null>(null);
@@ -366,27 +369,30 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   useEffect(() => {
     let active = true;
-    const ids = [...new Set(mods.npcs.map((npc) => npc.spriteId))];
-    Promise.all(ids.map(async (id) => [id, await loadFullSprite(id)] as const)).then((sprites) => {
+    const npcs = mods.npcs.filter((npc) => npc.mapId === playerSave.mapId);
+    Promise.all(npcs.map(async (npc) => [npc.id,
+      await loadEntitySprite(npc.spriteId, imageSource(mods.customAssets, npc.assetId), 32)] as const)).then((sprites) => {
       if (active) setNpcSprites(Object.fromEntries(sprites));
     });
     return () => { active = false; };
-  }, [mods.npcs]);
+  }, [mods.npcs, mods.customAssets, playerSave.mapId]);
 
   const enemySpriteId = battle?.enemySpriteId;
   const allySpriteId = battle ? visualPetInfo?.spriteId : undefined;
+  const enemyImage = imageSource(mods.customAssets, mods.pets.find((pet) => pet.id === battle?.enemyPetId)?.battleAssetId);
+  const allyImage = imageSource(mods.customAssets, visualPetInfo?.battleAssetId);
   useEffect(() => {
     if (enemySpriteId === undefined) return;
     let active = true;
-    void loadFullSprite(enemySpriteId).then((sprite) => { if (active) setEnemySprite(sprite); });
+    void loadEntitySprite(enemySpriteId, enemyImage).then((sprite) => { if (active) setEnemySprite(sprite); });
     return () => { active = false; };
-  }, [enemySpriteId]);
+  }, [enemySpriteId, enemyImage]);
   useEffect(() => {
     if (allySpriteId === undefined) return;
     let active = true;
-    void loadFullSprite(allySpriteId).then((sprite) => { if (active) setMyPetSprite(sprite); });
+    void loadEntitySprite(allySpriteId, allyImage).then((sprite) => { if (active) setMyPetSprite(sprite); });
     return () => { active = false; };
-  }, [allySpriteId]);
+  }, [allySpriteId, allyImage]);
 
   // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {
@@ -410,9 +416,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     for (const npc of mapNpcs) {
       const nx = npc.x * ts + ts / 2 - camX;
       const ny = npc.y * ts + ts - camY;
-      const npcSprite = npcSprites[npc.spriteId];
+      const npcSprite = npcSprites[npc.id];
       if (npcSprite) {
-        drawSpriteFrame(ctx, npcSprite, animTick % 2, nx, ny);
+        drawEntitySprite(ctx, npcSprite, animTick % 2, nx, ny);
       } else {
         ctx.fillStyle = '#facc15';
         ctx.fillRect(nx - 3, ny - 8, 6, 6);
@@ -472,12 +478,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const hideForCapture = battleEffect?.clip.type === 'capture' && battleEffect.clip.caught && step >= 6;
       if (!hideForCapture) {
         const offset = visualHit?.enemyCast ? -lunge : visualHit?.target === 'enemy' ? shake : 0;
-        drawSpriteFrame(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + offset, ENEMY_ANCHOR.y);
+        drawEntitySprite(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + offset, ENEMY_ANCHOR.y);
       }
     }
     if (myPetSprite) {
       const offset = visualHit?.enemyCast || visualHit?.passive ? visualHit?.target === 'ally' ? shake : 0 : lunge;
-      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + offset, PLAYER_ANCHOR.y, true);
+      drawEntitySprite(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + offset, PLAYER_ANCHOR.y, true);
     }
 
     // Draw Battle Effects (attack fire, capture ball throw, heal stars)
@@ -738,7 +744,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
-      if (target?.closest('dialog') || (studioEncounter && !target?.closest('.studio-pet-playtest'))) return;
+      if (target?.closest('dialog') || (embeddedTest && !target?.closest('.studio-inline-game'))) return;
       const tag = target?.tagName ?? '';
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) ||
           (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' '))) return;
@@ -766,7 +772,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, studioEncounter]);
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, embeddedTest]);
 
   const finishBattle = (message: string, waitForPlayback = false) => {
     battleAction.current = true;
@@ -1103,7 +1109,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   return (
-    <div className="play-shell" style={sceneStyle}>
+    <div className={embeddedTest ? 'play-shell studio-inline-game' : 'play-shell'} style={sceneStyle} tabIndex={embeddedTest ? 0 : undefined}>
       <div className="play-toolbar panel" aria-label="Công cụ màn hình">
         <div className="screen-scale" role="group" aria-label="Tỷ lệ màn hình">
           {SCREEN_FORMATS.map(({ label }, index) => (
@@ -1191,7 +1197,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   const info = mods.pets.find((p) => p.id === pet.petId);
                   return <button key={pet.instanceId} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
                     onClick={() => switchActivePet(index)}>
-                    {info && <SpritePreview spriteId={info.portraitSpriteId ?? info.spriteId} size={34} />}
+                    {info && <SpritePreview spriteId={info.portraitSpriteId ?? info.spriteId}
+                      imageUrl={petPortraitSource(mods.customAssets, info)} size={34} />}
                     <span><strong>{info?.name ?? 'Sủng vật'} · Cấp {pet.level}</strong>
                     <small>{index === 0 ? 'Đang xuất trận' : pet.hp + ' / ' + pet.maxHp + ' HP'}</small></span>
                   </button>;

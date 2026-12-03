@@ -1,16 +1,22 @@
 import { FormEvent, useState } from 'react';
 import { CustomNpc, GameDatabase, StudioModState } from '../types/game';
+import { ArtworkPicker } from './ArtworkPicker';
+import type { ArtworkChoice } from './ArtworkPicker';
+import { artworkKey, draftArtwork } from '../services/studioArtwork';
+import type { StudioImages } from '../services/studioArtwork';
 
 interface NpcInspectorProps {
   initial: CustomNpc;
   gameDb: GameDatabase;
   mods: StudioModState;
-  onSave: (npc: CustomNpc) => void;
+  onSave: (npc: CustomNpc, images: StudioImages) => void;
+  onTest: (npc: CustomNpc, images: StudioImages) => Promise<void>;
   exists: boolean;
 }
 
-export function NpcInspector({ initial, gameDb, mods, onSave, exists }: NpcInspectorProps) {
+export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists }: NpcInspectorProps) {
   const [npc, setNpc] = useState(initial);
+  const [images, setImages] = useState<StudioImages>({});
   const [questTitle, setQuestTitle] = useState(initial.quest?.title ?? '');
   const [questTarget, setQuestTarget] = useState(initial.quest?.targetMapId ??
     gameDb.mapIndex.find((map) => map.id !== initial.mapId)?.id ?? initial.mapId);
@@ -18,26 +24,59 @@ export function NpcInspector({ initial, gameDb, mods, onSave, exists }: NpcInspe
   const [challengePet, setChallengePet] = useState(initial.challenge?.petId);
   const [challengeLevel, setChallengeLevel] = useState(initial.challenge?.level ?? 5);
   const [status, setStatus] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [artworkBusy, setArtworkBusy] = useState(false);
   const linkedDialog = npc.dialogIndex === undefined ? undefined
     : mods.editedDialogs[npc.dialogIndex] ?? gameDb.npcDialog[npc.dialogIndex];
+  const spriteNames = new Map(mods.npcs.map((entry) => [entry.spriteId, entry.name]));
 
-  function save(event: FormEvent) {
-    event.preventDefault();
+  function chooseArtwork(choice: ArtworkChoice) {
+    if (choice && 'fileName' in choice) {
+      const assetId = artworkKey(choice.fileName, { ...mods.customAssets, ...images });
+      setImages((current) => ({ ...current, [assetId]: choice.data }));
+      setNpc((current) => ({ ...current, assetId }));
+    } else if (choice && 'assetId' in choice) {
+      const { assetId } = choice;
+      setNpc((current) => ({ ...current, assetId }));
+    } else {
+      setNpc((current) => ({ ...current, assetId: undefined, spriteId: choice?.spriteId ?? current.spriteId }));
+    }
+  }
+
+  async function apply(practice: boolean) {
+    if (artworkBusy) return;
     if (questTitle.trim() && questTarget === initial.mapId) {
       setStatus('Chọn bản đồ đích khác với bản đồ của NPC.');
       return;
     }
-    onSave({
+    const next = {
       ...npc,
-      name: npc.name.trim(),
+      name: npc.name.trim() || 'NPC mới',
       quest: questTitle.trim() ? { title: questTitle.trim(), targetMapId: questTarget, gold: questGold } : undefined,
       challenge: challengePet === undefined ? undefined : { petId: challengePet, level: challengeLevel },
-    });
-    setStatus('Đã lưu NPC.');
+    };
+    try {
+      const selectedImages = draftArtwork(images, [next.assetId]);
+      if (practice) {
+        setTesting(true);
+        await onTest(next, selectedImages);
+      }
+      else {
+        onSave(next, selectedImages);
+        setImages({});
+        setStatus('Đã lưu NPC.');
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Không thể áp dụng thay đổi cho NPC.');
+    } finally {
+      if (practice) setTesting(false);
+    }
   }
 
-  return <form className="inspector-form" onSubmit={save}>
+  return <form className="inspector-form" onSubmit={(event: FormEvent) => { event.preventDefault(); void apply(false); }}>
     <label>Tên NPC<input required value={npc.name} onChange={(event) => setNpc({ ...npc, name: event.target.value })} /></label>
+    <ArtworkPicker label="Hình NPC" spriteId={npc.spriteId} assetId={npc.assetId} images={{ ...mods.customAssets, ...images }}
+      names={spriteNames} resetLabel="Dùng sprite JAR" onChange={chooseArtwork} onPendingChange={setArtworkBusy} />
     <label>Mẫu hội thoại
       <select value={npc.dialogIndex ?? ''} onChange={(event) => setNpc({
         ...npc, dialogIndex: event.target.value === '' ? undefined : Number(event.target.value),
@@ -69,7 +108,10 @@ export function NpcInspector({ initial, gameDb, mods, onSave, exists }: NpcInspe
     {challengePet !== undefined && <label>Cấp sủng vật đấu tập
       <input type="number" min={1} max={50} value={challengeLevel} onChange={(event) => setChallengeLevel(Number(event.target.value))} />
     </label>}
-    <button className="btn btn-primary" type="submit" disabled={!npc.name.trim()}>{exists ? 'Lưu NPC' : 'Đặt NPC tại ô này'}</button>
+    <div className="sheet-actions">
+      <button className="btn btn-primary" type="submit" disabled={!npc.name.trim() || artworkBusy}>{exists ? 'Lưu NPC' : 'Đặt NPC tại ô này'}</button>
+      <button className="btn btn-secondary" type="button" disabled={testing || artworkBusy} onClick={() => void apply(true)}>Chơi thử NPC</button>
+    </div>
     {status && <p className="muted" role="status">{status}</p>}
   </form>;
 }

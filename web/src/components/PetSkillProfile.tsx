@@ -6,6 +6,7 @@ import { describeSkill } from '../services/skillDescription';
 import { speciesSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { SkillThumbnail } from './BattleMoveBar';
 import { PetProfileMedia } from './PetProfileMedia';
+import { imageSource } from '../services/studioArtwork';
 
 interface PetSkillProfileProps {
   gameDb: GameDatabase;
@@ -42,7 +43,8 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, onChange, 
       </button>)}
     </div>
     <div className="pet-profile-media-grid">
-      <PetProfileMedia spriteId={pet.spriteId} targetSpriteId={opponent.spriteId} effectId={effectId}
+      <PetProfileMedia spriteId={pet.spriteId} imageUrl={imageSource(mods.customAssets, pet.battleAssetId)}
+        targetSpriteId={opponent.spriteId} targetImageUrl={imageSource(mods.customAssets, opponent.battleAssetId)} effectId={effectId}
         support={row[3] === 0 && row[9] === 1} motion="attack" replay={replay} />
       <div className="pet-profile-stack">
         <strong>{name}</strong>

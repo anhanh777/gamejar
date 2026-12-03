@@ -312,6 +312,19 @@ summary { cursor: pointer; }
 .pet-profile-preview { display: block; width: 100%; max-width: 480px; height: auto; background: #111f31; border: 1px solid var(--border); border-radius: 8px; }
 .studio-pet-playtest { grid-column: 1 / -1; padding: 12px; min-width: 0; }
 .studio-pet-playtest > header { margin-bottom: 10px; }
+.artwork-picker, .artwork-picker-panel { display: grid; gap: 8px; min-width: 0; }
+.artwork-picker { border: 1px solid var(--border); border-radius: 9px; padding: 8px; }
+.artwork-picker-current { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.artwork-picker-current > div { flex: 1 1 70px; min-width: 0; overflow-wrap: anywhere; }
+.artwork-picker-current small { display: block; }
+.artwork-picker-panel .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.pet-catalog-form .artwork-picker .file-button { display: inline-flex; }
+.artwork-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 68px), 1fr)); gap: 5px; }
+.artwork-picker-grid .btn { display: grid; justify-items: center; min-width: 0; white-space: normal; padding: 5px; text-align: center; }
+.artwork-picker-grid span { overflow-wrap: anywhere; }
+.artwork-picker-grid img { width: 45px; height: 45px; object-fit: contain; background: #0b1220; border-radius: 5px; }
+.artwork-pages { align-items: center; }
+.asset-tile small { display: block; overflow-wrap: anywhere; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }
 .map-studio { display: grid; grid-template-columns: minmax(132px,18%) minmax(0,1fr) minmax(190px,26%); gap: 10px; align-items: start; }
