@@ -23,6 +23,8 @@ import {
 import { loadMap, loadModTiles, savePlayerSave } from '../services/gameData';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawSpriteFrame, LoadedSprite, loadFullSprite } from '../services/spriteRenderer';
+import { getItemIconUrl } from './ItemEditor';
+import { SpritePreview } from './SpritePreview';
 
 interface GamePlayerProps {
   gameDb: GameDatabase;
@@ -68,6 +70,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
   const [menuBgImg, setMenuBgImg] = useState<HTMLImageElement | null>(null);
   const [goldImg, setGoldImg] = useState<HTMLImageElement | null>(null);
+  const [fxImgs, setFxImgs] = useState<{ fire: HTMLImageElement[]; star: HTMLImageElement[] }>({
+    fire: [],
+    star: [],
+  });
+  const [battleEffect, setBattleEffect] = useState<{
+    type: 'attack' | 'capture' | 'heal';
+    step: number;
+  } | null>(null);
   const [animTick, setAnimTick] = useState(0);
 
   const [dialogText, setDialogText] = useState<string | null>(null);
@@ -93,6 +103,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const gImg = new Image();
     gImg.onload = () => setGoldImg(gImg);
     gImg.src = '/assets/tex/gold.png';
+
+    const loadTex = (src: string) =>
+      new Promise<HTMLImageElement>((res) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.src = src;
+      });
+    Promise.all([
+      Promise.all(['fire0', 'fire1', 'fire2'].map((n) => loadTex(`/assets/tex/${n}.png`))),
+      Promise.all(['star0', 'star1', 'star2', 'star3'].map((n) => loadTex(`/assets/tex/${n}.png`))),
+    ]).then(([fire, star]) => setFxImgs({ fire, star }));
   }, []);
 
   // Animation ticker (~5.5 FPS like J2ME sprite anim)
@@ -100,6 +121,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const id = setInterval(() => setAnimTick((t) => (t + 1) % 1000), 180);
     return () => clearInterval(id);
   }, []);
+
+  // Battle effect ticker (85ms per step, 10 steps)
+  useEffect(() => {
+    if (!battleEffect) return;
+    const id = setTimeout(() => {
+      if (battleEffect.step >= 9) setBattleEffect(null);
+      else setBattleEffect({ ...battleEffect, step: battleEffect.step + 1 });
+    }, 85);
+    return () => clearTimeout(id);
+  }, [battleEffect]);
 
   // Load map & tileset whenever playerSave.mapId or mods.editedMaps changes
   useEffect(() => {
@@ -308,12 +339,68 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     ctx.fill();
 
     if (enemySprite) {
-      drawSpriteFrame(ctx, enemySprite, animTick % 4, 175, 76);
+      const shakeX =
+        battleEffect?.type === 'attack' && battleEffect.step >= 3 && battleEffect.step <= 7
+          ? (battleEffect.step % 2 === 0 ? -4 : 4)
+          : 0;
+      const hideForCapture = battleEffect?.type === 'capture' && battleEffect.step >= 6;
+      if (!hideForCapture) {
+        drawSpriteFrame(ctx, enemySprite, animTick % 4, 175 + shakeX, 76);
+      }
     }
     if (myPetSprite) {
       drawSpriteFrame(ctx, myPetSprite, animTick % 4, 65, 136, true);
     }
-  }, [battle, enemySprite, myPetSprite, animTick]);
+
+    // Draw Battle Effects (attack fire, capture ball throw, heal stars)
+    if (battleEffect) {
+      const s = battleEffect.step;
+      if (battleEffect.type === 'attack') {
+        const fireImg = fxImgs.fire[s % Math.max(1, fxImgs.fire.length)];
+        if (fireImg) {
+          ctx.drawImage(fireImg, 148, 32, 54, 54);
+        }
+        const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+        if (starImg && s >= 2) {
+          ctx.drawImage(starImg, 162, 46, 28, 28);
+        }
+      } else if (battleEffect.type === 'capture') {
+        if (s <= 5) {
+          // Parabolic ball throw from (65, 118) -> (175, 60)
+          const t = s / 5;
+          const bx = 65 + (175 - 65) * t;
+          const by = 118 + (60 - 118) * t - Math.sin(t * Math.PI) * 42;
+          const ballImg = fxImgs.star[2] ?? fxImgs.star[0];
+          if (ballImg) {
+            ctx.drawImage(ballImg, bx - 12, by - 12, 24, 24);
+          } else {
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(bx, by, 8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else {
+          // Impact & capture wobble stars
+          const wobble = (s % 2 === 0 ? -5 : 5);
+          const ballImg = fxImgs.star[2] ?? fxImgs.star[0];
+          if (ballImg) {
+            ctx.drawImage(ballImg, 175 - 12 + wobble, 56, 24, 24);
+          }
+          const spark = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+          if (spark) {
+            ctx.drawImage(spark, 150, 36, 20, 20);
+            ctx.drawImage(spark, 185, 40, 20, 20);
+          }
+        }
+      } else if (battleEffect.type === 'heal') {
+        const starImg = fxImgs.star[s % Math.max(1, fxImgs.star.length)];
+        if (starImg) {
+          ctx.drawImage(starImg, 50, 118 - s * 3, 24, 24);
+          ctx.drawImage(starImg, 72, 125 - s * 3, 20, 20);
+        }
+      }
+    }
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, fxImgs]);
 
   const startWildBattle = useCallback(() => {
     if (mods.pets.length === 0) return;
@@ -510,7 +597,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   const handleAttack = () => {
-    if (!battle) return;
+    if (!battle || battleEffect) return;
+    setBattleEffect({ type: 'attack', step: 0 });
     const active = playerSave.party[0];
     const myPet = mods.pets.find((p) => p.id === active?.petId) ?? mods.pets[0];
     const dmg = Math.max(12, Math.round((myPet?.atk ?? 20) * 1.2 + Math.random() * 10));
@@ -524,8 +612,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       };
       onUpdateSave(nextSave);
       savePlayerSave(nextSave);
-      showToast(`Thắng ${battle.enemyName}! +${rewardGold} Vàng`);
-      setBattle(null);
+      setTimeout(() => {
+        showToast(`Thắng ${battle.enemyName}! +${rewardGold} Vàng`);
+        setBattle(null);
+      }, 650);
       return;
     }
 
@@ -543,40 +633,48 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const handleUseItemInBattle = (itemId: number) => {
     const item = mods.items.find((i) => i.id === itemId);
-    if (!item || !battle) return;
+    if (!item || !battle || battleEffect) return;
 
     const nextInv = playerSave.inventory
       .map((slot) => (slot.itemId === itemId ? { ...slot, qty: slot.qty - 1 } : slot))
       .filter((slot) => slot.qty > 0);
 
     if (item.category === 'capture') {
+      setBattleEffect({ type: 'capture', step: 0 });
+      setBattle({ ...battle, log: `Đang ném ${item.name}...` });
       const chance = Math.min(0.95, 0.4 + (1 - battle.enemyHp / battle.enemyMaxHp) * 0.5);
-      if (Math.random() < chance) {
-        const nextSave: PlayerSaveState = {
-          ...playerSave,
-          inventory: nextInv,
-          party: [
-            ...playerSave.party,
-            {
-              petId: battle.enemyPetId,
-              level: battle.enemyLevel,
-              hp: battle.enemyMaxHp,
-              maxHp: battle.enemyMaxHp,
-              exp: 0,
-            },
-          ],
-        };
-        onUpdateSave(nextSave);
-        savePlayerSave(nextSave);
-        showToast(`Thu phục thành công ${battle.enemyName}!`);
-        setBattle(null);
-        return;
-      }
-      onUpdateSave({ ...playerSave, inventory: nextInv });
-      setBattle({ ...battle, log: `Ném ${item.name} nhưng ${battle.enemyName} thoát ra!` });
+      const caught = Math.random() < chance;
+      setTimeout(() => {
+        if (caught) {
+          const nextSave: PlayerSaveState = {
+            ...playerSave,
+            inventory: nextInv,
+            party: [
+              ...playerSave.party,
+              {
+                petId: battle.enemyPetId,
+                level: battle.enemyLevel,
+                hp: battle.enemyMaxHp,
+                maxHp: battle.enemyMaxHp,
+                exp: 0,
+              },
+            ],
+          };
+          onUpdateSave(nextSave);
+          savePlayerSave(nextSave);
+          showToast(`Thu phục thành công ${battle.enemyName}!`);
+          setBattle(null);
+        } else {
+          onUpdateSave({ ...playerSave, inventory: nextInv });
+          setBattle((prev) =>
+            prev ? { ...prev, log: `Ném ${item.name} nhưng ${prev.enemyName} thoát ra!` } : null
+          );
+        }
+      }, 850);
       return;
     }
 
+    setBattleEffect({ type: 'heal', step: 0 });
     const heal = Math.max(30, item.power * 2);
     const nextParty = playerSave.party.map((p, idx) =>
       idx === 0 ? { ...p, hp: Math.min(p.maxHp, p.hp + heal) } : p
@@ -878,11 +976,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                       fontSize: 12,
                       display: 'flex',
                       justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
                     }}
                   >
-                    <span>
-                      {pet?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {pet && <SpritePreview spriteId={pet.spriteId} size={28} />}
+                      <span>
+                        {pet?.name || `Pet #${slot.petId}`} (Lv.{slot.level})
+                      </span>
+                    </div>
                     <span style={{ color: 'var(--success)' }}>
                       HP {slot.hp}/{slot.maxHp}
                     </span>
@@ -904,9 +1007,21 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                       fontSize: 12,
                       display: 'flex',
                       justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
                     }}
                   >
-                    <span>{item?.name || `Item #${slot.itemId}`}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {item && (
+                        <img
+                          src={getItemIconUrl(item, mods)}
+                          alt=""
+                          className="pixel-canvas"
+                          style={{ width: 22, height: 22, objectFit: 'contain' }}
+                        />
+                      )}
+                      <span>{item?.name || `Item #${slot.itemId}`}</span>
+                    </div>
                     <span>x{slot.qty}</span>
                   </div>
                 );

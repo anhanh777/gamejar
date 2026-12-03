@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Search, UserPlus } from 'lucide-react';
 import { CustomPet, PlayerSaveState, StudioModState } from '../types/game';
+import { SpritePreview } from './SpritePreview';
 
 interface PetEditorProps {
   mods: StudioModState;
@@ -69,7 +70,7 @@ export const PetEditor: React.FC<PetEditorProps> = ({
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20 }}>
       <div
         style={{
           background: 'var(--bg-panel)',
@@ -106,19 +107,23 @@ export const PetEditor: React.FC<PetEditorProps> = ({
               onClick={() => setSelectedId(pet.id)}
               style={{
                 textAlign: 'left',
-                padding: '10px 12px',
+                padding: '8px 10px',
                 borderRadius: 8,
                 background: selected?.id === pet.id ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
                 border: selected?.id === pet.id ? '1px solid var(--accent)' : '1px solid transparent',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                gap: 10,
               }}
             >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{pet.name}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  #{pet.id} · Hệ {ELEMENTS[pet.element] ?? pet.element} · HP {pet.hp}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <SpritePreview spriteId={pet.spriteId} size={40} />
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{pet.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    #{pet.id} · Hệ {ELEMENTS[pet.element] ?? pet.element} · HP {pet.hp}
+                  </div>
                 </div>
               </div>
               {pet.isCustom && <span className="badge">Mới</span>}
@@ -151,9 +156,17 @@ export const PetEditor: React.FC<PetEditorProps> = ({
         )}
 
         {selected && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ fontSize: 18, fontWeight: 700 }}>{selected.name}</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 580 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <SpritePreview spriteId={selected.spriteId} size={76} />
+                <div>
+                  <h2 style={{ fontSize: 18, fontWeight: 700 }}>{selected.name}</h2>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    Sprite ID: spr_{selected.spriteId}
+                  </p>
+                </div>
+              </div>
               <button className="btn btn-primary" onClick={() => handleAddToParty(selected)}>
                 <UserPlus size={15} /> Thêm vào đội hình
               </button>
@@ -219,9 +232,11 @@ export const PetEditor: React.FC<PetEditorProps> = ({
               </label>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-                Sprite ID (spr_*)
+                Sprite ID (86–185)
                 <input
                   type="number"
+                  min={0}
+                  max={344}
                   value={selected.spriteId}
                   onChange={(e) => handleField('spriteId', Number(e.target.value))}
                 />

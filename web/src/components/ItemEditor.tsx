@@ -9,6 +9,26 @@ interface ItemEditorProps {
   onUpdateSave: (next: PlayerSaveState) => void;
 }
 
+const DEFAULT_ICON_OPTIONS = [
+  { label: 'Thuốc / Bình', url: '/assets/tex/blood_1.png' },
+  { label: 'Cầu thu phục', url: '/assets/tex/star2.png' },
+  { label: 'Ngọc lửa', url: '/assets/tex/fire1.png' },
+  { label: 'Vàng / Tiền', url: '/assets/tex/gold.png' },
+  { label: 'Ngôi sao', url: '/assets/tex/star0.png' },
+  { label: 'Huy hiệu', url: '/assets/tex/ikon_1.png' },
+];
+
+export function getItemIconUrl(item: CustomItem, mods: StudioModState): string {
+  if (item.iconId) {
+    if (mods.customAssets[item.iconId]) return mods.customAssets[item.iconId];
+    if (item.iconId.startsWith('/') || item.iconId.startsWith('data:')) return item.iconId;
+  }
+  if (item.category === 'capture') return '/assets/tex/star2.png';
+  if (item.category === 'equipment') return '/assets/tex/ikon_1.png';
+  if (item.category === 'key') return '/assets/tex/star0.png';
+  return '/assets/tex/blood_1.png';
+}
+
 export const ItemEditor: React.FC<ItemEditorProps> = ({
   mods,
   playerSave,
@@ -52,6 +72,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
       description: 'Vật phẩm tự sáng tạo trong Studio.',
       price: 200,
       power: 50,
+      iconId: '/assets/tex/blood_1.png',
       isCustom: true,
     };
     onUpdateMods({ ...mods, items: [newItem, ...mods.items] });
@@ -73,8 +94,10 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
     notify('Đã thêm x5 vào túi đồ người chơi!');
   };
 
+  const customAssetKeys = Object.keys(mods.customAssets);
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20 }}>
       {/* Left List */}
       <div
         style={{
@@ -122,7 +145,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
               onClick={() => setSelectedId(item.id)}
               style={{
                 textAlign: 'left',
-                padding: '10px 12px',
+                padding: '8px 10px',
                 borderRadius: 8,
                 background: selected?.id === item.id ? 'rgba(249,115,22,0.18)' : 'var(--bg-card)',
                 border:
@@ -130,12 +153,29 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                gap: 10,
               }}
             >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  #{item.id} · {item.category} · {item.price}G
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <img
+                  src={getItemIconUrl(item, mods)}
+                  alt=""
+                  className="pixel-canvas"
+                  style={{
+                    width: 34,
+                    height: 34,
+                    objectFit: 'contain',
+                    background: '#0b1220',
+                    borderRadius: 6,
+                    padding: 3,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{item.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    #{item.id} · {item.category} · {item.price}G
+                  </div>
                 </div>
               </div>
               {item.isCustom && <span className="badge">Mới</span>}
@@ -169,11 +209,28 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
         )}
 
         {selected ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 580 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ fontSize: 18, fontWeight: 700 }}>
-                Chỉnh sửa: {selected.name}
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <img
+                  src={getItemIconUrl(selected, mods)}
+                  alt=""
+                  className="pixel-canvas"
+                  style={{
+                    width: 56,
+                    height: 56,
+                    objectFit: 'contain',
+                    background: '#0b1220',
+                    borderRadius: 8,
+                    padding: 6,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+                <div>
+                  <h2 style={{ fontSize: 18, fontWeight: 700 }}>{selected.name}</h2>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>ID #{selected.id}</p>
+                </div>
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   className="btn btn-primary"
@@ -228,6 +285,26 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
                   value={selected.power}
                   onChange={(e) => handleFieldChange('power', Number(e.target.value))}
                 />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, gridColumn: '1 / -1' }}>
+                Hình ảnh vật phẩm (Icon)
+                <select
+                  value={selected.iconId || ''}
+                  onChange={(e) => handleFieldChange('iconId', e.target.value)}
+                >
+                  <option value="">Mặc định theo loại</option>
+                  {DEFAULT_ICON_OPTIONS.map((opt) => (
+                    <option key={opt.url} value={opt.url}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {customAssetKeys.map((k) => (
+                    <option key={k} value={k}>
+                      [Ảnh tự tải lên] {k}
+                    </option>
+                  ))}
+                </select>
               </label>
             </div>
 
