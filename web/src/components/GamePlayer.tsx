@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, Coins, Compass, Flame, Hand, MapPin, Menu, Settings2, Shield, ShoppingBag, X,
+  BookOpen, Flame, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -102,13 +102,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [dialogTrainer, setDialogTrainer] = useState<CustomNpc>();
   const [showBag, setShowBag] = useState(false);
-  const [bagView, setBagView] = useState<'items' | 'party'>('items');
   const [battleHistory, setBattleHistory] = useState<string[]>([]);
   const [showShop, setShowShop] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [showBattleSkills, setShowBattleSkills] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [showGameMenu, setShowGameMenu] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
   const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
@@ -536,7 +534,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         return;
       }
       if (gameScreen !== 'overworld' || !currentMap || currentMap.id !== playerSave.mapId || movingBetweenMaps.current ||
-        battle || dialogText || showBag || showShop || showUpgrade || showQuests || showGameMenu || showSettings) {
+        battle || dialogText || showBag || showShop || showUpgrade || showQuests || showGameMenu) {
         return;
       }
       const nx = playerSave.x + dx;
@@ -580,7 +578,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       showUpgrade,
       showQuests,
       showGameMenu,
-      showSettings,
       playerSave,
       mods.portals,
       mods.npcs,
@@ -605,7 +602,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
     if (!currentMap || currentMap.id !== playerSave.mapId || battle || showBag || showShop ||
-        showUpgrade || showQuests || showGameMenu || showSettings || movingBetweenMaps.current) return;
+        showUpgrade || showQuests || showGameMenu || movingBetweenMaps.current) return;
     const offsets = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
     const [dx, dy] = offsets[playerSave.direction];
     const npc = mods.npcs.find((n) => n.mapId === currentMap.id &&
@@ -640,7 +637,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     gameDb.npcDialog,
     mods.editedDialogs,
     onUpdateSave,
-    showBag, showShop, showUpgrade, showQuests, showGameMenu, showSettings,
+    showBag, showShop, showUpgrade, showQuests, showGameMenu,
   ]);
 
   // Keyboard support
@@ -667,7 +664,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         e.preventDefault();
         handleActionA();
       } else if (e.key === 'Escape') {
-        if (gameScreen === 'overworld' && !battle && !showBag && !showShop && !showUpgrade && !showQuests && !showSettings) {
+        if (gameScreen === 'overworld' && !battle && !showBag && !showShop && !showUpgrade && !showQuests) {
           if (dialogText) setDialogText(null);
           else setShowGameMenu((open) => !open);
         }
@@ -675,7 +672,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, showBag, showShop, showUpgrade, showQuests, showSettings]);
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, showBag, showShop, showUpgrade, showQuests]);
 
   const ELEMENT_SKILL_SPRITES: Record<number, number> = {
     0: 262, // Hỏa
@@ -891,7 +888,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
         if (await changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false)) {
           setGameScreen('overworld');
-          setShowSettings(false);
           showToast('Đã nạp tiến trình.');
         }
       } catch {
@@ -916,28 +912,23 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   useEffect(() => {
     if (gameBodyRef.current) gameBodyRef.current.inert = inGameMenuOpen;
   }, [inGameMenuOpen]);
-  const gameModalOpen = inGameMenuOpen || showSettings;
-  const interactionBlocked = Boolean(battle || gameModalOpen);
+  const interactionBlocked = Boolean(battle || inGameMenuOpen);
   const mapSelectionBlocked = interactionBlocked || Boolean(dialogText);
   const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '540px' }[scaleMode] } as React.CSSProperties;
 
-  const openBag = (view: 'items' | 'party') => {
-    setShowSettings(false);
+  const openBag = () => {
     setShowGameMenu(false);
-    setBagView(view);
     setShowBag(true);
   };
 
   const openShop = () => {
     setShowBag(false);
-    setShowSettings(false);
     setShowGameMenu(false);
     setShowShop(true);
   };
 
   const openPetCare = () => {
     setShowBag(false);
-    setShowSettings(false);
     setShowGameMenu(false);
     setShowUpgrade(true);
   };
@@ -949,37 +940,49 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   };
 
   return (
-    <div ref={stageRef} className="play-shell" data-scale={scaleMode} style={sceneStyle}>
-      <div className="screen-column">
+    <div className="play-shell" data-scale={scaleMode} style={sceneStyle}>
       <div className="play-toolbar panel" aria-label="Công cụ màn hình">
         <div className="screen-scale" role="group" aria-label="Kích cỡ màn hình">
+          <span className="muted">Kích cỡ màn hình:</span>
           {(['1x', '2x', '3x', 'fit'] as const).map((mode) => (
             <button className="btn btn-secondary" type="button" key={mode} aria-pressed={scaleMode === mode}
-              onClick={() => setScaleMode(mode)}>{mode === 'fit' ? 'Vừa màn hình' : mode.replace('x', '×')}</button>
+              onClick={() => setScaleMode(mode)}>{mode === 'fit' ? 'Fit' : mode.toUpperCase()}</button>
           ))}
+          <button className="btn btn-secondary" type="button" onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else void stageRef.current?.requestFullscreen?.().catch(() => showToast('Trình duyệt không hỗ trợ toàn màn hình.'));
+          }}><Maximize2 size={14} /> Fullscreen</button>
         </div>
         <div className="play-header-actions">
-          <button className="btn btn-icon desktop-control" type="button" aria-label="Toàn màn hình"
-            onClick={() => {
-              if (document.fullscreenElement) void document.exitFullscreen();
-              else void stageRef.current?.requestFullscreen?.().catch(() => showToast('Trình duyệt không hỗ trợ toàn màn hình.'));
-            }}><Maximize2 size={18} /></button>
-          <button className="btn btn-icon" type="button" aria-label="Cài đặt và lưu game" disabled={Boolean(battle || inGameMenuOpen)}
-            onClick={() => setShowSettings(true)}><Settings2 size={20} /></button>
+          <button className="btn btn-secondary" disabled={mapSelectionBlocked} onClick={() => {
+            setGameScreen('overworld');
+            openPetCare();
+          }}>Nâng cấp Pet</button>
+          <button className="btn btn-secondary" disabled={mapSelectionBlocked} onClick={() => {
+            setGameScreen('overworld');
+            openBag();
+          }}><Backpack size={15} /> Túi đồ ({playerSave.inventory.length})</button>
+          {!testing && <>
+            <button className="btn btn-primary" disabled={mapSelectionBlocked} onClick={() => {
+              onUpdateSave(playerSave);
+              showToast('Đã lưu tiến trình vào trình duyệt.');
+            }}><Save size={15} /> Lưu Game</button>
+            <button className="btn btn-secondary" onClick={handleExportSave}><Download size={15} /> Xuất Save</button>
+            <label className="btn btn-secondary file-button"><Upload size={15} /> Nạp Save
+              <input type="file" accept=".json" aria-label="Nạp Save" disabled={mapSelectionBlocked} onChange={(event) => {
+                handleImportSave(event);
+                event.target.value = '';
+              }} />
+            </label>
+            <button className="btn btn-danger" title="Chơi lại từ đầu" aria-label="Chơi lại từ đầu" disabled={mapSelectionBlocked}
+              onClick={() => { confirmTitleOption(1); }}><RotateCcw size={15} /></button>
+          </>}
         </div>
       </div>
 
-      <section className="game-console panel" aria-label="Màn hình game">
-        <div ref={gameBodyRef}>
-          <header className="play-heading">
-            <div className="play-location">
-              <Compass size={20} aria-hidden="true" />
-              <div><span>{battle ? 'Chiến đấu' : 'Khám phá'}</span><h1>{areaName}</h1></div>
-            </div>
-            <span className="wallet" aria-label={playerSave.gold.toLocaleString('vi-VN') + ' vàng'}>
-              <Coins size={16} aria-hidden="true" /><strong>{playerSave.gold.toLocaleString('vi-VN')}</strong>
-            </span>
-          </header>
+      <div ref={stageRef} className="game-stage panel">
+      <section className="game-console" aria-label="Màn hình game">
+        <div ref={gameBodyRef} className="game-screen">
       {battle ? (
         <div className="battle-layout">
           <section className="battle-field" aria-label="Sân đấu">
@@ -997,6 +1000,12 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           </section>
 
           <aside className="battle-sidebar" aria-label="Điều khiển trận đấu">
+            <div className="battle-log">
+              <p role="status">{battle.log}</p>
+              {battleHistory.length > 1 && <details><summary>Nhật ký trận đấu</summary>
+                <ol>{battleHistory.map((line, index) => <li key={index}>{line}</li>)}</ol>
+              </details>}
+            </div>
             <div className="section-heading">
               <h2>{battleInventory === 'capture' ? 'Chọn cầu bắt' : battleInventory === 'consumable' ? 'Chọn vật phẩm'
                 : showBattleSkills ? 'Chọn kỹ năng' : showBattleSwitch ? 'Chọn sủng vật' : 'Chọn hành động'}</h2>
@@ -1045,20 +1054,14 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 <div className="action-grid">
                   <button className="btn btn-primary" disabled={Boolean(battleEffect)} onClick={() => handleUseSkill()}><Swords size={17} /> Tấn công</button>
                   <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSkills(true)}><Flame size={17} /> Kỹ năng</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}>Bắt sủng vật</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}>Dùng vật phẩm</button>
-                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}>Đổi sủng vật</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect || battle.trainerId)} onClick={() => setBattleInventory('capture')}>Bắt Sủng Vật</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setBattleInventory('consumable')}>Dùng Thuốc</button>
+                  <button className="btn btn-secondary" disabled={Boolean(battleEffect)} onClick={() => setShowBattleSwitch(true)}>Đổi Pet</button>
                   <button className="btn btn-quiet" disabled={Boolean(battleEffect || battle.trainerId)} onClick={fleeBattle}>Chạy trốn</button>
                 </div>
                 {battle.trainerId && <p className="muted">Trận đấu tập khóa bắt thú và chạy trốn.</p>}
               </div>
             )}
-            <div className="battle-log">
-              <p role="status">{battle.log}</p>
-              {battleHistory.length > 1 && <details><summary>Nhật ký trận đấu</summary>
-                <ol>{battleHistory.map((line, index) => <li key={index}>{line}</li>)}</ol>
-              </details>}
-            </div>
           </aside>
         </div>
       ) : (
@@ -1066,8 +1069,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             <div className="world-stage">
               <div className="world-frame">
                 {gameScreen === 'overworld' ? (
-                  <canvas ref={canvasRef} width={NATIVE_W} height={NATIVE_H} className="pixel-canvas world-canvas"
-                    aria-label={areaName + '. Vị trí ' + playerSave.x + ', ' + playerSave.y} />
+                  <>
+                    <canvas ref={canvasRef} width={NATIVE_W} height={NATIVE_H} className="pixel-canvas world-canvas"
+                      aria-label={areaName + '. Vị trí ' + playerSave.x + ', ' + playerSave.y} />
+                    <div className="retro-hud">
+                      <strong title={areaName}>{areaName}</strong>
+                      <span aria-label={playerSave.gold + ' vàng'}><img className="pixel-canvas" src="/assets/tex/gold.png" alt="" />{playerSave.gold}</span>
+                    </div>
+                    <div className="retro-softkeys">
+                      <button onClick={() => setShowGameMenu(true)} disabled={mapSelectionBlocked}>Menu (Esc)</button>
+                      <button onClick={handleActionA} disabled={interactionBlocked}>Tương tác (OK)</button>
+                    </div>
+                  </>
                 ) : (
                   <div className="title-screen">
                     <img src="/assets/tex/menu.png" alt="" className="pixel-canvas" />
@@ -1100,40 +1113,24 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 )}
               </div>
             </div>
-            <div className="game-dock">
-              <div className="dpad" aria-label="Di chuyển">
-                <button className="dpad-up btn btn-icon" aria-label="Lên" onClick={() => movePlayer(0, -1, 'up')}><ChevronUp /></button>
-                <button className="dpad-left btn btn-icon" aria-label="Trái" onClick={() => movePlayer(-1, 0, 'left')}><ChevronLeft /></button>
-                <button className="dpad-right btn btn-icon" aria-label="Phải" onClick={() => movePlayer(1, 0, 'right')}><ChevronRight /></button>
-                <button className="dpad-down btn btn-icon" aria-label="Xuống" onClick={() => movePlayer(0, 1, 'down')}><ChevronDown /></button>
-              </div>
-              <div className="dock-actions">
-                <button className="btn btn-secondary" onClick={() => setShowGameMenu(true)} disabled={mapSelectionBlocked}><Menu size={17} /> Menu</button>
-                <button className="btn btn-primary" onClick={handleActionA} disabled={interactionBlocked}><Hand size={18} /> Tương tác <kbd>Enter</kbd></button>
-                <button className="btn btn-secondary" onClick={() => openBag('items')} disabled={Boolean(dialogText || interactionBlocked)}><Backpack size={18} /> Túi đồ</button>
-                <button className="btn btn-secondary" onClick={() => setShowQuests(true)} disabled={Boolean(dialogText || interactionBlocked)}><BookOpen size={18} /> Nhiệm vụ</button>
-              </div>
-            </div>
           </section>
       )}
         </div>
 
-      {statusToast && !gameModalOpen && <p className="game-toast" role="status">{statusToast}</p>}
+      {statusToast && !inGameMenuOpen && <p className="game-toast" role="status">{statusToast}</p>}
 
-      {showBag && <GameSheet inside status={statusToast} title="Hành trang" onClose={() => setShowBag(false)}>
-        <nav className="mode-switch sheet-tabs" aria-label="Hành trang">
-          <button className="mode-button" aria-pressed={bagView === 'items'} onClick={() => setBagView('items')}>Vật phẩm</button>
-          <button className="mode-button" aria-pressed={bagView === 'party'} onClick={() => setBagView('party')}>Đội hình ({playerSave.party.length})</button>
-        </nav>
-        <div className="game-list">
-          {bagView === 'party' ? playerSave.party.map((slot, index) => {
+      {showBag && <GameSheet status={statusToast} title="Đội hình & Túi đồ" onClose={() => setShowBag(false)}>
+        <p className="muted">Sủng vật ({playerSave.party.length})</p>
+        <div className="game-list">{playerSave.party.map((slot, index) => {
             const pet = mods.pets.find((p) => p.id === slot.petId);
             return <div className="game-row" key={index}>
               {pet && <SpritePreview spriteId={pet.spriteId} size={48} />}
               <div><strong>{pet?.name ?? 'Sủng vật'} · Cấp {slot.level}</strong><HealthBar label={'HP ' + (pet?.name ?? 'sủng vật')} hp={slot.hp} max={slot.maxHp} /></div>
               {index ? <button className="btn btn-secondary" disabled={slot.hp <= 0} onClick={() => switchActivePet(index)}>Ra trận</button> : <span className="badge">Dẫn đầu</span>}
             </div>;
-          }) : playerSave.inventory.map((slot) => {
+          })}</div>
+        <p className="muted">Vật phẩm</p>
+        <div className="game-list">{playerSave.inventory.map((slot) => {
             const item = mods.items.find((entry) => entry.id === slot.itemId);
             return <div className="game-row" key={slot.itemId}>
               {item && <ItemIcon {...resolveItemIconProps(item, mods)} size={34} />}
@@ -1141,15 +1138,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               {item?.category === 'consumable' && <button className="btn btn-primary" onClick={() => useItemOutOfBattle(item.id)}>Dùng</button>}
             </div>;
           })}
-          {bagView === 'items' && !playerSave.inventory.length && <p className="muted">Túi đồ đang trống.</p>}
+          {!playerSave.inventory.length && <p className="muted">Túi đồ đang trống.</p>}
         </div>
         <div className="sheet-actions">
           <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
-          <button className="btn btn-secondary" onClick={openPetCare}><Shield size={17} /> Chăm sóc sủng vật</button>
+          <button className="btn btn-secondary" onClick={openPetCare}><Flame size={17} /> Chăm sóc sủng vật</button>
         </div>
       </GameSheet>}
 
-      {showQuests && <GameSheet inside status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
+      {showQuests && <GameSheet status={statusToast} title="Nhật ký nhiệm vụ" onClose={() => setShowQuests(false)}>
         <div className="game-list">
           {quests.map(({ npc, quest, status }) => <article className="quest-row" key={npc.id}>
             <h3>{quest.title}</h3>
@@ -1161,7 +1158,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {showShop && <GameSheet inside status={statusToast} title="Cửa hàng" onClose={() => setShowShop(false)}>
+      {showShop && <GameSheet status={statusToast} title="Cửa hàng" onClose={() => setShowShop(false)}>
         <div className="sheet-actions"><span>{playerSave.gold} vàng · {playerSave.medal ?? 0} huy chương</span>
           <button className="btn btn-secondary" onClick={recoverParty}>Hồi phục đội · 100 vàng</button></div>
         <h3>Mua vật phẩm</h3>
@@ -1184,62 +1181,57 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </div>
       </GameSheet>}
 
-      {showUpgrade && <GameSheet inside status={statusToast} title="Chăm sóc sủng vật" onClose={() => setShowUpgrade(false)}>
+      {showUpgrade && <GameSheet status={statusToast} title="Chăm sóc sủng vật" onClose={() => setShowUpgrade(false)}>
         <PetUpgradeOverlay gameDb={gameDb} mods={mods} playerSave={playerSave}
           onUpdateSave={onUpdateSave} onToast={showToast} />
       </GameSheet>}
 
-      {showGameMenu && <GameSheet inside status={statusToast} title="Menu game" onClose={() => setShowGameMenu(false)}>
+      {showGameMenu && <GameSheet status={statusToast} title="Menu Game" onClose={() => setShowGameMenu(false)}>
         <div className="game-menu-actions">
-          <button className="btn btn-secondary" onClick={() => openBag('items')}><Backpack size={17} /> Túi đồ</button>
-          <button className="btn btn-secondary" onClick={() => openBag('party')}><Shield size={17} /> Đội hình</button>
+          <button className="btn btn-secondary" onClick={openBag}><Backpack size={17} /> Đội hình &amp; Túi đồ</button>
           <button className="btn btn-secondary" onClick={() => {
             setShowGameMenu(false);
             setShowQuests(true);
           }}><BookOpen size={17} /> Nhiệm vụ</button>
           <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
           <button className="btn btn-secondary" onClick={openPetCare}><Flame size={17} /> Chăm sóc sủng vật</button>
-          <button className="btn btn-primary" onClick={() => setShowGameMenu(false)}>Tiếp tục</button>
+          {!testing && <button className="btn btn-secondary" onClick={() => {
+            onUpdateSave(playerSave);
+            setShowGameMenu(false);
+            showToast('Đã lưu tiến trình.');
+          }}>Lưu tiến trình</button>}
+          <button className="btn btn-secondary" onClick={() => {
+            setShowGameMenu(false);
+            setGameScreen('title');
+          }}>Về màn hình chính</button>
+          <button className="btn btn-primary" onClick={() => setShowGameMenu(false)}>Tiếp tục chơi</button>
         </div>
       </GameSheet>}
       </section>
-      </div>
-
-      <aside className="map-selector panel" aria-label="Chọn bản đồ">
-        <h2><MapPin size={19} aria-hidden="true" /> Chọn bản đồ</h2>
-        <label>Bản đồ
+      <aside className="map-selector panel" aria-label="Điều khiển và chọn Map">
+        <div className="side-help">
+          <h2>Điều khiển</h2>
+          <p>Dùng phím <strong>Mũi tên / WASD</strong> hoặc bấm nút bên dưới để di chuyển. <strong>OK / Enter</strong> để tương tác.</p>
+        </div>
+        <div className="dpad" aria-label="Di chuyển">
+          <button className="dpad-up btn btn-secondary" aria-label="Lên" disabled={mapSelectionBlocked} onClick={() => movePlayer(0, -1, 'up')}><ChevronUp size={18} /></button>
+          <button className="dpad-left btn btn-secondary" aria-label="Trái" disabled={mapSelectionBlocked} onClick={() => movePlayer(-1, 0, 'left')}><ChevronLeft size={18} /></button>
+          <button className="dpad-ok btn btn-primary" disabled={interactionBlocked} onClick={handleActionA}>OK</button>
+          <button className="dpad-right btn btn-secondary" aria-label="Phải" disabled={mapSelectionBlocked} onClick={() => movePlayer(1, 0, 'right')}><ChevronRight size={18} /></button>
+          <button className="dpad-down btn btn-secondary" aria-label="Xuống" disabled={mapSelectionBlocked} onClick={() => movePlayer(0, 1, 'down')}><ChevronDown size={18} /></button>
+        </div>
+        <button className="btn btn-primary" disabled={mapSelectionBlocked} onClick={() => {
+          setGameScreen('overworld');
+          startWildBattle();
+        }}><Swords size={15} /> Gặp Quái Ngay (Test)</button>
+        <label className="map-select-field">Chuyển nhanh Map (Test):
           <select value={playerSave.mapId} disabled={mapSelectionBlocked} onChange={(event) => selectMap(Number(event.target.value))}>
-            {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id}>
-              Map #{map.id} · {gameDb.chs[384 + map.id] ?? map.width + '×' + map.height}
-            </option>)}
+            {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id}>Map #{map.id} ({map.width}×{map.height})</option>)}
           </select>
         </label>
-        <p className="muted">Đang ở Map #{playerSave.mapId} · {areaName}</p>
-        {testing && <div className="map-test-options">
-          <button className="btn btn-secondary" disabled={mapSelectionBlocked} onClick={startWildBattle}><Swords size={17} /> Gặp quái ngay</button>
-          <p className="muted">Tiến trình chơi thử được lưu riêng trong phiên này.</p>
-        </div>}
+        {testing && <p className="muted">Tiến trình chơi thử được lưu riêng trong phiên này.</p>}
       </aside>
-
-      {showSettings && <GameSheet status={statusToast} title="Cài đặt và lưu game" onClose={() => setShowSettings(false)}>
-        {!testing && <div className="sheet-actions">
-          <button className="btn btn-primary" onClick={() => {
-            onUpdateSave(playerSave);
-            setShowSettings(false);
-            showToast('Đã lưu tiến trình.');
-          }}><Save size={17} /> Lưu game</button>
-          <button className="btn btn-secondary" onClick={handleExportSave}><Download size={17} /> Xuất save</button>
-          <label className="btn btn-secondary file-button"><Upload size={17} /> Nạp save
-            <input type="file" accept=".json" aria-label="Nạp save" onChange={(event) => {
-              handleImportSave(event);
-              event.target.value = '';
-            }} />
-          </label>
-        </div>}
-        <button className="btn btn-quiet" onClick={() => { setShowSettings(false); setGameScreen('title'); }}>
-          <RotateCcw size={16} /> Về màn hình bắt đầu
-        </button>
-      </GameSheet>}
+      </div>
     </div>
   );
 };
@@ -1251,10 +1243,9 @@ function HealthBar({ label, hp, max, enemy = false }: { label: string; hp: numbe
   </div>;
 }
 
-function GameSheet({ title, status, inside = false, onClose, children }: React.PropsWithChildren<{
+function GameSheet({ title, status, onClose, children }: React.PropsWithChildren<{
   title: string;
   status: string | null;
-  inside?: boolean;
   onClose: () => void;
 }>) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -1262,21 +1253,16 @@ function GameSheet({ title, status, inside = false, onClose, children }: React.P
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (inside) {
-      const previous = document.activeElement;
-      dialog.querySelector('button')?.focus();
-      return () => {
-        if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-      };
-    }
-    if (!dialog.open) dialog.showModal();
-    return () => { if (dialog.open) dialog.close(); };
-  }, [inside]);
+    const previous = document.activeElement;
+    dialog.querySelector('button')?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
   return (
-    <dialog ref={ref} open={inside || undefined}
-      className={inside ? 'game-sheet game-sheet-inside' : 'game-sheet'} aria-labelledby={titleId}
+    <dialog ref={ref} open className="game-sheet game-sheet-inside" aria-labelledby={titleId}
       onKeyDown={(event) => {
-        if (inside && event.key === 'Escape') {
+        if (event.key === 'Escape') {
           event.preventDefault();
           onClose();
         }
