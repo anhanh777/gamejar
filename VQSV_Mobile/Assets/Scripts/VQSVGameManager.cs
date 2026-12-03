@@ -277,26 +277,26 @@ namespace VQSV
             foreach (var p in loader.Portals)
             {
                 if (p.fromMapId != mapId) continue;
-                var m = CreateBadgeMarker(new Color(0.22f, 0.74f, 0.97f, 0.8f), "Cổng", new Vector2((p.x + 0.5f) * tileSize * scale, -(p.y + 0.5f) * tileSize * scale), null);
+                var m = CreateBadgeMarker(new Color(0.05f, 0.38f, 0.47f, 0.75f), "Cổng", new Vector2((p.x + 0.5f) * tileSize * scale, -(p.y + 0.5f) * tileSize * scale), null, true);
                 dynamicWorldMarkers.Add(m);
             }
             foreach (var n in loader.Npcs)
             {
                 if (n.mapId != mapId) continue;
                 var npcTex = npcSpr != null ? PixelRenderer.RenderSpriteFrameTexture(npcSpr, 0, false, 64) : null;
-                var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale), npcTex);
+                var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale), npcTex, false);
                 dynamicWorldMarkers.Add(m);
             }
             foreach (var rp in online.RemotePlayers)
             {
                 if (rp.mapId != mapId) continue;
                 var rpTex = playerSpr != null ? PixelRenderer.RenderSpriteFrameTexture(playerSpr, 0, false, 64) : null;
-                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale), rpTex);
+                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale), rpTex, false);
                 dynamicWorldMarkers.Add(m);
             }
         }
 
-        private GameObject CreateBadgeMarker(Color col, string label, Vector2 pos, Texture2D spriteTex)
+        private GameObject CreateBadgeMarker(Color col, string label, Vector2 pos, Texture2D spriteTex, bool isPortal)
         {
             var go = new GameObject("Marker_" + label);
             go.transform.SetParent(mapContentRect, false);
@@ -304,7 +304,7 @@ namespace VQSV
             rt.anchorMin = new Vector2(0, 1);
             rt.anchorMax = new Vector2(0, 1);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = spriteTex != null ? new Vector2(72, 72) : new Vector2(36, 36);
+            rt.sizeDelta = spriteTex != null ? new Vector2(72, 72) : new Vector2(42, 42);
             rt.anchoredPosition = pos;
             if (spriteTex != null)
             {
@@ -314,7 +314,9 @@ namespace VQSV
             else
             {
                 var img = go.AddComponent<Image>();
+                img.sprite = isPortal ? UITheme.CircleSprite : UITheme.RoundedSprite;
                 img.color = col;
+                if (isPortal) AddOutline(go, new Color(0.48f, 0.91f, 0.93f, 0.95f));
             }
 
             var txtGo = new GameObject("Label");
@@ -686,30 +688,40 @@ namespace VQSV
             }
         }
 
-        private void AddModalRow(string text, string btnLabel, Action onClick, bool showBtn)
+        private void AddModalRow(string text, string btnLabel, Action onClick, bool showBtn, Texture2D iconTex = null)
         {
             var row = new GameObject("Row");
             row.transform.SetParent(modalBodyRect, false);
-            row.AddComponent<LayoutElement>().preferredHeight = 46;
+            row.AddComponent<LayoutElement>().preferredHeight = 52;
             var rImg = row.AddComponent<Image>();
             rImg.sprite = UITheme.RoundedSprite;
             rImg.type = Image.Type.Sliced;
-            rImg.color = new Color(0.13f, 0.18f, 0.28f, 0.95f);
+            rImg.color = new Color(0.15f, 0.20f, 0.29f, 0.96f);
+            AddOutline(row, new Color(0.20f, 0.26f, 0.36f, 0.8f));
             var hlg = row.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(14, 12, 6, 6);
-            hlg.spacing = 10;
+            hlg.padding = new RectOffset(12, 12, 6, 6);
+            hlg.spacing = 12;
+
+            if (iconTex != null)
+            {
+                var icGo = new GameObject("Icon");
+                icGo.transform.SetParent(row.transform, false);
+                icGo.AddComponent<LayoutElement>().preferredWidth = 40;
+                var raw = icGo.AddComponent<RawImage>();
+                raw.texture = iconTex;
+            }
 
             var tGo = new GameObject("Text");
             tGo.transform.SetParent(row.transform, false);
             tGo.AddComponent<LayoutElement>().flexibleWidth = 1;
             var t = tGo.AddComponent<Text>();
-            t.font = uiFont; t.fontSize = 16; t.color = Color.white; t.alignment = TextAnchor.MiddleLeft;
+            t.font = uiFont; t.fontSize = 16; t.color = new Color(0.97f, 0.98f, 0.99f, 1f); t.alignment = TextAnchor.MiddleLeft;
             t.text = text;
 
             if (showBtn)
             {
                 var b = CreateBtn(row.transform, btnLabel, new Color(0.98f, 0.45f, 0.09f, 1f), onClick);
-                b.gameObject.AddComponent<LayoutElement>().preferredWidth = 140;
+                b.gameObject.AddComponent<LayoutElement>().preferredWidth = 136;
             }
         }
 
@@ -852,43 +864,46 @@ namespace VQSV
             playerActorRect.sizeDelta = new Vector2(84, 84);
             playerRawImage = pGo.AddComponent<RawImage>();
 
-            // Top HUD Bar (Sleek translucent dark glass + quick pill menu)
-            var hud = CreatePanel(overworldPanel.transform, "TopHUD", new Vector2(0, 0.90f), new Vector2(1, 1), new Color(0.05f, 0.08f, 0.14f, 0.82f), false);
-            hudTitleText = CreateText(hud.transform, "Khu vực #0", 16, Color.white, TextAnchor.MiddleLeft);
-            hudTitleText.rectTransform.anchorMin = new Vector2(0.015f, 0);
-            hudTitleText.rectTransform.anchorMax = new Vector2(0.32f, 1);
+            // Top HUD Bar (.retro-hud style from Web)
+            var hud = CreatePanel(overworldPanel.transform, "TopHUD", new Vector2(0, 0.91f), new Vector2(1, 1), new Color(0.06f, 0.09f, 0.16f, 0.91f), false);
+            hudTitleText = CreateText(hud.transform, "Khu vực #0", 17, new Color(0.97f, 0.98f, 0.99f, 1f), TextAnchor.MiddleLeft);
+            hudTitleText.rectTransform.anchorMin = new Vector2(0.02f, 0);
+            hudTitleText.rectTransform.anchorMax = new Vector2(0.55f, 1);
 
-            hudGoldText = CreateText(hud.transform, "1500G", 16, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleLeft);
-            hudGoldText.rectTransform.anchorMin = new Vector2(0.33f, 0);
-            hudGoldText.rectTransform.anchorMax = new Vector2(0.52f, 1);
+            hudGoldText = CreateText(hud.transform, "1500G", 17, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleRight);
+            hudGoldText.rectTransform.anchorMin = new Vector2(0.56f, 0);
+            hudGoldText.rectTransform.anchorMax = new Vector2(0.98f, 1);
 
-            var topNav = CreatePanel(hud.transform, "TopNav", new Vector2(0.53f, 0.14f), new Vector2(0.99f, 0.86f), new Color(0, 0, 0, 0), false);
-            var hNav = topNav.AddComponent<HorizontalLayoutGroup>();
-            hNav.spacing = 6;
-            CreateBtn(topNav.transform, "Túi đồ", new Color(0.16f, 0.24f, 0.36f, 0.92f), () => OpenModal("bag"));
-            CreateBtn(topNav.transform, "Nâng cấp", new Color(0.45f, 0.22f, 0.82f, 0.92f), () => OpenModal("upgrade"));
-            CreateBtn(topNav.transform, "Shop", new Color(0.78f, 0.48f, 0.07f, 0.92f), () => OpenModal("shop"));
-            CreateBtn(topNav.transform, "Map", new Color(0.14f, 0.45f, 0.68f, 0.92f), () => OpenModal("maps"));
-            CreateBtn(topNav.transform, "Chat", new Color(0.08f, 0.52f, 0.42f, 0.92f), () => OpenModal("chat"));
-            CreateBtn(topNav.transform, "Lưu", new Color(0.15f, 0.58f, 0.30f, 0.92f), () =>
+            // Bottom Docked Action Bar (.world-menu style from Web)
+            var dock = CreatePanel(overworldPanel.transform, "WorldMenuDock", new Vector2(0, 0), new Vector2(1, 0.105f), new Color(0.06f, 0.10f, 0.16f, 0.96f), false);
+            CreatePanel(dock.transform, "DockBorder", new Vector2(0, 0.96f), new Vector2(1, 1), new Color(0.25f, 0.32f, 0.42f, 1f), false);
+            var dockNav = CreatePanel(dock.transform, "DockNav", new Vector2(0.01f, 0.10f), new Vector2(0.99f, 0.90f), new Color(0, 0, 0, 0), false);
+            var hNav = dockNav.AddComponent<HorizontalLayoutGroup>();
+            hNav.spacing = 8;
+            var okBtn = CreateBtn(dockNav.transform, "Tương tác (OK)", new Color(0.99f, 0.73f, 0.45f, 1f), InteractNearby);
+            okBtn.GetComponentInChildren<Text>().color = new Color(0.21f, 0.10f, 0.05f, 1f);
+            CreateBtn(dockNav.transform, "Túi đồ", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("bag"));
+            CreateBtn(dockNav.transform, "Sủng vật", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("upgrade"));
+            CreateBtn(dockNav.transform, "Cửa hàng", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("shop"));
+            CreateBtn(dockNav.transform, "Bản đồ", new Color(0.15f, 0.20f, 0.29f, 1f), () => OpenModal("maps"));
+            CreateBtn(dockNav.transform, "Chat & Lưu", new Color(0.15f, 0.20f, 0.29f, 1f), () =>
             {
                 if (supa.IsLoggedIn) SaveToCloudIfLoggedIn();
-                else ShowToast("Chế độ Khách: tiến trình tạm lưu trong phiên chơi.");
+                OpenModal("chat");
             });
 
-            // LEFT COMPACT ROUNDED D-PAD (Hold to move!)
-            var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.04f), new Vector2(0.19f, 0.36f), new Color(0, 0, 0, 0), false);
-            var hub = CreatePanel(dpad.transform, "Hub", new Vector2(0.36f, 0.36f), new Vector2(0.64f, 0.64f), new Color(0.08f, 0.12f, 0.20f, 0.65f), false);
+            // LEFT COMPACT ROUNDED D-PAD (Above the bottom dock!)
+            var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.13f), new Vector2(0.18f, 0.43f), new Color(0, 0, 0, 0), false);
+            var hub = CreatePanel(dpad.transform, "Hub", new Vector2(0.36f, 0.36f), new Vector2(0.64f, 0.64f), new Color(0.06f, 0.09f, 0.16f, 0.72f), false);
             hub.GetComponent<Image>().sprite = UITheme.CircleSprite;
             AddHoldDirBtn(dpad.transform, "▲", new Vector2(0.34f, 0.66f), new Vector2(0.66f, 1f), () => MovePlayer(0, -1, "up"));
             AddHoldDirBtn(dpad.transform, "▼", new Vector2(0.34f, 0f), new Vector2(0.66f, 0.34f), () => MovePlayer(0, 1, "down"));
             AddHoldDirBtn(dpad.transform, "◀", new Vector2(0f, 0.34f), new Vector2(0.34f, 0.66f), () => MovePlayer(-1, 0, "left"));
             AddHoldDirBtn(dpad.transform, "▶", new Vector2(0.66f, 0.34f), new Vector2(1f, 0.66f), () => MovePlayer(1, 0, "right"));
 
-            // RIGHT CIRCULAR TOUCH ACTION BUTTONS (Handheld RPG style)
-            var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.75f, 0.04f), new Vector2(0.98f, 0.34f), new Color(0, 0, 0, 0), false);
-            CreateCircleBtn(rpad.transform, "OK", new Vector2(0.50f, 0.05f), new Vector2(0.98f, 0.92f), new Color(0.96f, 0.44f, 0.10f, 0.92f), InteractNearby);
-            CreateCircleBtn(rpad.transform, "Quái", new Vector2(0.04f, 0.05f), new Vector2(0.46f, 0.78f), new Color(0.84f, 0.16f, 0.20f, 0.90f), StartWildBattle);
+            // RIGHT COMPACT ENCOUNTER CIRCLE BUTTON (Above the bottom dock!)
+            var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.86f, 0.13f), new Vector2(0.98f, 0.34f), new Color(0, 0, 0, 0), false);
+            CreateCircleBtn(rpad.transform, "Gặp Quái", new Vector2(0f, 0f), new Vector2(1f, 1f), new Color(0.98f, 0.45f, 0.09f, 0.92f), StartWildBattle);
         }
 
         private void BuildBattlePanel(Transform parent)
@@ -966,24 +981,24 @@ namespace VQSV
             fxFit.aspectRatio = 1f;
             fxGo.SetActive(false);
 
-            // Right Battle Controls
-            var side = CreatePanel(battlePanel.transform, "BattleSide", new Vector2(0.67f, 0.04f), new Vector2(0.97f, 0.96f), new Color(0.06f, 0.09f, 0.16f, 0.95f));
-            AddOutline(side, new Color(0.3f, 0.38f, 0.52f, 0.8f));
-            var logBox = CreatePanel(side.transform, "Log", new Vector2(0.05f, 0.7f), new Vector2(0.95f, 0.96f), new Color(0.10f, 0.14f, 0.23f, 1f));
-            AddOutline(logBox, new Color(0.25f, 0.32f, 0.45f, 0.8f));
-            battleLogText = CreateText(logBox.transform, "", 16, Color.white, TextAnchor.UpperLeft);
-            battleLogText.rectTransform.offsetMin = new Vector2(10, 10); battleLogText.rectTransform.offsetMax = new Vector2(-10, -10);
+            // Right Battle Controls (.battle-sidebar cohesive Web palette)
+            var side = CreatePanel(battlePanel.transform, "BattleSide", new Vector2(0.67f, 0.04f), new Vector2(0.97f, 0.96f), new Color(0.12f, 0.16f, 0.23f, 0.96f));
+            AddOutline(side, new Color(0.20f, 0.25f, 0.33f, 0.9f));
+            var logBox = CreatePanel(side.transform, "Log", new Vector2(0.05f, 0.7f), new Vector2(0.95f, 0.96f), new Color(0.06f, 0.09f, 0.16f, 1f));
+            AddOutline(logBox, new Color(0.20f, 0.25f, 0.33f, 0.8f));
+            battleLogText = CreateText(logBox.transform, "", 16, new Color(0.97f, 0.98f, 0.99f, 1f), TextAnchor.UpperLeft);
+            battleLogText.rectTransform.offsetMin = new Vector2(12, 12); battleLogText.rectTransform.offsetMax = new Vector2(-12, -12);
 
             AddAnchoredBtn(side.transform, "Tấn công", new Vector2(0.05f, 0.48f), new Vector2(0.48f, 0.66f), new Color(0.98f, 0.45f, 0.09f, 1f), () => CastAttackOrSkill(null));
-            AddAnchoredBtn(side.transform, "Kỹ năng", new Vector2(0.52f, 0.48f), new Vector2(0.95f, 0.66f), new Color(0.49f, 0.23f, 0.93f, 1f), () =>
+            AddAnchoredBtn(side.transform, "Kỹ năng", new Vector2(0.52f, 0.48f), new Vector2(0.95f, 0.66f), new Color(0.15f, 0.20f, 0.29f, 1f), () =>
             {
                 var info = FindPet(party[0].petId);
                 var sk = loader.Skills.Find(s => s.element == (info?.element ?? 0) && s.power > 0);
                 CastAttackOrSkill(sk);
             });
-            AddAnchoredBtn(side.transform, "Bắt Pet", new Vector2(0.05f, 0.26f), new Vector2(0.48f, 0.44f), new Color(0.15f, 0.55f, 0.85f, 1f), TryCaptureEnemy);
-            AddAnchoredBtn(side.transform, "Dùng Thuốc", new Vector2(0.52f, 0.26f), new Vector2(0.95f, 0.44f), new Color(0.13f, 0.65f, 0.37f, 1f), UseHealInBattle);
-            AddAnchoredBtn(side.transform, "Đổi Pet", new Vector2(0.05f, 0.05f), new Vector2(0.48f, 0.21f), new Color(0.3f, 0.38f, 0.5f, 1f), () =>
+            AddAnchoredBtn(side.transform, "Bắt Pet", new Vector2(0.05f, 0.26f), new Vector2(0.48f, 0.44f), new Color(0.15f, 0.20f, 0.29f, 1f), TryCaptureEnemy);
+            AddAnchoredBtn(side.transform, "Dùng Thuốc", new Vector2(0.52f, 0.26f), new Vector2(0.95f, 0.44f), new Color(0.15f, 0.20f, 0.29f, 1f), UseHealInBattle);
+            AddAnchoredBtn(side.transform, "Đổi Pet", new Vector2(0.05f, 0.05f), new Vector2(0.48f, 0.21f), new Color(0.15f, 0.20f, 0.29f, 1f), () =>
             {
                 if (party.Count <= 1) { battleLog = "Chỉ có 1 sủng vật trong đội!"; RefreshBattleUI(); return; }
                 var first = party[0]; party.RemoveAt(0); party.Add(first);
@@ -992,7 +1007,7 @@ namespace VQSV
                 battleLog = $"Đổi sang {info?.name}!";
                 RefreshBattleUI();
             });
-            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.75f, 0.2f, 0.2f, 1f), () => EndBattle("Đã chạy thoát."));
+            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.28f, 0.16f, 0.14f, 1f), () => EndBattle("Đã chạy thoát."));
         }
 
         private void BuildModalPanel(Transform parent)
