@@ -20,6 +20,7 @@ import {
   CustomPet,
   CustomPortal,
   GameMap,
+  PartyPetSlot,
   PlayerSaveState,
   StudioModState,
   TileDef,
@@ -94,7 +95,20 @@ interface BattleHit {
   enemyCast?: boolean;
   delayed?: boolean;
   target: 'ally' | 'enemy';
+  allyHp?: number;
+  enemyHp?: number;
+  passive?: boolean;
 }
+
+type BattleClip = { type: 'attack'; hit: BattleHit } | { type: 'capture'; caught: boolean } | { type: 'heal' };
+type BattlePlayback = {
+  clip: BattleClip;
+  remaining: BattleClip[];
+  step: number;
+  ally: PartyPetSlot;
+  allyHp: number;
+  enemyHp: number;
+};
 
 export const GamePlayer: React.FC<GamePlayerProps> = ({
   gameDb,
@@ -109,7 +123,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const gameBodyRef = useRef<HTMLDivElement>(null);
   const movingBetweenMaps = useRef(false);
   const battleAction = useRef(false);
-  const battleTimer = useRef<ReturnType<typeof setTimeout>>();
+  const afterBattlePlayback = useRef<() => void>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const [gameScreen, setGameScreen] = useState<GameScreen>('overworld');
@@ -151,12 +165,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [myPetSprite, setMyPetSprite] = useState<LoadedSprite | null>(null);
   const [itemSheetImg, setItemSheetImg] = useState<HTMLImageElement | null>(null);
   const [stars, setStars] = useState<HTMLImageElement[]>([]);
-  const [battleEffect, setBattleEffect] = useState<{
-    type: 'attack' | 'capture' | 'heal';
-    step: number;
-    caught?: boolean;
-    hit?: BattleHit;
-  } | null>(null);
+  const [battleEffect, setBattleEffect] = useState<BattlePlayback | null>(null);
   const [animTick, setAnimTick] = useState(0);
 
   const [dialogText, setDialogText] = useState<string | null>(null);
@@ -168,6 +177,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [battle, setBattle] = useState<BattleState | null>(null);
   const activePet = playerSave.party[0];
   const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
+  const visualPet = battleEffect?.ally ?? activePet;
+  const visualPetInfo = mods.pets.find((pet) => pet.id === visualPet?.petId);
+  const visualHit = battleEffect?.clip.type === 'attack' ? battleEffect.clip.hit : undefined;
+  const shownAllyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.allyHp : undefined)
+    ?? battleEffect?.allyHp ?? visualPet?.hp ?? 0;
+  const shownEnemyHp = (battleEffect && battleEffect.step >= 4 ? visualHit?.enemyHp : undefined)
+    ?? battleEffect?.enemyHp ?? battle?.enemyHp ?? 0;
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const battleLog = battle?.log;
   useEffect(() => {
@@ -179,6 +195,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     setStatusToast(msg);
     toastTimer.current = setTimeout(() => setStatusToast(null), 2200);
   }, []);
+
+  const playBattleClips = (clips: BattleClip[], ally = activePet) => {
+    const [clip, ...remaining] = clips;
+    if (!clip || !battle || !ally) return false;
+    setBattleEffect({ clip, remaining, step: 0, ally, allyHp: ally.hp, enemyHp: battle.enemyHp });
+    return true;
+  };
 
   const switchActivePet = (idx: number) => {
     if (battleAction.current || battleEffect || idx <= 0 || idx >= playerSave.party.length || playerSave.party[idx].hp <= 0) return;
@@ -289,18 +312,29 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => clearInterval(id);
   }, []);
 
-  // Battle effect ticker (85ms per step, 10 steps)
   useEffect(() => {
     if (!battleEffect) return;
     const id = setTimeout(() => {
-      if (battleEffect.step >= 9) setBattleEffect(null);
-      else setBattleEffect({ ...battleEffect, step: battleEffect.step + 1 });
-    }, battleEffect.hit?.delayed ? 115 : 85);
+      if (battleEffect.step < 9) {
+        setBattleEffect({ ...battleEffect, step: battleEffect.step + 1 });
+        return;
+      }
+      const [clip, ...remaining] = battleEffect.remaining;
+      if (clip) {
+        const hit = battleEffect.clip.type === 'attack' ? battleEffect.clip.hit : undefined;
+        setBattleEffect({ ...battleEffect, clip, remaining, step: 0,
+          allyHp: hit?.allyHp ?? battleEffect.allyHp, enemyHp: hit?.enemyHp ?? battleEffect.enemyHp });
+        return;
+      }
+      setBattleEffect(null);
+      const finish = afterBattlePlayback.current;
+      afterBattlePlayback.current = undefined;
+      finish?.();
+    }, battleEffect.clip.type === 'attack' && battleEffect.clip.hit.delayed ? 115 : 85);
     return () => clearTimeout(id);
   }, [battleEffect]);
 
   useEffect(() => () => {
-    clearTimeout(battleTimer.current);
     clearTimeout(toastTimer.current);
   }, []);
 
@@ -334,19 +368,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => { active = false; };
   }, [mods.npcs]);
 
-  // Load battle sprites when battle starts
+  const enemySpriteId = battle?.enemySpriteId;
+  const allySpriteId = battle ? visualPetInfo?.spriteId : undefined;
   useEffect(() => {
-    if (!battle) {
-      setEnemySprite(null);
-      return;
-    }
-    loadFullSprite(battle.enemySpriteId).then(setEnemySprite);
-    const activePet = playerSave.party[0];
-    const myPet = mods.pets.find((p) => p.id === activePet?.petId) ?? mods.pets[0];
-    if (myPet) {
-      loadFullSprite(myPet.spriteId).then(setMyPetSprite);
-    }
-  }, [battle?.enemyPetId, battle?.enemySpriteId, playerSave.party, mods.pets]);
+    if (enemySpriteId === undefined) return;
+    let active = true;
+    void loadFullSprite(enemySpriteId).then((sprite) => { if (active) setEnemySprite(sprite); });
+    return () => { active = false; };
+  }, [enemySpriteId]);
+  useEffect(() => {
+    if (allySpriteId === undefined) return;
+    let active = true;
+    void loadFullSprite(allySpriteId).then((sprite) => { if (active) setMyPetSprite(sprite); });
+    return () => { active = false; };
+  }, [allySpriteId]);
 
   // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {
@@ -424,29 +459,28 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       ctx.stroke();
     }
 
+    const step = battleEffect?.step ?? 0;
+    const shake = visualHit?.damage && step >= 3 && step <= 7 ? (step % 2 === 0 ? -4 : 4) : 0;
+    const lunge = visualHit && !visualHit.passive && !visualHit.guard && visualHit.skillId === undefined && step <= 5
+      ? Math.round(Math.sin(Math.PI * step / 5) * 22) : 0;
     if (enemySprite) {
-      const shakeX =
-        battleEffect?.hit?.target === 'enemy' && !battleEffect.hit.guard && battleEffect.step >= 3 && battleEffect.step <= 7
-          ? (battleEffect.step % 2 === 0 ? -4 : 4)
-          : 0;
-      const hideForCapture = battleEffect?.type === 'capture' && battleEffect.caught && battleEffect.step >= 6;
+      const hideForCapture = battleEffect?.clip.type === 'capture' && battleEffect.clip.caught && step >= 6;
       if (!hideForCapture) {
-        drawSpriteFrame(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + shakeX, ENEMY_ANCHOR.y);
+        const offset = visualHit?.enemyCast ? -lunge : visualHit?.target === 'enemy' ? shake : 0;
+        drawSpriteFrame(ctx, enemySprite, animTick % 4, ENEMY_ANCHOR.x + offset, ENEMY_ANCHOR.y);
       }
     }
     if (myPetSprite) {
-      const step = battleEffect?.step ?? 0;
-      const lunging = battleEffect?.hit?.target === 'enemy' && battleEffect.hit.skillId === undefined;
-      const shift = lunging && step <= 5 ? Math.round(Math.sin(Math.PI * step / 5) * 22) : 0;
-      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + shift, PLAYER_ANCHOR.y, true);
+      const offset = visualHit?.enemyCast || visualHit?.passive ? visualHit?.target === 'ally' ? shake : 0 : lunge;
+      drawSpriteFrame(ctx, myPetSprite, animTick % 4, PLAYER_ANCHOR.x + offset, PLAYER_ANCHOR.y, true);
     }
 
     // Draw Battle Effects (attack fire, capture ball throw, heal stars)
     if (battleEffect) {
       const s = battleEffect.step;
-      if (battleEffect.type === 'attack') {
-        if (battleEffect.hit) drawBattleHit(ctx, battleEffect.hit, s);
-      } else if (battleEffect.type === 'capture') {
+      if (battleEffect.clip.type === 'attack') {
+        drawBattleHit(ctx, battleEffect.clip.hit, s);
+      } else if (battleEffect.clip.type === 'capture') {
         const icon = battle.captureIcon ?? 25;
         const ballSx = (icon % 8) * 14;
         const ballSy = Math.floor(icon / 8) * 14;
@@ -469,7 +503,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             ctx.drawImage(spark, ENEMY_ANCHOR.x + 9, ENEMY_ANCHOR.y - 34, 18, 18);
           }
         }
-      } else if (battleEffect.type === 'heal') {
+      } else if (battleEffect.clip.type === 'heal') {
         const starImg = stars[s % stars.length];
         if (starImg) {
           ctx.drawImage(starImg, PLAYER_ANCHOR.x - 15, PLAYER_ANCHOR.y - 18 - s * 3, 24, 24);
@@ -477,7 +511,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         }
       }
     }
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, stars, itemSheetImg]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, stars, itemSheetImg]);
 
   const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
@@ -716,10 +750,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [movePlayer, handleActionA, gameScreen, battle, dialogText]);
 
-  const finishBattle = (message: string, delay = 0) => {
+  const finishBattle = (message: string, waitForPlayback = false) => {
     battleAction.current = true;
     const finish = () => {
-      battleTimer.current = undefined;
       setBattle(null);
       setBattleEffect(null);
       setBattleInventory(undefined);
@@ -727,11 +760,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       battleAction.current = false;
       showToast(message);
     };
-    if (delay) battleTimer.current = setTimeout(finish, delay);
+    if (waitForPlayback) afterBattlePlayback.current = finish;
     else finish();
   };
 
-  const commitTurn = (save: PlayerSaveState, opponent: BattleState, log: string) => {
+  const commitTurn = (save: PlayerSaveState, opponent: BattleState, log: string, waitForPlayback = false) => {
     if ((save.party[0]?.hp ?? 0) > 0) {
       onUpdateSave(save);
       setBattle({ ...opponent, log });
@@ -749,7 +782,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
     onUpdateSave({ ...save, gold: Math.floor(save.gold * 0.9),
       party: save.party.map((slot) => ({ ...slot, hp: Math.max(1, Math.ceil(slot.maxHp / 4)) })) });
-    finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', 850);
+    finishBattle('Thua trận. Mất 10% vàng, đội hình được sơ cứu.', waitForPlayback);
   };
 
   const makeCombatant = (slot: Parameters<typeof getPetCombatant>[2], statuses?: BattleStatus[]) =>
@@ -784,14 +817,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       guard: support,
       damage: first.result.damage + (repeated?.result.damage ?? 0),
       missed: first.result.missed && (!repeated || repeated.result.missed),
+      allyHp: enemyCast ? target.hp : actor.hp,
+      enemyHp: enemyCast ? actor.hp : target.hp,
       delayed: Boolean(findStatus(actor, 'debuff', 10)),
       status: repeated?.status || first.status || undefined,
     };
   };
 
   const enemyMove = (enemy: Combatant, ally: Combatant, opponent: BattleState, log: string[]) => {
+    const previousHp = enemy.hp;
     log.push(...advanceCombatant(enemy, gameDb.db, gameDb.chs).map((line) => 'Địch · ' + line + '.'));
-    if (!enemy.hp) return { used: opponent.enemySkillUses, hit: undefined };
+    if (!enemy.hp) {
+      const hit: BattleHit = { target: 'enemy', passive: true, damage: previousHp, enemyHp: 0, allyHp: ally.hp };
+      return { used: opponent.enemySkillUses, hit };
+    }
     const pet = mods.pets.find((entry) => entry.id === opponent.enemyPetId);
     const ordered = learnedPetSkills(gameDb, pet, { level: enemy.level, learnedSkillIds: opponent.enemyLearnedSkillIds,
       skillUses: opponent.enemySkillUses });
@@ -808,7 +847,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     ...opponent, enemyHp: enemy.hp, allyStatuses: ally.statuses, enemyStatuses: enemy.statuses, enemySkillUses: used,
   });
 
-  const finishResolvedTurn = (save: PlayerSaveState, opponent: BattleState, log: string[]) => {
+  const finishResolvedTurn = (save: PlayerSaveState, opponent: BattleState, log: string[], waitForPlayback: boolean) => {
     const { enemyHp } = opponent;
     const battle = opponent;
     if (enemyHp === 0 && save.party.some((slot) => slot.hp > 0)) {
@@ -830,10 +869,10 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         defeatedTrainers: battle.trainerId ? [...(save.defeatedTrainers ?? []), battle.trainerId] : save.defeatedTrainers,
         eggWins: eggProgress ? Math.min(eggWinsNeeded(save), (save.eggWins ?? 0) + 1) : save.eggWins });
       setBattle({ ...battle, enemyHp, log: battle.trainerId ? 'Đã thắng trận đấu tập.' : 'Đã hạ sủng vật hoang dã.' });
-      finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', 1050);
+      finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', waitForPlayback);
       return;
     }
-    commitTurn(save, opponent, log.join(' '));
+    commitTurn(save, opponent, log.join(' '), waitForPlayback);
   };
 
   const handleUseSkill = (skillId?: number) => {
@@ -845,13 +884,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (skillId !== undefined && !chosen) return;
     const allyFirst = ally.gear?.[1] === 8 || ally.agility >= enemy.agility;
     const log: string[] = [];
+    const clips: BattleClip[] = [];
     let response: ReturnType<typeof enemyMove> | undefined;
-    if (!allyFirst) response = enemyMove(enemy, ally, battle, log);
-    let hit: BattleHit | undefined;
+    const playEnemyTurn = () => {
+      response = enemyMove(enemy, ally, battle, log);
+      clips.push({ type: 'attack', hit: response.hit });
+    };
+    if (!allyFirst) playEnemyTurn();
     let skillUses = activePet.skillUses;
     if (ally.hp && enemy.hp) {
       const confused = Boolean(findStatus(ally, 'debuff', 9));
       const skill = confused ? usable[Math.floor(Math.random() * usable.length)] : chosen;
+      const previousHp = ally.hp;
       log.push(...advanceCombatant(ally, gameDb.db, gameDb.chs).map((line) => line + '.'));
       if (ally.hp) {
         if (confused) log.push('Hỗn Loạn · Tự chọn chiêu.');
@@ -859,13 +903,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           const cost = findStatus(ally, 'buff', 8) ? 2 : 1;
           skillUses = { ...skillUses, [skill.id]: Math.min(skill.row[5], (skillUses?.[skill.id] ?? 0) + cost) };
         }
-        hit = resolveMove(ally, enemy, skill, log, false);
+        clips.push({ type: 'attack', hit: resolveMove(ally, enemy, skill, log, false) });
+      } else {
+        clips.push({ type: 'attack', hit: { target: 'ally', passive: true, damage: previousHp, allyHp: 0, enemyHp: enemy.hp } });
       }
     }
-    if (allyFirst && ally.hp && enemy.hp) response = enemyMove(enemy, ally, battle, log);
-    setBattleEffect({ type: 'attack', step: 0, hit: hit ?? response?.hit });
+    if (allyFirst && ally.hp && enemy.hp) playEnemyTurn();
+    const playing = playBattleClips(clips);
     const save = { ...playerSave, party: [{ ...activePet, hp: ally.hp, skillUses }, ...playerSave.party.slice(1)] };
-    finishResolvedTurn(save, updateCombatants(battle, ally, enemy, response?.used ?? battle.enemySkillUses), log);
+    finishResolvedTurn(save, updateCombatants(battle, ally, enemy, response?.used ?? battle.enemySkillUses), log, playing);
   };
 
   const prepareUtilityTurn = (action?: 'item' | 'switch' | 'flee') => {
@@ -881,20 +927,22 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!ally.hp) {
       setBattleInventory(undefined);
       setShowBattleSwitch(false);
-      setBattleEffect({ type: 'attack', step: 0, hit: { target: 'ally', damage: activePet.hp } });
-      commitTurn(save, opponent, log.join(' '));
+      const playing = playBattleClips([{ type: 'attack', hit: { target: 'ally', passive: true, damage: activePet.hp, allyHp: 0 } }]);
+      commitTurn(save, opponent, log.join(' '), playing);
       return;
     }
     return { save, opponent, log };
   };
 
-  const finishUtilityTurn = (save: PlayerSaveState, opponent: BattleState, log: string[], effect?: NonNullable<typeof battleEffect>) => {
+  const finishUtilityTurn = (save: PlayerSaveState, opponent: BattleState, log: string[], effect?: BattleClip) => {
     const ally = makeCombatant(save.party[0], opponent.allyStatuses);
     const enemy = enemyCombatant(opponent);
     const response = enemyMove(enemy, ally, opponent, log);
-    setBattleEffect(effect ?? { type: 'attack', step: 0, hit: response.hit });
+    const clips: BattleClip[] = effect ? [effect] : [];
+    clips.push({ type: 'attack', hit: response.hit });
+    const playing = playBattleClips(clips, save.party[0]);
     finishResolvedTurn({ ...save, party: [{ ...save.party[0], hp: ally.hp }, ...save.party.slice(1)] },
-      updateCombatants(opponent, ally, enemy, response.used), log);
+      updateCombatants(opponent, ally, enemy, response.used), log, playing);
   };
 
   const handleUseItemInBattle = (itemId: number) => {
@@ -917,16 +965,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       }
       setBattleInventory(undefined);
       const caught = Math.random() < captureChance(item, battle.enemyHp, battle.enemyMaxHp, battle.enemyLevel);
-      setBattleEffect({ type: 'capture', step: 0, caught });
+      const effect: BattleClip = { type: 'capture', caught };
       const nextBattle = { ...turn.opponent, captureIcon: item.iconIdx };
       if (caught) {
+        const playing = playBattleClips([effect], turn.save.party[0]);
         onUpdateSave(pending);
         setBattle({ ...nextBattle, log: 'Đã thu phục ' + battle.enemyName + '!' });
-        finishBattle('Thu phục thành công ' + battle.enemyName + '!', 850);
+        finishBattle('Thu phục thành công ' + battle.enemyName + '!', playing);
         return;
       }
-      finishUtilityTurn({ ...turn.save, inventory }, nextBattle, [...turn.log, battle.enemyName + ' thoát khỏi cầu.'],
-        { type: 'capture', step: 0, caught });
+      finishUtilityTurn({ ...turn.save, inventory }, nextBattle, [...turn.log, battle.enemyName + ' thoát khỏi cầu.'], effect);
       return;
     }
     const turn = prepareUtilityTurn('item');
@@ -937,7 +985,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
     setBattleInventory(undefined);
-    finishUtilityTurn(next, turn.opponent, [...turn.log, 'Đã dùng ' + item.name + '.'], { type: 'heal', step: 0 });
+    finishUtilityTurn(next, turn.opponent, [...turn.log, 'Đã dùng ' + item.name + '.'], { type: 'heal' });
   };
 
   const fleeBattle = () => {
@@ -1093,20 +1141,21 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         <div className="battle-layout">
           <section className="battle-field" aria-label="Sân đấu">
             <div className="battle-hud">
-              {activePet && <div className="fighter fighter-ally">
-                <div className="fighter-name"><strong>{activePetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {activePet.level}</span></div>
+              {visualPet && <div className="fighter fighter-ally">
+                <div className="fighter-name"><strong>{visualPetInfo?.name ?? 'Sủng vật'}</strong><span>Cấp {visualPet.level}</span></div>
                 <span className="fighter-context">Đang xuất trận</span>
-                <HealthBar label={'HP ' + (activePetInfo?.name ?? 'sủng vật')} hp={activePet.hp} max={activePet.maxHp} />
+                <HealthBar label={'HP ' + (visualPetInfo?.name ?? 'sủng vật')} hp={shownAllyHp} max={visualPet.maxHp} />
                 {statusTags(battle.allyStatuses)}
               </div>}
               <div className="fighter fighter-enemy">
                 <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
                 <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
-                <HealthBar label={'HP ' + battle.enemyName} hp={battle.enemyHp} max={battle.enemyMaxHp} enemy />
+                <HealthBar label={'HP ' + battle.enemyName} hp={shownEnemyHp} max={battle.enemyMaxHp} enemy />
                 {statusTags(battle.enemyStatuses)}
               </div>
             </div>
             <canvas ref={battleCanvasRef} width={BATTLE_WIDTH} height={BATTLE_HEIGHT} className="battle-canvas pixel-canvas"
+              data-attacker={visualHit && !visualHit.passive ? (visualHit.enemyCast ? 'enemy' : 'ally') : undefined}
               aria-label="Hai sủng vật và hiệu ứng trận đấu" />
           </section>
 
@@ -1179,7 +1228,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                         aria-label={`Qua cổng đến ${portalName(portal)}`} title={portalName(portal)}
                         data-selected={selectedPortal === portal.id}
                         disabled={mapSelectionBlocked} onClick={() => usePortal(portal)}>
-                        <DoorOpen size={18} aria-hidden="true" />
+                        <span aria-hidden="true" />
                       </button>;
                     })}
                     <div className="retro-hud">
@@ -1366,7 +1415,7 @@ function mapCameraOffset(player: number, mapSize: number, viewSize: number, tile
     : Math.max(0, Math.min(mapSize - viewSize, player * tileSize + tileSize / 2 - viewSize / 2)));
 }
 
-function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, status, enemyCast }: BattleHit, step: number) {
+function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, missed, skillId, status, enemyCast, passive }: BattleHit, step: number) {
   const { x, y } = target === 'ally' ? PLAYER_ANCHOR : ENEMY_ANCHOR;
   ctx.save();
   ctx.strokeStyle = '#d7efff';
@@ -1374,7 +1423,7 @@ function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, m
     const from = enemyCast ? ENEMY_ANCHOR : PLAYER_ANCHOR;
     const to = enemyCast ? PLAYER_ANCHOR : ENEMY_ANCHOR;
     drawSkillEffect(ctx, skillId, from, to, step / 9, Boolean(guard));
-  } else if (step >= 2 && step <= 6) {
+  } else if (!passive && step >= 2 && step <= 6) {
     ctx.globalAlpha = 1 - (step - 2) * 0.15;
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -1392,7 +1441,7 @@ function drawBattleHit(ctx: CanvasRenderingContext2D, { target, damage, guard, m
     ctx.textAlign = 'center';
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#151420';
-    ctx.fillStyle = guard ? '#bfdbfe' : '#ffe4a3';
+    ctx.fillStyle = missed && !damage ? '#bfdbfe' : target === 'ally' ? '#ff9d9a' : '#ffe4a3';
     ctx.strokeText(text, x, textY);
     ctx.fillText(text, x, textY);
   }
