@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Maximize2,
-  BookOpen, Coins, Compass, Flame, Hand, Settings2, Shield, ShoppingBag, X,
+  BookOpen, Coins, Compass, Flame, Hand, MapPin, Menu, Settings2, Shield, ShoppingBag, X,
   Save,
   Upload,
   Download,
@@ -77,7 +77,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const [gameScreen, setGameScreen] = useState<GameScreen>('overworld');
   const [titleMenuIdx, setTitleMenuIdx] = useState(0);
-  const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('fit');
+  const [scaleMode, setScaleMode] = useState<ScreenScaleMode>('2x');
   const [currentMap, setCurrentMap] = useState<GameMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [tiles, setTiles] = useState<TileDef[]>([]);
@@ -108,7 +108,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [showBattleSkills, setShowBattleSkills] = useState(false);
-  const [showPauseMenu, setShowPauseMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showGameMenu, setShowGameMenu] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
   const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
   const [battle, setBattle] = useState<BattleState | null>(null);
@@ -535,7 +536,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         return;
       }
       if (gameScreen !== 'overworld' || !currentMap || currentMap.id !== playerSave.mapId || movingBetweenMaps.current ||
-        battle || dialogText || showBag || showShop || showUpgrade || showQuests || showPauseMenu) {
+        battle || dialogText || showBag || showShop || showUpgrade || showQuests || showGameMenu || showSettings) {
         return;
       }
       const nx = playerSave.x + dx;
@@ -578,7 +579,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       showShop,
       showUpgrade,
       showQuests,
-      showPauseMenu,
+      showGameMenu,
+      showSettings,
       playerSave,
       mods.portals,
       mods.npcs,
@@ -603,7 +605,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       return;
     }
     if (!currentMap || currentMap.id !== playerSave.mapId || battle || showBag || showShop ||
-        showUpgrade || showQuests || showPauseMenu || movingBetweenMaps.current) return;
+        showUpgrade || showQuests || showGameMenu || showSettings || movingBetweenMaps.current) return;
     const offsets = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
     const [dx, dy] = offsets[playerSave.direction];
     const npc = mods.npcs.find((n) => n.mapId === currentMap.id &&
@@ -638,7 +640,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     gameDb.npcDialog,
     mods.editedDialogs,
     onUpdateSave,
-    showBag, showShop, showUpgrade, showQuests, showPauseMenu,
+    showBag, showShop, showUpgrade, showQuests, showGameMenu, showSettings,
   ]);
 
   // Keyboard support
@@ -665,15 +667,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         e.preventDefault();
         handleActionA();
       } else if (e.key === 'Escape') {
-        if (gameScreen === 'overworld' && !battle && !showBag && !showShop && !showUpgrade && !showQuests) {
+        if (gameScreen === 'overworld' && !battle && !showBag && !showShop && !showUpgrade && !showQuests && !showSettings) {
           if (dialogText) setDialogText(null);
-          else setShowPauseMenu(true);
+          else setShowGameMenu((open) => !open);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, showBag, showShop, showUpgrade, showQuests]);
+  }, [movePlayer, handleActionA, gameScreen, battle, dialogText, showBag, showShop, showUpgrade, showQuests, showSettings]);
 
   const ELEMENT_SKILL_SPRITES: Record<number, number> = {
     0: 262, // Hỏa
@@ -889,7 +891,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
         if (await changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false)) {
           setGameScreen('overworld');
-          setShowPauseMenu(false);
+          setShowSettings(false);
           showToast('Đã nạp tiến trình.');
         }
       } catch {
@@ -910,40 +912,52 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const item = mods.items.find((entry) => entry.id === itemId);
     return item && qty > 0 && item.category === battleInventory ? [{ item, qty }] : [];
   });
-  const inGameMenuOpen = showBag || showShop || showUpgrade || showQuests;
+  const inGameMenuOpen = showBag || showShop || showUpgrade || showQuests || showGameMenu;
   useEffect(() => {
     if (gameBodyRef.current) gameBodyRef.current.inert = inGameMenuOpen;
   }, [inGameMenuOpen]);
-  const gameModalOpen = inGameMenuOpen || showPauseMenu;
+  const gameModalOpen = inGameMenuOpen || showSettings;
   const interactionBlocked = Boolean(battle || gameModalOpen);
-  const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '420px' }[scaleMode] } as React.CSSProperties;
+  const mapSelectionBlocked = interactionBlocked || Boolean(dialogText);
+  const sceneStyle = { '--scene-limit': { '1x': '240px', '2x': '480px', '3x': '720px', fit: '540px' }[scaleMode] } as React.CSSProperties;
 
   const openBag = (view: 'items' | 'party') => {
-    setShowPauseMenu(false);
+    setShowSettings(false);
+    setShowGameMenu(false);
     setBagView(view);
     setShowBag(true);
   };
 
   const openShop = () => {
     setShowBag(false);
-    setShowPauseMenu(false);
+    setShowSettings(false);
+    setShowGameMenu(false);
     setShowShop(true);
   };
 
   const openPetCare = () => {
     setShowBag(false);
-    setShowPauseMenu(false);
+    setShowSettings(false);
+    setShowGameMenu(false);
     setShowUpgrade(true);
   };
 
-  const testTravel = (mapId: number) => {
+  const selectMap = (mapId: number) => {
+    if (mapSelectionBlocked) return;
     setGameScreen('overworld');
     void changeMap(mapId, 5, 5, playerSave, false);
   };
 
   return (
-    <div ref={stageRef} className="play-shell" style={sceneStyle}>
-      <div className="play-toolbar" aria-label="Công cụ bên ngoài game">
+    <div ref={stageRef} className="play-shell" data-scale={scaleMode} style={sceneStyle}>
+      <div className="screen-column">
+      <div className="play-toolbar panel" aria-label="Công cụ màn hình">
+        <div className="screen-scale" role="group" aria-label="Kích cỡ màn hình">
+          {(['1x', '2x', '3x', 'fit'] as const).map((mode) => (
+            <button className="btn btn-secondary" type="button" key={mode} aria-pressed={scaleMode === mode}
+              onClick={() => setScaleMode(mode)}>{mode === 'fit' ? 'Vừa màn hình' : mode.replace('x', '×')}</button>
+          ))}
+        </div>
         <div className="play-header-actions">
           <button className="btn btn-icon desktop-control" type="button" aria-label="Toàn màn hình"
             onClick={() => {
@@ -951,21 +965,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               else void stageRef.current?.requestFullscreen?.().catch(() => showToast('Trình duyệt không hỗ trợ toàn màn hình.'));
             }}><Maximize2 size={18} /></button>
           <button className="btn btn-icon" type="button" aria-label="Cài đặt và lưu game" disabled={Boolean(battle || inGameMenuOpen)}
-            onClick={() => setShowPauseMenu(true)}><Settings2 size={20} /></button>
+            onClick={() => setShowSettings(true)}><Settings2 size={20} /></button>
         </div>
       </div>
 
-      {testing && <section className="test-tools" aria-label="Công cụ kiểm thử">
-        <label>Bản đồ thử
-          <select value={playerSave.mapId} disabled={Boolean(battle)} onChange={(e) => testTravel(Number(e.target.value))}>
-            {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id}>Map #{map.id} ({map.width}×{map.height})</option>)}
-          </select>
-        </label>
-        <button className="btn btn-secondary" disabled={interactionBlocked} onClick={startWildBattle}><Swords size={17} /> Gặp quái ngay</button>
-        <span>Tiến trình thử được lưu riêng trong phiên này.</span>
-      </section>}
-
-      <div className="game-console panel" aria-label="Màn hình game">
+      <section className="game-console panel" aria-label="Màn hình game">
         <div ref={gameBodyRef}>
           <header className="play-heading">
             <div className="play-location">
@@ -1104,6 +1108,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 <button className="dpad-down btn btn-icon" aria-label="Xuống" onClick={() => movePlayer(0, 1, 'down')}><ChevronDown /></button>
               </div>
               <div className="dock-actions">
+                <button className="btn btn-secondary" onClick={() => setShowGameMenu(true)} disabled={mapSelectionBlocked}><Menu size={17} /> Menu</button>
                 <button className="btn btn-primary" onClick={handleActionA} disabled={interactionBlocked}><Hand size={18} /> Tương tác <kbd>Enter</kbd></button>
                 <button className="btn btn-secondary" onClick={() => openBag('items')} disabled={Boolean(dialogText || interactionBlocked)}><Backpack size={18} /> Túi đồ</button>
                 <button className="btn btn-secondary" onClick={() => setShowQuests(true)} disabled={Boolean(dialogText || interactionBlocked)}><BookOpen size={18} /> Nhiệm vụ</button>
@@ -1184,18 +1189,43 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           onUpdateSave={onUpdateSave} onToast={showToast} />
       </GameSheet>}
 
+      {showGameMenu && <GameSheet inside status={statusToast} title="Menu game" onClose={() => setShowGameMenu(false)}>
+        <div className="game-menu-actions">
+          <button className="btn btn-secondary" onClick={() => openBag('items')}><Backpack size={17} /> Túi đồ</button>
+          <button className="btn btn-secondary" onClick={() => openBag('party')}><Shield size={17} /> Đội hình</button>
+          <button className="btn btn-secondary" onClick={() => {
+            setShowGameMenu(false);
+            setShowQuests(true);
+          }}><BookOpen size={17} /> Nhiệm vụ</button>
+          <button className="btn btn-secondary" onClick={openShop}><ShoppingBag size={17} /> Cửa hàng</button>
+          <button className="btn btn-secondary" onClick={openPetCare}><Flame size={17} /> Chăm sóc sủng vật</button>
+          <button className="btn btn-primary" onClick={() => setShowGameMenu(false)}>Tiếp tục</button>
+        </div>
+      </GameSheet>}
+      </section>
       </div>
 
-      {showPauseMenu && <GameSheet status={statusToast} title="Cài đặt và lưu game" onClose={() => setShowPauseMenu(false)}>
-        <label className="settings-field">Kích thước bản đồ
-          <select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ScreenScaleMode)}>
-            <option value="fit">Vừa màn hình</option><option value="1x">1×</option><option value="2x">2×</option><option value="3x">3×</option>
+      <aside className="map-selector panel" aria-label="Chọn bản đồ">
+        <h2><MapPin size={19} aria-hidden="true" /> Chọn bản đồ</h2>
+        <label>Bản đồ
+          <select value={playerSave.mapId} disabled={mapSelectionBlocked} onChange={(event) => selectMap(Number(event.target.value))}>
+            {gameDb.mapIndex.map((map) => <option key={map.id} value={map.id}>
+              Map #{map.id} · {gameDb.chs[384 + map.id] ?? map.width + '×' + map.height}
+            </option>)}
           </select>
         </label>
+        <p className="muted">Đang ở Map #{playerSave.mapId} · {areaName}</p>
+        {testing && <div className="map-test-options">
+          <button className="btn btn-secondary" disabled={mapSelectionBlocked} onClick={startWildBattle}><Swords size={17} /> Gặp quái ngay</button>
+          <p className="muted">Tiến trình chơi thử được lưu riêng trong phiên này.</p>
+        </div>}
+      </aside>
+
+      {showSettings && <GameSheet status={statusToast} title="Cài đặt và lưu game" onClose={() => setShowSettings(false)}>
         {!testing && <div className="sheet-actions">
           <button className="btn btn-primary" onClick={() => {
             onUpdateSave(playerSave);
-            setShowPauseMenu(false);
+            setShowSettings(false);
             showToast('Đã lưu tiến trình.');
           }}><Save size={17} /> Lưu game</button>
           <button className="btn btn-secondary" onClick={handleExportSave}><Download size={17} /> Xuất save</button>
@@ -1206,7 +1236,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             }} />
           </label>
         </div>}
-        <button className="btn btn-quiet" onClick={() => { setShowPauseMenu(false); setGameScreen('title'); }}>
+        <button className="btn btn-quiet" onClick={() => { setShowSettings(false); setGameScreen('title'); }}>
           <RotateCcw size={16} /> Về màn hình bắt đầu
         </button>
       </GameSheet>}
