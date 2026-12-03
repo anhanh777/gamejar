@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package } from 'lucide-react';
 import { GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
-import { createPlayerSave, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
+import { createPlayerSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
 import { findSpawn } from './services/gameplay';
 import { GamePortal } from './components/GamePortal';
@@ -72,13 +72,17 @@ export function App() {
     setActiveTab(studioTab);
   };
 
+  function playTest(save: PlayerSaveState) {
+    setPracticeSave(save);
+    setActiveTab('player');
+  }
+
   async function testMap(mapId: number) {
     if (!mods) return;
     const map = mods.editedMaps[mapId] ?? await loadMap(mapId);
     const spawn = findSpawn(map, 5, 5, mods.npcs);
     if (!spawn) throw new Error('Bản đồ chưa có ô trống để bắt đầu.');
-    setPracticeSave({ ...playerSave, mapId, ...spawn });
-    setActiveTab('player');
+    playTest({ ...playerSave, mapId, ...spawn });
   }
 
   if (!gameDb || !mods) {
@@ -135,13 +139,13 @@ export function App() {
             <header className="studio-heading"><h1>{currentTab && ('title' in currentTab ? currentTab.title : currentTab.label)}</h1><span><i /> Lưu trên trình duyệt</span></header>
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
-            {activeTab === 'pets' && <PetEditor mods={mods} playerSave={playerSave}
-              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
+            {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
+              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} onPlayTest={playTest} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={setStudioMap} onTestMap={testMap} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />}
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
-            {activeTab === 'data' && <DataManager gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} />}
+            {activeTab === 'data' && <DataManager gameDb={gameDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
           </div>
         </main>
       )}

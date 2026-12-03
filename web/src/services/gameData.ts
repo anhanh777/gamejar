@@ -1,4 +1,4 @@
-import {
+import type {
   CustomItem,
   CustomPet,
   GameDatabase,
@@ -7,8 +7,9 @@ import {
   PlayerSaveState,
   StudioModState,
   TileDef,
-} from '../types/game';
-import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay';
+} from '../types/game.ts';
+import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay.ts';
+import { petFieldError } from './petCatalog.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -41,6 +42,7 @@ export const GAMES_CATALOG: GameEntry[] = [
 
 const MOD_STORAGE_KEY = 'vqsv_studio_mods_v1';
 const SAVE_STORAGE_KEY = 'vqsv_player_save_v1';
+const SAVE_RECOVERY_KEY = 'vqsv_player_save_recovery_v1';
 
 let cachedDb: GameDatabase | null = null;
 const mapCache = new Map<number, GameMap>();
@@ -169,7 +171,7 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
   const isPet = (entry: unknown) => isRecord(entry) &&
     fields(entry, ['petId', 'level', 'hp', 'maxHp', 'exp'], []) &&
     (entry.instanceId === undefined || typeof entry.instanceId === 'string') &&
-    Number(entry.level) > 0 && Number(entry.maxHp) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
+    Number(entry.level) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
     ['bonusAtk', 'bonusDef', 'bonusHp', 'equippedItemId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
     ['learnedSkillIds', 'legacySkillIds'].every((key) => entry[key] === undefined || listOf(entry[key], isInt)) &&
     (entry.skillUses === undefined || (isRecord(entry.skillUses) && Object.values(entry.skillUses).every(isInt)));
@@ -188,16 +190,25 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
   if (new Set(save.inventory.map((slot) => slot.itemId)).size !== save.inventory.length) {
     throw new Error('Save có mã vật phẩm trùng lặp');
   }
-  return assignPetInstanceIds(save);
+  // Older Studio versions could grant an individual with zero maximum HP.
+  const repairHp = (pet: PlayerSaveState['party'][number]) => pet.maxHp === 0 ? { ...pet, hp: 1, maxHp: 1 } : pet;
+  return assignPetInstanceIds({ ...save, party: save.party.map(repairHp),
+    ...(save.storedPets ? { storedPets: save.storedPets.map(repairHp) } : {}) });
 }
 
-export function parseStudioMods(raw: string): StudioModState {
+export function parseStudioMods(raw: string, legacyStorage = false): StudioModState {
   const value: unknown = JSON.parse(raw);
   if (!isRecord(value) ||
       !listOf(value.items, (entry) => isRecord(entry) &&
         fields(entry, ['id', 'price', 'power'], ['name', 'description']) &&
         ['consumable', 'capture', 'equipment', 'key'].includes(String(entry.category))) ||
-      !listOf(value.pets, (entry) => fields(entry, ['id', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId'], ['name'])) ||
+      !listOf(value.pets, (entry) => isRecord(entry) && fields(entry, ['id'], ['name']) &&
+        ['element', 'hp', 'atk', 'def', 'spd', 'spriteId'].every((key) =>
+          legacyStorage ? typeof entry[key] === 'number' : isInt(entry[key])) &&
+        ['isCustom', 'wild', 'archived'].every((key) => entry[key] === undefined || typeof entry[key] === 'boolean') &&
+        (entry.speciesKey === undefined || typeof entry.speciesKey === 'string' && entry.speciesKey.length > 0)) ||
+      (value.nextPetId !== undefined && !isInt(value.nextPetId)) ||
+      (value.deletedPetIds !== undefined && !listOf(value.deletedPetIds, isInt)) ||
       !listOf(value.portals, (entry) => fields(entry, ['fromMapId', 'toMapId', 'x', 'y', 'toX', 'toY'], ['id', 'label'])) ||
       !listOf(value.npcs, (entry) => isRecord(entry) &&
         fields(entry, ['mapId', 'x', 'y', 'spriteId'], ['id', 'name', 'dialog']) &&
@@ -216,7 +227,18 @@ export function parseStudioMods(raw: string): StudioModState {
       !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText)) {
     throw new Error('Gói mod không hợp lệ');
   }
-  return value as unknown as StudioModState;
+  const mods = value as unknown as StudioModState;
+  if (legacyStorage) return mods;
+  const speciesIds = new Set(mods.pets.map((pet) => pet.id));
+  if (speciesIds.size !== mods.pets.length) throw new Error('Gói mod có mã loài sủng vật trùng lặp.');
+  for (const pet of mods.pets) {
+    const error = petFieldError(pet);
+    if (error) throw new Error(`Sủng vật #${pet.id}. ${error}`);
+  }
+  if (mods.npcs.some(({ challenge }) => challenge && !speciesIds.has(challenge.petId))) {
+    throw new Error('Gói mod có NPC tham chiếu đến loài sủng vật bị thiếu.');
+  }
+  return mods;
 }
 
 export function normalizeStudioMods(mods: StudioModState, gameDb: GameDatabase): StudioModState {
@@ -255,11 +277,31 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
   try {
     const raw = localStorage.getItem(MOD_STORAGE_KEY);
     if (raw) {
-      return normalizeStudioMods(parseStudioMods(raw), gameDb);
+      const mods = normalizeStudioMods(parseStudioMods(raw, true), gameDb);
+      const originals = extractDefaultPets(gameDb);
+      const pets = new Map<number, CustomPet>();
+      for (const pet of mods.pets) {
+        if (pets.has(pet.id)) continue;
+        const original = originals[pet.id];
+        pets.set(pet.id, { ...pet, isCustom: !original,
+          name: pet.name.trim() || original?.name || `Sủng vật #${pet.id}`,
+          element: isInt(pet.element) && pet.element < 7 ? pet.element : original?.element ?? 0,
+          hp: isInt(pet.hp) && pet.hp > 0 ? pet.hp : original?.hp ?? 1,
+          atk: isInt(pet.atk) ? pet.atk : original?.atk ?? 0,
+          def: isInt(pet.def) ? pet.def : original?.def ?? 0,
+          spd: isInt(pet.spd) ? pet.spd : original?.spd ?? 0,
+          spriteId: isInt(pet.spriteId) ? pet.spriteId : original?.spriteId ?? 86 });
+      }
+      for (const original of originals) if (!pets.has(original.id)) pets.set(original.id, original);
+      return { ...mods, pets: [...pets.values()] };
     }
   } catch {
     // fallback to defaults
   }
+  return createStudioMods(gameDb);
+}
+
+export function createStudioMods(gameDb: GameDatabase): StudioModState {
   return {
     itemSchema: 2,
     items: extractDefaultItems(gameDb),
@@ -298,10 +340,6 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
 
 export function saveStudioMods(state: StudioModState): void {
   localStorage.setItem(MOD_STORAGE_KEY, JSON.stringify(state));
-}
-
-export function resetStudioMods(): void {
-  localStorage.removeItem(MOD_STORAGE_KEY);
 }
 
 export function createPlayerSave(): PlayerSaveState {
@@ -345,6 +383,27 @@ export function hasPlayerSave(): boolean {
 }
 
 export function savePlayerSave(save: PlayerSaveState): void {
+  if (save.party.some((pet) => pet.maxHp === 0) || save.storedPets?.some((pet) => pet.maxHp === 0)) {
+    throw new Error('Không thể lưu cá thể có HP tối đa bằng 0.');
+  }
   const next = { ...save, savedAt: new Date().toISOString() };
-  localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(next));
+  const serialized = JSON.stringify(next);
+  parsePlayerSave(serialized);
+  const previous = localStorage.getItem(SAVE_STORAGE_KEY);
+  if (previous !== null && localStorage.getItem(SAVE_RECOVERY_KEY) === null) {
+    try {
+      parsePlayerSave(previous);
+    } catch {
+      localStorage.setItem(SAVE_RECOVERY_KEY, previous);
+    }
+  }
+  localStorage.setItem(SAVE_STORAGE_KEY, serialized);
+}
+
+export function readSaveRecovery(): string | null {
+  try {
+    return localStorage.getItem(SAVE_RECOVERY_KEY);
+  } catch {
+    return null;
+  }
 }

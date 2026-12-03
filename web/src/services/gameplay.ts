@@ -78,6 +78,8 @@ export function assignPetInstanceIds(save: PlayerSaveState): PlayerSaveState {
 }
 
 export function receivePet(save: PlayerSaveState, pet: Omit<PartyPetSlot, 'instanceId'>): PlayerSaveState | undefined {
+  if (!Number.isSafeInteger(pet.maxHp) || pet.maxHp < 1 ||
+    !Number.isSafeInteger(pet.hp) || pet.hp < 0 || pet.hp > pet.maxHp) return;
   const used = new Set([...save.party, ...(save.storedPets ?? [])].map((entry) => entry.instanceId));
   let sequence = 1;
   while (used.has(`pet-${sequence}`)) sequence++;

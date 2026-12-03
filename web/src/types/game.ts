@@ -85,6 +85,9 @@ export interface CustomPet {
   spd: number;
   spriteId: number;
   isCustom?: boolean;
+  speciesKey?: string;
+  archived?: boolean;
+  wild?: boolean;
 }
 
 export interface CustomPortal {
@@ -166,4 +169,6 @@ export interface StudioModState {
   editedDialogs: Record<number, string[]>;
   customAssets: Record<string, string>; // key -> dataURL
   itemSchema?: 2;
+  nextPetId?: number;
+  deletedPetIds?: number[];
 }

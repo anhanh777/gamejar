@@ -62,7 +62,8 @@ export function NpcInspector({ initial, gameDb, mods, onSave, exists }: NpcInspe
     <label>Sủng vật đấu tập
       <select value={challengePet ?? ''} onChange={(event) => setChallengePet(event.target.value === '' ? undefined : Number(event.target.value))}>
         <option value="">Không thách đấu</option>
-        {mods.pets.map((pet) => <option key={pet.id} value={pet.id}>{pet.name}</option>)}
+        {mods.pets.filter((pet) => !pet.archived || pet.id === initial.challenge?.petId)
+          .map((pet) => <option key={pet.id} value={pet.id}>{pet.name}{pet.archived ? ' (đã ẩn)' : ''}</option>)}
       </select>
     </label>
     {challengePet !== undefined && <label>Cấp sủng vật đấu tập

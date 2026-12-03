@@ -26,6 +26,7 @@ import {
   TileDef,
 } from '../types/game';
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
+import { missingOwnedSpecies } from '../services/petCatalog';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills } from '../services/petSkillbook';
@@ -538,8 +539,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const startWildBattle = useCallback(() => {
     const area = Math.max(0, gameDb.mapIndex.findIndex((map) => map.id === playerSave.mapId));
-    const preferred = mods.pets.filter((pet) => pet.element === area % 7);
-    const pool = preferred.length ? preferred : mods.pets;
+    const available = mods.pets.filter((pet) => !pet.archived && pet.wild !== false);
+    const preferred = available.filter((pet) => pet.element === area % 7);
+    const pool = preferred.length ? preferred : available;
     const pet = pool[Math.floor(Math.random() * pool.length)];
     if (pet) beginBattle(pet, Math.min(LEVEL_LIMIT, 2 + Math.floor(area / 2) + Math.floor(Math.random() * 5)));
   }, [beginBattle, mods.pets, gameDb.mapIndex, playerSave.mapId]);
@@ -1020,6 +1022,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     reader.onload = async () => {
       try {
         const parsed = initializePetSkillbooks(parsePlayerSave(String(reader.result)), gameDb, mods);
+        const missing = missingOwnedSpecies(parsed, mods);
+        if (missing.length) {
+          showToast(`Hãy nạp gói mod chứa loài ${missing.map((id) => `#${id}`).join(', ')} trước.`);
+          return;
+        }
         if (!gameDb.mapIndex.some((map) => map.id === parsed.mapId)) throw new Error('Map không tồn tại');
         if (await changeMap(parsed.mapId, parsed.x, parsed.y, parsed, false)) {
           setGameScreen('overworld');

@@ -46,6 +46,11 @@ export async function loadFullSprite(spriteId: number): Promise<LoadedSprite | n
   }
 }
 
+export async function hasSpriteArtwork(spriteId: number): Promise<boolean> {
+  const sprite = await loadFullSprite(spriteId);
+  return Boolean(sprite?.def.parts?.length && sprite.def.frames?.[0]?.length);
+}
+
 export function drawSpriteFrame(
   ctx: CanvasRenderingContext2D,
   sprite: LoadedSprite,

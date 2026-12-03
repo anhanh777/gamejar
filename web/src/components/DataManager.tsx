@@ -1,34 +1,71 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, RotateCcw, Upload } from 'lucide-react';
-import { GameDatabase, StudioModState } from '../types/game';
-import { normalizeStudioMods, parseStudioMods, resetStudioMods } from '../services/gameData';
+import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
+import { createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
+import { replacePetCatalog } from '../services/petCatalog';
+import { hasSpriteArtwork } from '../services/spriteRenderer';
 
 interface DataManagerProps {
   mods: StudioModState;
   gameDb: GameDatabase;
+  playerSave: PlayerSaveState;
   onUpdateMods: (next: StudioModState) => void;
 }
 
-export function DataManager({ mods, gameDb, onUpdateMods }: DataManagerProps) {
+export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataManagerProps) {
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pendingImport = useRef<AbortController>();
+  useEffect(() => () => pendingImport.current?.abort(), []);
+  const recovery = readSaveRecovery();
 
-  function exportMods() {
-    const blob = new Blob([JSON.stringify(mods, null, 2)], { type: 'application/json' });
+  function download(raw: string, filename: string) {
+    const blob = new Blob([raw], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'vqsv-studio-mods.json';
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
   }
 
   async function importMods(file: File) {
+    const request = new AbortController();
+    pendingImport.current = request;
+    setBusy(true);
     try {
-      const mods = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
-      onUpdateMods(mods);
+      const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
+      const originalCount = gameDb.db[0].length;
+      if (next.pets.filter((pet) => pet.id < originalCount).length !== originalCount) {
+        throw new Error('Gói mod phải có đủ các loài gốc trong JAR.');
+      }
+      if (next.pets.some((pet) => Boolean(pet.isCustom) !== (pet.id >= originalCount))) {
+        throw new Error('Gói mod có loài gốc hoặc loài tùy chỉnh dùng sai vùng mã.');
+      }
+      const checked = replacePetCatalog(mods, next, playerSave, originalCount);
+      const current = new Map(mods.pets.map((pet) => [pet.id, pet.spriteId]));
+      const sprites = [...new Set(checked.pets.filter((pet) => current.get(pet.id) !== pet.spriteId).map((pet) => pet.spriteId))];
+      const artwork = await Promise.all(sprites.map(hasSpriteArtwork));
+      if (request.signal.aborted) return;
+      const missing = sprites.filter((_, index) => !artwork[index]);
+      if (missing.length) throw new Error(`Không tìm thấy ảnh sprite ${missing.join(', ')}.`);
+      onUpdateMods(checked);
       setMessage('Đã nạp và lưu gói mod.');
-    } catch {
-      setMessage('Không thể nạp gói mod. Hãy kiểm tra cấu trúc và dung lượng tệp JSON.');
+    } catch (error) {
+      if (!request.signal.aborted) setMessage(error instanceof Error ? error.message : 'Không thể nạp gói mod.');
+    } finally {
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  function restoreMods() {
+    try {
+      const checked = replacePetCatalog(mods, createStudioMods(gameDb), playerSave, gameDb.db[0].length);
+      if (!window.confirm('Khôi phục dữ liệu gốc cho tất cả tab Studio?')) return;
+      onUpdateMods(checked);
+      setMessage('Đã khôi phục dữ liệu gốc.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Không thể khôi phục gói mod.');
     }
   }
 
@@ -37,9 +74,9 @@ export function DataManager({ mods, gameDb, onUpdateMods }: DataManagerProps) {
       <h2>Nhập và xuất gói mod</h2>
       <p className="muted">Bản đồ, NPC, hội thoại, sủng vật, vật phẩm và ảnh tải lên được lưu trong trình duyệt. Xuất JSON để sao lưu hoặc chuyển sang máy khác.</p>
       <div className="sheet-actions">
-        <button className="btn btn-primary" onClick={exportMods}><Download size={18} /> Xuất JSON</button>
+        <button className="btn btn-primary" onClick={() => download(JSON.stringify(mods, null, 2), 'vqsv-studio-mods.json')}><Download size={18} /> Xuất JSON</button>
         <label className="btn btn-secondary file-button"><Upload size={18} /> Nhập JSON
-          <input type="file" accept=".json" aria-label="Nhập gói mod JSON" onChange={(event) => {
+          <input type="file" accept=".json" aria-label="Nhập gói mod JSON" disabled={busy} onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void importMods(file);
             event.target.value = '';
@@ -47,16 +84,15 @@ export function DataManager({ mods, gameDb, onUpdateMods }: DataManagerProps) {
         </label>
       </div>
       {message && <p role="status">{message}</p>}
+      {recovery !== null && <button className="btn btn-secondary" onClick={() => download(recovery, 'vqsv-save-recovery.json')}>
+        <Download size={18} /> Tải bản sao save cần phục hồi
+      </button>}
     </section>
     <section className="panel studio-card">
       <h2>Dữ liệu hiện tại</h2>
       <p>{mods.items.length} vật phẩm · {mods.pets.length} sủng vật · {mods.npcs.length} NPC</p>
       <p className="muted">{Object.keys(mods.editedMaps).length} bản đồ đã chỉnh · {mods.portals.length} cổng</p>
-      <button className="btn btn-danger" onClick={() => {
-        if (!window.confirm('Khôi phục sẽ xóa các chỉnh sửa mod đang lưu trên trình duyệt. Bạn có muốn tiếp tục?')) return;
-        resetStudioMods();
-        window.location.reload();
-      }}><RotateCcw size={17} /> Khôi phục dữ liệu mod</button>
+      <button className="btn btn-danger" disabled={busy} onClick={restoreMods}><RotateCcw size={17} /> Khôi phục dữ liệu mod</button>
     </section>
   </div>;
 }

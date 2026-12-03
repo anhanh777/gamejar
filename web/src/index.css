@@ -281,6 +281,23 @@ summary { cursor: pointer; }
 .editor-layout { display: grid; grid-template-columns: minmax(180px, 28%) minmax(0, 1fr); gap: 12px; align-items: start; }
 .editor-layout > div { min-width: 0; }
 .editor-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.pet-catalog-list, .pet-catalog-details, .pet-catalog-form { display: flex; flex-direction: column; gap: 12px; }
+.pet-catalog-list, .pet-catalog-details { padding: 14px; }
+.pet-catalog-list { max-height: 72vh; min-height: 0; }
+.pet-catalog-search { position: relative; }
+.pet-catalog-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
+.pet-catalog-search input { width: 100%; padding-left: 32px; }
+.pet-catalog-row { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px; border-radius: 8px; background: var(--bg-card); border: 1px solid transparent; }
+.pet-catalog-row[aria-pressed="true"] { border-color: var(--accent); }
+.pet-catalog-row small { display: block; color: var(--text-muted); }
+.pet-catalog-row .badge { margin-left: auto; }
+.pet-catalog-title { display: flex; align-items: center; gap: 12px; }
+.pet-catalog-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pet-catalog-form fieldset label { display: grid; gap: 5px; }
+.pet-catalog-stats { margin: 0; }
+.pet-catalog-stats dt { color: var(--text-muted); }
+.pet-catalog-stats dd { margin: 2px 0 0; font-weight: 600; }
+.pet-catalog-check { display: flex; align-items: center; gap: 8px; }
 .asset-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .icon-palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(32px,1fr)); gap: 4px; max-width: 440px; }
 .map-studio { display: grid; grid-template-columns: minmax(132px,18%) minmax(0,1fr) minmax(190px,26%); gap: 10px; align-items: start; }
