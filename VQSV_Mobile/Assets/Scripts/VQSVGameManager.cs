@@ -1,0 +1,986 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace VQSV
+{
+    public class VQSVGameManager : MonoBehaviour
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Bootstrap()
+        {
+            if (FindAnyObjectByType<VQSVGameManager>() != null) return;
+            var go = new GameObject("VQSV_GameManager");
+            DontDestroyOnLoad(go);
+            go.AddComponent<VQSVGameManager>();
+        }
+
+        private GameDataLoader loader;
+        private SupabaseService supa;
+        private OnlineRoomService online;
+
+        // Player state
+        private int mapId = 0;
+        private int playerX = 7;
+        private int playerY = 7;
+        private string direction = "down";
+        private int gold = 1500;
+        private int eggs = 1;
+        private readonly List<PartySlot> party = new List<PartySlot>();
+        private readonly List<InventorySlot> inventory = new List<InventorySlot>();
+
+        // Map & sprites
+        private int mapW = 23, mapH = 23, tileSize = 16;
+        private LoadedSprite playerSpr, npcSpr, allyPetSpr, enemyPetSpr, fxSpr;
+        private Texture2D menuBgTex, itemSheetTex;
+        private int animTick;
+        private string toastMsg = "";
+        private float toastTimer = 0f;
+
+        // Battle state
+        private bool inBattle = false;
+        private PetData enemyPet;
+        private int enemyLevel = 3;
+        private int enemyHp = 60, enemyMaxHp = 60;
+        private string battleLog = "";
+        private bool showSkillPicker = false;
+        private bool showSwitchPicker = false;
+        private float fxTimer = 0f;
+
+        // UI references
+        private Font uiFont;
+        private Canvas rootCanvas;
+        private GameObject loginPanel, overworldPanel, battlePanel, modalPanel;
+        private InputField userInput, passInput, chatInput;
+        private Text loginStatusText, hudTitleText, hudGoldText, toastText, battleLogText, enemyInfoText, allyInfoText;
+        private RectTransform mapContainerRect, mapContentRect, playerActorRect;
+        private RawImage mapRawImage, playerRawImage, allyBattleImg, enemyBattleImg, fxBattleImg;
+        private Image enemyHpFill, allyHpFill;
+        private RectTransform modalBodyRect;
+        private Text modalTitleText;
+        private readonly List<GameObject> dynamicWorldMarkers = new List<GameObject>();
+        private string activeModal = "";
+
+        private static readonly Dictionary<int, int> ElementSkillSprites = new Dictionary<int, int>
+        {
+            { 0, 262 }, { 1, 265 }, { 2, 264 }, { 3, 266 }, { 4, 267 }, { 5, 268 }, { 6, 263 }
+        };
+
+        private IEnumerator Start()
+        {
+            Screen.orientation = ScreenOrientation.LandscapeLeft;
+            Application.targetFrameRate = 60;
+
+            loader = gameObject.AddComponent<GameDataLoader>();
+            supa = gameObject.AddComponent<SupabaseService>();
+            online = gameObject.AddComponent<OnlineRoomService>();
+            uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (uiFont == null) uiFont = Font.CreateDynamicFontFromOSFont("Arial", 20);
+
+            BuildUI();
+            loginStatusText.text = "Đang tải tài nguyên game...";
+
+            yield return loader.InitializeBaseData();
+            yield return loader.LoadTexture("tex/menu.png", t => { menuBgTex = t; });
+            yield return loader.LoadTexture("img/img_810.png", t => { itemSheetTex = t; });
+            yield return PixelRenderer.LoadSprite(loader, 0, s => playerSpr = s);
+            yield return PixelRenderer.LoadSprite(loader, 1, s => npcSpr = s);
+
+            if (menuBgTex != null && loginPanel != null)
+            {
+                var bg = loginPanel.transform.Find("MenuBg")?.GetComponent<RawImage>();
+                if (bg != null) bg.texture = menuBgTex;
+            }
+
+            // Sync latest Web Studio mods from Supabase
+            loginStatusText.text = "Đang đồng bộ dữ liệu từ Web Studio (Supabase)...";
+            yield return supa.FetchModsFromCloud((mods, err) =>
+            {
+                if (mods != null)
+                {
+                    loader.ApplyCloudMods(mods);
+                    loginStatusText.text = $"Đã đồng bộ ({loader.Pets.Count} Pet, {loader.Items.Count} Vật phẩm). Sẵn sàng!";
+                }
+                else
+                {
+                    loginStatusText.text = "Dùng dữ liệu gốc (chưa xuất bản mod lên Cloud). Sẵn sàng!";
+                }
+            });
+
+            ResetNewSave();
+            StartCoroutine(AnimLoop());
+            StartCoroutine(OnlinePresenceLoop());
+        }
+
+        private void ResetNewSave()
+        {
+            mapId = 0; playerX = 7; playerY = 7; gold = 1500; eggs = 1;
+            party.Clear();
+            party.Add(new PartySlot { petId = 0, level = 5, hp = 120, maxHp = 120, exp = 0 });
+            if (loader.Pets.Count > 4)
+                party.Add(new PartySlot { petId = 4, level = 5, hp = 135, maxHp = 135, exp = 0 });
+            inventory.Clear();
+            inventory.Add(new InventorySlot { itemId = 1, qty = 5 });
+            if (loader.Items.Count > 18)
+                inventory.Add(new InventorySlot { itemId = 19, qty = 3 });
+        }
+
+        private IEnumerator AnimLoop()
+        {
+            while (true)
+            {
+                animTick = (animTick + 1) % 1000;
+                if (playerSpr != null && playerRawImage != null)
+                {
+                    int off = direction == "down" ? 0 : direction == "up" ? 2 : 4;
+                    bool flip = direction == "right";
+                    playerRawImage.texture = PixelRenderer.RenderSpriteFrameTexture(playerSpr, off + (animTick % 2), flip, 64);
+                }
+                if (inBattle)
+                {
+                    if (enemyPetSpr != null && enemyBattleImg != null)
+                        enemyBattleImg.texture = PixelRenderer.RenderSpriteFrameTexture(enemyPetSpr, animTick % 4, false, 96);
+                    if (allyPetSpr != null && allyBattleImg != null)
+                        allyBattleImg.texture = PixelRenderer.RenderSpriteFrameTexture(allyPetSpr, animTick % 4, true, 96);
+                    if (fxTimer > 0f && fxSpr != null && fxBattleImg != null)
+                    {
+                        fxBattleImg.gameObject.SetActive(true);
+                        fxBattleImg.texture = PixelRenderer.RenderSpriteFrameTexture(fxSpr, animTick, false, 128);
+                    }
+                    else if (fxBattleImg != null)
+                    {
+                        fxBattleImg.gameObject.SetActive(false);
+                    }
+                }
+                yield return new WaitForSeconds(0.18f);
+            }
+        }
+
+        private IEnumerator OnlinePresenceLoop()
+        {
+            while (true)
+            {
+                yield return new WaitForSeconds(3f);
+                if (overworldPanel.activeSelf && supa.IsLoggedIn && !inBattle)
+                {
+                    yield return online.SyncPresenceAndFetch(supa, mapId, playerX, playerY, RefreshWorldMarkers);
+                    if (activeModal == "chat") RenderModalContent();
+                }
+            }
+        }
+
+        private void Update()
+        {
+            if (toastTimer > 0f)
+            {
+                toastTimer -= Time.deltaTime;
+                if (toastTimer <= 0f && toastText != null) toastText.transform.parent.gameObject.SetActive(false);
+            }
+            if (fxTimer > 0f) fxTimer -= Time.deltaTime;
+
+            if (!overworldPanel.activeSelf || inBattle || modalPanel.activeSelf) return;
+            if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) MovePlayer(0, -1, "up");
+            else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) MovePlayer(0, 1, "down");
+            else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) MovePlayer(-1, 0, "left");
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) MovePlayer(1, 0, "right");
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) InteractNearby();
+        }
+
+        private void ShowToast(string msg)
+        {
+            toastMsg = msg;
+            toastTimer = 2.4f;
+            if (toastText != null)
+            {
+                toastText.text = msg;
+                toastText.transform.parent.gameObject.SetActive(true);
+            }
+        }
+
+        private void EnterOverworld()
+        {
+            loginPanel.SetActive(false);
+            overworldPanel.SetActive(true);
+            battlePanel.SetActive(false);
+            StartCoroutine(LoadCurrentMap());
+        }
+
+        private IEnumerator LoadCurrentMap()
+        {
+            ShowToast($"Đang tải Khu vực #{mapId}...");
+            yield return PixelRenderer.BuildMapTexture(loader, mapId, (tex, w, h, ts) =>
+            {
+                mapW = w; mapH = h; tileSize = ts;
+                if (tex != null && mapRawImage != null)
+                {
+                    mapRawImage.texture = tex;
+                    float scale = 3.2f;
+                    mapContentRect.sizeDelta = new Vector2(w * ts * scale, h * ts * scale);
+                    UpdateCameraAndPlayerPos();
+                    RefreshWorldMarkers();
+                }
+            });
+            UpdateHud();
+        }
+
+        private void UpdateHud()
+        {
+            int titleIdx = 384 + mapId;
+            string mapName = (titleIdx >= 0 && titleIdx < loader.Chs.Count) ? loader.Chs[titleIdx] : $"Khu vực #{mapId}";
+            hudTitleText.text = $"{mapName} ({playerX},{playerY})";
+            hudGoldText.text = $"{gold}G · {(supa.IsLoggedIn ? "Online: " + supa.Username : "Offline")}";
+        }
+
+        private void UpdateCameraAndPlayerPos()
+        {
+            float scale = 3.2f;
+            float px = (playerX + 0.5f) * tileSize * scale;
+            float pyTop = (playerY + 1f) * tileSize * scale;
+            playerActorRect.anchoredPosition = new Vector2(px, -pyTop);
+
+            Vector2 viewSize = mapContainerRect.rect.size;
+            Vector2 contentSize = mapContentRect.sizeDelta;
+            float camX = Mathf.Clamp(px - viewSize.x * 0.5f, 0f, Mathf.Max(0f, contentSize.x - viewSize.x));
+            float camY = Mathf.Clamp(pyTop - viewSize.y * 0.5f, 0f, Mathf.Max(0f, contentSize.y - viewSize.y));
+            mapContentRect.anchoredPosition = new Vector2(-camX, camY);
+        }
+
+        private void RefreshWorldMarkers()
+        {
+            foreach (var go in dynamicWorldMarkers) Destroy(go);
+            dynamicWorldMarkers.Clear();
+            float scale = 3.2f;
+
+            foreach (var p in loader.Portals)
+            {
+                if (p.fromMapId != mapId) continue;
+                var m = CreateBadgeMarker(new Color(0.22f, 0.74f, 0.97f, 0.8f), "Cổng", new Vector2((p.x + 0.5f) * tileSize * scale, -(p.y + 0.5f) * tileSize * scale));
+                dynamicWorldMarkers.Add(m);
+            }
+            foreach (var n in loader.Npcs)
+            {
+                if (n.mapId != mapId) continue;
+                var m = CreateBadgeMarker(new Color(0.98f, 0.8f, 0.08f, 0.9f), n.name, new Vector2((n.x + 0.5f) * tileSize * scale, -(n.y + 0.5f) * tileSize * scale));
+                dynamicWorldMarkers.Add(m);
+            }
+            foreach (var rp in online.RemotePlayers)
+            {
+                if (rp.mapId != mapId) continue;
+                var m = CreateBadgeMarker(new Color(0.13f, 0.77f, 0.37f, 0.95f), rp.username, new Vector2((rp.x + 0.5f) * tileSize * scale, -(rp.y + 0.5f) * tileSize * scale));
+                dynamicWorldMarkers.Add(m);
+            }
+        }
+
+        private GameObject CreateBadgeMarker(Color col, string label, Vector2 pos)
+        {
+            var go = new GameObject("Marker_" + label);
+            go.transform.SetParent(mapContentRect, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(0, 1);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(36, 36);
+            rt.anchoredPosition = pos;
+            var img = go.AddComponent<Image>();
+            img.color = col;
+
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(go.transform, false);
+            var trt = txtGo.AddComponent<RectTransform>();
+            trt.anchoredPosition = new Vector2(0, 26);
+            trt.sizeDelta = new Vector2(140, 24);
+            var t = txtGo.AddComponent<Text>();
+            t.font = uiFont;
+            t.fontSize = 14;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.color = Color.white;
+            t.text = label;
+            return go;
+        }
+
+        private void MovePlayer(int dx, int dy, string dir)
+        {
+            direction = dir;
+            int nx = Mathf.Clamp(playerX + dx, 0, Math.Max(0, mapW - 1));
+            int ny = Mathf.Clamp(playerY + dy, 0, Math.Max(0, mapH - 1));
+
+            foreach (var p in loader.Portals)
+            {
+                if (p.fromMapId == mapId && p.x == nx && p.y == ny)
+                {
+                    mapId = p.toMapId; playerX = p.toX; playerY = p.toY;
+                    StartCoroutine(LoadCurrentMap());
+                    return;
+                }
+            }
+
+            bool moved = (nx != playerX || ny != playerY);
+            playerX = nx; playerY = ny;
+            UpdateCameraAndPlayerPos();
+            UpdateHud();
+
+            if (moved && UnityEngine.Random.value < 0.12f)
+            {
+                StartWildBattle();
+            }
+        }
+
+        private void InteractNearby()
+        {
+            foreach (var n in loader.Npcs)
+            {
+                if (n.mapId == mapId && Math.Abs(n.x - playerX) + Math.Abs(n.y - playerY) <= 1)
+                {
+                    ShowToast($"{n.name}: {n.dialog}");
+                    return;
+                }
+            }
+            ShowToast("Không có NPC ở gần.");
+        }
+
+        private void StartWildBattle()
+        {
+            if (loader.Pets.Count == 0 || party.Count == 0) return;
+            inBattle = true;
+            showSkillPicker = false;
+            showSwitchPicker = false;
+            enemyPet = loader.Pets[UnityEngine.Random.Range(0, Math.Min(loader.Pets.Count, 35))];
+            enemyLevel = UnityEngine.Random.Range(2, 7);
+            enemyMaxHp = Mathf.Max(45, Mathf.RoundToInt(enemyPet.hp * enemyLevel / 10f));
+            enemyHp = enemyMaxHp;
+            battleLog = $"{enemyPet.name} hoang dã (Lv.{enemyLevel}) xuất hiện!";
+
+            overworldPanel.SetActive(false);
+            battlePanel.SetActive(true);
+            RefreshBattleUI();
+
+            StartCoroutine(PixelRenderer.LoadSprite(loader, enemyPet.spriteId, s => enemyPetSpr = s));
+            var allyInfo = FindPet(party[0].petId);
+            if (allyInfo != null)
+                StartCoroutine(PixelRenderer.LoadSprite(loader, allyInfo.spriteId, s => allyPetSpr = s));
+        }
+
+        private PetData FindPet(int id) => loader.Pets.Find(p => p.id == id) ?? (loader.Pets.Count > 0 ? loader.Pets[0] : null);
+        private ItemData FindItem(int id) => loader.Items.Find(i => i.id == id);
+
+        private void RefreshBattleUI()
+        {
+            var allySlot = party[0];
+            var allyInfo = FindPet(allySlot.petId);
+            enemyInfoText.text = $"{enemyPet.name}  Lv.{enemyLevel}   ({enemyHp}/{enemyMaxHp})";
+            enemyHpFill.fillAmount = Mathf.Clamp01((float)enemyHp / Math.Max(1, enemyMaxHp));
+            allyInfoText.text = $"{allyInfo?.name ?? "Pet"}  Lv.{allySlot.level}   ({allySlot.hp}/{allySlot.maxHp})";
+            allyHpFill.fillAmount = Mathf.Clamp01((float)allySlot.hp / Math.Max(1, allySlot.maxHp));
+            battleLogText.text = battleLog;
+        }
+
+        private void CastAttackOrSkill(SkillData skill = null)
+        {
+            if (!inBattle) return;
+            var allySlot = party[0];
+            var allyInfo = FindPet(allySlot.petId);
+            int el = skill != null ? skill.element : (allyInfo?.element ?? 0);
+            int fxId = ElementSkillSprites.TryGetValue(el, out var sid) ? sid : 262;
+            StartCoroutine(PixelRenderer.LoadSprite(loader, fxId, s => { fxSpr = s; fxTimer = 0.7f; }));
+
+            int pwr = skill != null ? Math.Max(60, skill.power) : 75;
+            int atk = (allyInfo?.atk ?? 20) + allySlot.level * 3 + allySlot.bonusAtk;
+            int dmg = Mathf.Max(14, Mathf.RoundToInt(atk * pwr / 65f + UnityEngine.Random.Range(0, 10)));
+            enemyHp = Mathf.Max(0, enemyHp - dmg);
+
+            if (enemyHp == 0)
+            {
+                int rwGold = enemyLevel * 25;
+                int rwExp = enemyLevel * 35;
+                gold += rwGold;
+                allySlot.exp += rwExp;
+                bool lvUp = false;
+                while (allySlot.exp >= allySlot.level * 50)
+                {
+                    allySlot.exp -= allySlot.level * 50;
+                    allySlot.level++;
+                    allySlot.maxHp += 18;
+                    allySlot.hp = allySlot.maxHp;
+                    lvUp = true;
+                }
+                EndBattle(lvUp ? $"Thắng! +{rwGold}G · LÊN CẤP Lv.{allySlot.level}!" : $"Thắng {enemyPet.name}! +{rwGold}G, +{rwExp}EXP");
+                return;
+            }
+
+            int eDmg = Mathf.Max(4, enemyLevel * 3);
+            allySlot.hp = Mathf.Max(1, allySlot.hp - eDmg);
+            battleLog = $"{allyInfo?.name} dùng {(skill != null ? skill.name : "Tấn công")} gây {dmg} ST! Địch phản công {eDmg} ST.";
+            RefreshBattleUI();
+        }
+
+        private void TryCaptureEnemy()
+        {
+            var slot = inventory.Find(s => FindItem(s.itemId)?.category == "capture");
+            if (slot == null)
+            {
+                battleLog = "Hết cầu bắt sủng vật! Hãy mua thêm ở Shop.";
+                RefreshBattleUI();
+                return;
+            }
+            slot.qty--;
+            if (slot.qty <= 0) inventory.Remove(slot);
+
+            float chance = Mathf.Min(0.95f, 0.45f + (1f - (float)enemyHp / enemyMaxHp) * 0.5f);
+            if (UnityEngine.Random.value < chance)
+            {
+                party.Add(new PartySlot { petId = enemyPet.id, level = enemyLevel, hp = enemyMaxHp, maxHp = enemyMaxHp, exp = 0 });
+                EndBattle($"Thu phục thành công {enemyPet.name}!");
+            }
+            else
+            {
+                battleLog = $"Ném cầu nhưng {enemyPet.name} thoát ra!";
+                RefreshBattleUI();
+            }
+        }
+
+        private void UseHealInBattle()
+        {
+            var slot = inventory.Find(s => FindItem(s.itemId)?.category == "consumable");
+            if (slot == null)
+            {
+                battleLog = "Hết thuốc hồi máu!";
+                RefreshBattleUI();
+                return;
+            }
+            var item = FindItem(slot.itemId);
+            slot.qty--;
+            if (slot.qty <= 0) inventory.Remove(slot);
+            int heal = Mathf.Max(30, (item?.power ?? 20) * 2);
+            party[0].hp = Mathf.Min(party[0].maxHp, party[0].hp + heal);
+            battleLog = $"Dùng {item?.name}, hồi {heal} HP!";
+            RefreshBattleUI();
+        }
+
+        private void EndBattle(string msg)
+        {
+            inBattle = false;
+            battlePanel.SetActive(false);
+            overworldPanel.SetActive(true);
+            UpdateHud();
+            ShowToast(msg);
+            SaveToCloudIfLoggedIn();
+        }
+
+        private void SaveToCloudIfLoggedIn()
+        {
+            if (!supa.IsLoggedIn) return;
+            var saveDict = SerializeSave();
+            StartCoroutine(supa.SavePlayerProgress(saveDict, ok =>
+            {
+                if (ok) ShowToast("Đã lưu tiến trình lên Cloud!");
+            }));
+        }
+
+        private Dictionary<string, object> SerializeSave()
+        {
+            var pList = new List<object>();
+            foreach (var p in party)
+                pList.Add(new Dictionary<string, object> {
+                    { "petId", p.petId }, { "level", p.level }, { "hp", p.hp }, { "maxHp", p.maxHp }, { "exp", p.exp }, { "bonusAtk", p.bonusAtk }
+                });
+            var iList = new List<object>();
+            foreach (var it in inventory)
+                iList.Add(new Dictionary<string, object> { { "itemId", it.itemId }, { "qty", it.qty } });
+
+            return new Dictionary<string, object>
+            {
+                { "mapId", mapId }, { "x", playerX }, { "y", playerY }, { "gold", gold }, { "eggs", eggs },
+                { "party", pList }, { "inventory", iList }
+            };
+        }
+
+        private void ApplySave(Dictionary<string, object> d)
+        {
+            if (d == null) return;
+            mapId = GameDataLoader.GetInt(d, "mapId", 0);
+            playerX = GameDataLoader.GetInt(d, "x", 7);
+            playerY = GameDataLoader.GetInt(d, "y", 7);
+            gold = GameDataLoader.GetInt(d, "gold", 1500);
+            eggs = GameDataLoader.GetInt(d, "eggs", 1);
+            if (d.TryGetValue("party", out var po) && po is List<object> pl && pl.Count > 0)
+            {
+                party.Clear();
+                foreach (Dictionary<string, object> ps in pl)
+                    party.Add(new PartySlot
+                    {
+                        petId = GameDataLoader.GetInt(ps, "petId"),
+                        level = GameDataLoader.GetInt(ps, "level", 5),
+                        hp = GameDataLoader.GetInt(ps, "hp", 100),
+                        maxHp = GameDataLoader.GetInt(ps, "maxHp", 100),
+                        exp = GameDataLoader.GetInt(ps, "exp"),
+                        bonusAtk = GameDataLoader.GetInt(ps, "bonusAtk")
+                    });
+            }
+            if (d.TryGetValue("inventory", out var io) && io is List<object> il)
+            {
+                inventory.Clear();
+                foreach (Dictionary<string, object> islot in il)
+                    inventory.Add(new InventorySlot { itemId = GameDataLoader.GetInt(islot, "itemId"), qty = GameDataLoader.GetInt(islot, "qty", 1) });
+            }
+        }
+
+        private void OpenModal(string kind)
+        {
+            activeModal = kind;
+            modalPanel.SetActive(true);
+            RenderModalContent();
+        }
+
+        private void RenderModalContent()
+        {
+            foreach (Transform c in modalBodyRect) Destroy(c.gameObject);
+            if (activeModal == "bag")
+            {
+                modalTitleText.text = $"Đội hình ({party.Count}) & Túi đồ ({inventory.Count})";
+                for (int i = 0; i < party.Count; i++)
+                {
+                    int idx = i;
+                    var p = party[i];
+                    var info = FindPet(p.petId);
+                    AddModalRow($"{info?.name} (Lv.{p.level}) — HP {p.hp}/{p.maxHp}", idx == 0 ? "Đang ra" : "Đổi ra", () =>
+                    {
+                        if (idx == 0) return;
+                        var chosen = party[idx]; party.RemoveAt(idx); party.Insert(0, chosen);
+                        RenderModalContent();
+                    }, idx > 0);
+                }
+                foreach (var slot in new List<InventorySlot>(inventory))
+                {
+                    var it = FindItem(slot.itemId);
+                    if (it == null) continue;
+                    AddModalRow($"{it.name} (x{slot.qty})", it.category == "consumable" ? "Dùng" : "", () =>
+                    {
+                        if (it.category != "consumable") return;
+                        party[0].hp = Mathf.Min(party[0].maxHp, party[0].hp + Math.Max(30, it.power * 2));
+                        slot.qty--; if (slot.qty <= 0) inventory.Remove(slot);
+                        RenderModalContent();
+                    }, it.category == "consumable");
+                }
+            }
+            else if (activeModal == "upgrade")
+            {
+                modalTitleText.text = $"Nâng cấp & Tiến hóa ({gold}G)";
+                var p = party[0]; var info = FindPet(p.petId);
+                AddModalRow($"{info?.name} Lv.{p.level} · HP {p.maxHp} · Bonus ATK +{p.bonusAtk}", "+15 HP (150G)", () =>
+                {
+                    if (gold < 150) { ShowToast("Không đủ Vàng!"); return; }
+                    gold -= 150; p.maxHp += 15; p.hp += 15; RenderModalContent(); UpdateHud();
+                }, true);
+                AddModalRow("Cường hóa Tấn công", "+5 ATK (200G)", () =>
+                {
+                    if (gold < 200) { ShowToast("Không đủ Vàng!"); return; }
+                    gold -= 200; p.bonusAtk += 5; RenderModalContent(); UpdateHud();
+                }, true);
+                var nextEvo = loader.Pets.Find(x => x.id > p.petId && x.element == (info?.element ?? 0));
+                if (nextEvo != null)
+                {
+                    AddModalRow($"Tiến hóa → {nextEvo.name}", "Tiến hóa (500G)", () =>
+                    {
+                        if (gold < 500) { ShowToast("Cần 500G!"); return; }
+                        gold -= 500; p.petId = nextEvo.id; p.maxHp += 45; p.hp = p.maxHp; p.bonusAtk += 8;
+                        ShowToast($"Tiến hóa thành {nextEvo.name}!");
+                        RenderModalContent(); UpdateHud();
+                    }, true);
+                }
+                AddModalRow($"Trứng Sủng Vật (Có: {eggs})", "Ấp Trứng", () =>
+                {
+                    if (eggs <= 0) { ShowToast("Hết trứng!"); return; }
+                    eggs--;
+                    var hatched = loader.Pets[UnityEngine.Random.Range(0, Math.Min(loader.Pets.Count, 40))];
+                    party.Add(new PartySlot { petId = hatched.id, level = 3, hp = hatched.hp, maxHp = hatched.hp });
+                    ShowToast($"Nở ra {hatched.name}!");
+                    RenderModalContent();
+                }, true);
+            }
+            else if (activeModal == "shop")
+            {
+                modalTitleText.text = $"Cửa hàng ({gold}G)";
+                foreach (var it in loader.Items)
+                {
+                    if (it.category != "consumable" && it.category != "capture") continue;
+                    AddModalRow($"{it.name} — {it.price}G", "Mua", () =>
+                    {
+                        if (gold < it.price) { ShowToast("Không đủ Vàng!"); return; }
+                        gold -= it.price;
+                        var ex = inventory.Find(s => s.itemId == it.id);
+                        if (ex != null) ex.qty++; else inventory.Add(new InventorySlot { itemId = it.id, qty = 1 });
+                        ShowToast($"Đã mua {it.name}!");
+                        RenderModalContent(); UpdateHud();
+                    }, true);
+                }
+            }
+            else if (activeModal == "chat")
+            {
+                modalTitleText.text = $"Online Map #{mapId} ({online.RemotePlayers.Count + 1} người)";
+                foreach (var msg in online.ChatMessages)
+                    AddModalRow($"{msg.username}: {msg.message}", "", null, false);
+                var row = new GameObject("ChatInputRow");
+                row.transform.SetParent(modalBodyRect, false);
+                row.AddComponent<LayoutElement>().preferredHeight = 46;
+                var hlg = row.AddComponent<HorizontalLayoutGroup>();
+                hlg.spacing = 8;
+                chatInput = CreateInput(row.transform, "Nhập tin nhắn...", false);
+                chatInput.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
+                CreateBtn(row.transform, "Gửi", new Color(0.98f, 0.45f, 0.09f, 1f), () =>
+                {
+                    if (!supa.IsLoggedIn) { ShowToast("Cần đăng nhập để Chat!"); return; }
+                    StartCoroutine(online.SendChatMessage(supa, chatInput.text, () =>
+                    {
+                        chatInput.text = "";
+                        StartCoroutine(online.SyncPresenceAndFetch(supa, mapId, playerX, playerY, RenderModalContent));
+                    }));
+                }).gameObject.AddComponent<LayoutElement>().preferredWidth = 100;
+            }
+        }
+
+        private void AddModalRow(string text, string btnLabel, Action onClick, bool showBtn)
+        {
+            var row = new GameObject("Row");
+            row.transform.SetParent(modalBodyRect, false);
+            row.AddComponent<LayoutElement>().preferredHeight = 44;
+            row.AddComponent<Image>().color = new Color(0.15f, 0.2f, 0.29f, 1f);
+            var hlg = row.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(12, 12, 6, 6);
+            hlg.spacing = 8;
+
+            var tGo = new GameObject("Text");
+            tGo.transform.SetParent(row.transform, false);
+            tGo.AddComponent<LayoutElement>().flexibleWidth = 1;
+            var t = tGo.AddComponent<Text>();
+            t.font = uiFont; t.fontSize = 16; t.color = Color.white; t.alignment = TextAnchor.MiddleLeft;
+            t.text = text;
+
+            if (showBtn)
+            {
+                var b = CreateBtn(row.transform, btnLabel, new Color(0.98f, 0.45f, 0.09f, 1f), onClick);
+                b.gameObject.AddComponent<LayoutElement>().preferredWidth = 140;
+            }
+        }
+
+        // ==================== PROCEDURAL LANDSCAPE UI ====================
+        private void BuildUI()
+        {
+            if (FindAnyObjectByType<EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.AddComponent<EventSystem>();
+                var inputModType = Type.GetType("UnityEngine.InputSystem.UI.InputSystemUIInputModule, Unity.InputSystem");
+                if (inputModType != null) es.AddComponent(inputModType);
+                else es.AddComponent<StandaloneInputModule>();
+            }
+
+            var cGo = new GameObject("VQSV_Canvas");
+            rootCanvas = cGo.AddComponent<Canvas>();
+            rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = cGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.matchWidthOrHeight = 0.5f;
+            cGo.AddComponent<GraphicRaycaster>();
+
+            BuildLoginPanel(cGo.transform);
+            BuildOverworldPanel(cGo.transform);
+            BuildBattlePanel(cGo.transform);
+            BuildModalPanel(cGo.transform);
+
+            // Toast banner
+            var tBox = CreatePanel(cGo.transform, "Toast", new Vector2(0.25f, 0.86f), new Vector2(0.75f, 0.94f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
+            toastText = CreateText(tBox.transform, "", 18, Color.yellow, TextAnchor.MiddleCenter);
+            tBox.SetActive(false);
+
+            loginPanel.SetActive(true);
+            overworldPanel.SetActive(false);
+            battlePanel.SetActive(false);
+            modalPanel.SetActive(false);
+        }
+
+        private void BuildLoginPanel(Transform parent)
+        {
+            loginPanel = CreatePanel(parent, "LoginPanel", Vector2.zero, Vector2.one, new Color(0.06f, 0.09f, 0.16f, 1f));
+            var bgGo = new GameObject("MenuBg");
+            bgGo.transform.SetParent(loginPanel.transform, false);
+            var bgrt = bgGo.AddComponent<RectTransform>();
+            bgrt.anchorMin = Vector2.zero; bgrt.anchorMax = Vector2.one;
+            bgrt.offsetMin = Vector2.zero; bgrt.offsetMax = Vector2.zero;
+            var raw = bgGo.AddComponent<RawImage>();
+            raw.color = new Color(1, 1, 1, 0.4f);
+
+            var card = CreatePanel(loginPanel.transform, "AuthCard", new Vector2(0.28f, 0.14f), new Vector2(0.72f, 0.86f), new Color(0.08f, 0.12f, 0.22f, 0.94f));
+            var vlg = card.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(28, 28, 24, 24);
+            vlg.spacing = 14;
+
+            CreateText(card.transform, "VƯƠNG QUỐC SỦNG VẬT - ANDROID ONLINE", 22, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleCenter)
+                .gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
+            loginStatusText = CreateText(card.transform, "Đang khởi tạo...", 15, Color.cyan, TextAnchor.MiddleCenter);
+            loginStatusText.gameObject.AddComponent<LayoutElement>().preferredHeight = 32;
+
+            userInput = CreateInput(card.transform, "Tên tài khoản (vd: anhhung01)", false);
+            userInput.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
+            passInput = CreateInput(card.transform, "Mật khẩu (tối thiểu 6 ký tự)", true);
+            passInput.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
+
+            var btnRow = new GameObject("AuthBtns");
+            btnRow.transform.SetParent(card.transform, false);
+            btnRow.AddComponent<LayoutElement>().preferredHeight = 52;
+            var hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 12;
+
+            CreateBtn(btnRow.transform, "Đăng nhập", new Color(0.98f, 0.45f, 0.09f, 1f), () =>
+            {
+                loginStatusText.text = "Đang đăng nhập...";
+                StartCoroutine(supa.SignIn(userInput.text, passInput.text, (ok, msg) =>
+                {
+                    loginStatusText.text = msg;
+                    if (ok)
+                    {
+                        StartCoroutine(supa.LoadPlayerSave(save =>
+                        {
+                            ApplySave(save);
+                            EnterOverworld();
+                        }));
+                    }
+                }));
+            });
+            CreateBtn(btnRow.transform, "Đăng ký", new Color(0.2f, 0.4f, 0.75f, 1f), () =>
+            {
+                loginStatusText.text = "Đang tạo tài khoản...";
+                StartCoroutine(supa.SignUp(userInput.text, passInput.text, (ok, msg) =>
+                {
+                    loginStatusText.text = msg;
+                    if (ok)
+                    {
+                        SaveToCloudIfLoggedIn();
+                        EnterOverworld();
+                    }
+                }));
+            });
+
+            CreateBtn(card.transform, "Chơi ngay (Chế độ Khách / Offline)", new Color(0.22f, 0.28f, 0.38f, 1f), EnterOverworld)
+                .gameObject.AddComponent<LayoutElement>().preferredHeight = 46;
+        }
+
+        private void BuildOverworldPanel(Transform parent)
+        {
+            overworldPanel = CreatePanel(parent, "OverworldPanel", Vector2.zero, Vector2.one, new Color(0.03f, 0.05f, 0.09f, 1f));
+
+            // Map Viewport (Full Screen)
+            var vp = CreatePanel(overworldPanel.transform, "MapViewport", Vector2.zero, Vector2.one, Color.black);
+            vp.AddComponent<RectMask2D>();
+            mapContainerRect = vp.GetComponent<RectTransform>();
+
+            var contentGo = new GameObject("MapContent");
+            contentGo.transform.SetParent(vp.transform, false);
+            mapContentRect = contentGo.AddComponent<RectTransform>();
+            mapContentRect.anchorMin = new Vector2(0, 1);
+            mapContentRect.anchorMax = new Vector2(0, 1);
+            mapContentRect.pivot = new Vector2(0, 1);
+            mapRawImage = contentGo.AddComponent<RawImage>();
+
+            // Player Sprite Actor
+            var pGo = new GameObject("PlayerActor");
+            pGo.transform.SetParent(contentGo.transform, false);
+            playerActorRect = pGo.AddComponent<RectTransform>();
+            playerActorRect.anchorMin = new Vector2(0, 1);
+            playerActorRect.anchorMax = new Vector2(0, 1);
+            playerActorRect.pivot = new Vector2(0.5f, 0f);
+            playerActorRect.sizeDelta = new Vector2(84, 84);
+            playerRawImage = pGo.AddComponent<RawImage>();
+
+            // Top HUD Bar
+            var hud = CreatePanel(overworldPanel.transform, "TopHUD", new Vector2(0, 0.91f), new Vector2(1, 1), new Color(0.06f, 0.09f, 0.16f, 0.85f));
+            hudTitleText = CreateText(hud.transform, "Khu vực #0", 18, Color.white, TextAnchor.MiddleLeft);
+            hudTitleText.rectTransform.offsetMin = new Vector2(20, 0);
+            hudGoldText = CreateText(hud.transform, "1500G", 18, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleRight);
+            hudGoldText.rectTransform.offsetMax = new Vector2(-20, 0);
+
+            // LEFT TOUCH D-PAD (Hold to move!)
+            var dpad = CreatePanel(overworldPanel.transform, "LeftDPad", new Vector2(0.02f, 0.04f), new Vector2(0.24f, 0.44f), new Color(0, 0, 0, 0));
+            AddHoldDirBtn(dpad.transform, "▲", new Vector2(0.33f, 0.66f), new Vector2(0.67f, 1f), () => MovePlayer(0, -1, "up"));
+            AddHoldDirBtn(dpad.transform, "▼", new Vector2(0.33f, 0f), new Vector2(0.67f, 0.34f), () => MovePlayer(0, 1, "down"));
+            AddHoldDirBtn(dpad.transform, "◀", new Vector2(0f, 0.33f), new Vector2(0.34f, 0.67f), () => MovePlayer(-1, 0, "left"));
+            AddHoldDirBtn(dpad.transform, "▶", new Vector2(0.66f, 0.33f), new Vector2(1f, 0.67f), () => MovePlayer(1, 0, "right"));
+
+            // RIGHT TOUCH ACTION PAD
+            var rpad = CreatePanel(overworldPanel.transform, "RightActionPad", new Vector2(0.68f, 0.04f), new Vector2(0.98f, 0.44f), new Color(0, 0, 0, 0));
+            AddAnchoredBtn(rpad.transform, "OK", new Vector2(0.66f, 0.52f), new Vector2(1f, 1f), new Color(0.98f, 0.45f, 0.09f, 0.9f), InteractNearby);
+            AddAnchoredBtn(rpad.transform, "Gặp Quái", new Vector2(0.32f, 0.52f), new Vector2(0.64f, 1f), new Color(0.86f, 0.15f, 0.15f, 0.9f), StartWildBattle);
+            AddAnchoredBtn(rpad.transform, "Túi đồ", new Vector2(0f, 0.52f), new Vector2(0.3f, 1f), new Color(0.15f, 0.25f, 0.38f, 0.9f), () => OpenModal("bag"));
+            AddAnchoredBtn(rpad.transform, "Nâng cấp", new Vector2(0f, 0f), new Vector2(0.32f, 0.46f), new Color(0.49f, 0.23f, 0.93f, 0.9f), () => OpenModal("upgrade"));
+            AddAnchoredBtn(rpad.transform, "Shop", new Vector2(0.34f, 0f), new Vector2(0.65f, 0.46f), new Color(0.85f, 0.55f, 0.06f, 0.9f), () => OpenModal("shop"));
+            AddAnchoredBtn(rpad.transform, "Chat", new Vector2(0.67f, 0f), new Vector2(1f, 0.46f), new Color(0.08f, 0.55f, 0.45f, 0.9f), () => OpenModal("chat"));
+        }
+
+        private void BuildBattlePanel(Transform parent)
+        {
+            battlePanel = CreatePanel(parent, "BattlePanel", Vector2.zero, Vector2.one, new Color(0.07f, 0.14f, 0.24f, 1f));
+
+            // Left/Center Battle Stage
+            enemyInfoText = CreateText(battlePanel.transform, "Enemy", 20, Color.white, TextAnchor.UpperRight);
+            enemyInfoText.rectTransform.anchorMin = new Vector2(0.35f, 0.85f);
+            enemyInfoText.rectTransform.anchorMax = new Vector2(0.65f, 0.96f);
+            var eBarBg = CreatePanel(battlePanel.transform, "EnemyHPBg", new Vector2(0.35f, 0.81f), new Vector2(0.65f, 0.84f), new Color(0.2f, 0.25f, 0.33f, 1f));
+            var eFill = CreatePanel(eBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.94f, 0.27f, 0.27f, 1f));
+            enemyHpFill = eFill.GetComponent<Image>();
+
+            allyInfoText = CreateText(battlePanel.transform, "Ally", 20, new Color(0.52f, 0.94f, 0.67f, 1f), TextAnchor.LowerLeft);
+            allyInfoText.rectTransform.anchorMin = new Vector2(0.04f, 0.2f);
+            allyInfoText.rectTransform.anchorMax = new Vector2(0.45f, 0.3f);
+            var aBarBg = CreatePanel(battlePanel.transform, "AllyHPBg", new Vector2(0.04f, 0.16f), new Vector2(0.34f, 0.19f), new Color(0.2f, 0.25f, 0.33f, 1f));
+            var aFill = CreatePanel(aBarBg.transform, "Fill", Vector2.zero, Vector2.one, new Color(0.13f, 0.77f, 0.37f, 1f));
+            allyHpFill = aFill.GetComponent<Image>();
+
+            var allyGo = new GameObject("AllySprite");
+            allyGo.transform.SetParent(battlePanel.transform, false);
+            var art = allyGo.AddComponent<RectTransform>();
+            art.anchorMin = new Vector2(0.08f, 0.32f); art.anchorMax = new Vector2(0.30f, 0.72f);
+            art.offsetMin = Vector2.zero; art.offsetMax = Vector2.zero;
+            allyBattleImg = allyGo.AddComponent<RawImage>();
+
+            var enGo = new GameObject("EnemySprite");
+            enGo.transform.SetParent(battlePanel.transform, false);
+            var ert = enGo.AddComponent<RectTransform>();
+            ert.anchorMin = new Vector2(0.40f, 0.38f); ert.anchorMax = new Vector2(0.62f, 0.78f);
+            ert.offsetMin = Vector2.zero; ert.offsetMax = Vector2.zero;
+            enemyBattleImg = enGo.AddComponent<RawImage>();
+
+            var fxGo = new GameObject("FxSprite");
+            fxGo.transform.SetParent(battlePanel.transform, false);
+            var frt = fxGo.AddComponent<RectTransform>();
+            frt.anchorMin = new Vector2(0.38f, 0.36f); frt.anchorMax = new Vector2(0.64f, 0.80f);
+            frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
+            fxBattleImg = fxGo.AddComponent<RawImage>();
+            fxGo.SetActive(false);
+
+            // Right Battle Controls
+            var side = CreatePanel(battlePanel.transform, "BattleSide", new Vector2(0.67f, 0.05f), new Vector2(0.97f, 0.95f), new Color(0.06f, 0.09f, 0.16f, 0.92f));
+            var logBox = CreatePanel(side.transform, "Log", new Vector2(0.05f, 0.7f), new Vector2(0.95f, 0.96f), new Color(0.12f, 0.16f, 0.25f, 1f));
+            battleLogText = CreateText(logBox.transform, "", 16, Color.white, TextAnchor.UpperLeft);
+            battleLogText.rectTransform.offsetMin = new Vector2(10, 10); battleLogText.rectTransform.offsetMax = new Vector2(-10, -10);
+
+            AddAnchoredBtn(side.transform, "Tấn công", new Vector2(0.05f, 0.48f), new Vector2(0.48f, 0.66f), new Color(0.98f, 0.45f, 0.09f, 1f), () => CastAttackOrSkill(null));
+            AddAnchoredBtn(side.transform, "Kỹ năng", new Vector2(0.52f, 0.48f), new Vector2(0.95f, 0.66f), new Color(0.49f, 0.23f, 0.93f, 1f), () =>
+            {
+                var info = FindPet(party[0].petId);
+                var sk = loader.Skills.Find(s => s.element == (info?.element ?? 0) && s.power > 0);
+                CastAttackOrSkill(sk);
+            });
+            AddAnchoredBtn(side.transform, "Bắt Pet", new Vector2(0.05f, 0.26f), new Vector2(0.48f, 0.44f), new Color(0.15f, 0.55f, 0.85f, 1f), TryCaptureEnemy);
+            AddAnchoredBtn(side.transform, "Dùng Thuốc", new Vector2(0.52f, 0.26f), new Vector2(0.95f, 0.44f), new Color(0.13f, 0.65f, 0.37f, 1f), UseHealInBattle);
+            AddAnchoredBtn(side.transform, "Chạy trốn", new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.21f), new Color(0.75f, 0.2f, 0.2f, 1f), () => EndBattle("Đã chạy thoát."));
+        }
+
+        private void BuildModalPanel(Transform parent)
+        {
+            modalPanel = CreatePanel(parent, "ModalPanel", new Vector2(0.12f, 0.1f), new Vector2(0.88f, 0.9f), new Color(0.06f, 0.09f, 0.16f, 0.98f));
+            modalTitleText = CreateText(modalPanel.transform, "Menu", 20, new Color(0.99f, 0.88f, 0.28f, 1f), TextAnchor.MiddleLeft);
+            modalTitleText.rectTransform.anchorMin = new Vector2(0.03f, 0.86f);
+            modalTitleText.rectTransform.anchorMax = new Vector2(0.8f, 0.98f);
+            AddAnchoredBtn(modalPanel.transform, "Đóng", new Vector2(0.84f, 0.87f), new Vector2(0.97f, 0.97f), new Color(0.3f, 0.35f, 0.45f, 1f), () =>
+            {
+                activeModal = "";
+                modalPanel.SetActive(false);
+            });
+
+            var scrollGo = CreatePanel(modalPanel.transform, "Scroll", new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.84f), new Color(0.09f, 0.13f, 0.22f, 1f));
+            scrollGo.AddComponent<RectMask2D>();
+            var sr = scrollGo.AddComponent<ScrollRect>();
+            sr.horizontal = false;
+
+            var content = new GameObject("Content");
+            content.transform.SetParent(scrollGo.transform, false);
+            modalBodyRect = content.AddComponent<RectTransform>();
+            modalBodyRect.anchorMin = new Vector2(0, 1); modalBodyRect.anchorMax = new Vector2(1, 1);
+            modalBodyRect.pivot = new Vector2(0.5f, 1f);
+            modalBodyRect.offsetMin = Vector2.zero; modalBodyRect.offsetMax = Vector2.zero;
+            var vlg = content.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(8, 8, 8, 8);
+            vlg.spacing = 6;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+            content.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            sr.content = modalBodyRect;
+        }
+
+        private GameObject CreatePanel(Transform parent, string name, Vector2 min, Vector2 max, Color col)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = min; rt.anchorMax = max;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var img = go.AddComponent<Image>();
+            img.color = col;
+            return go;
+        }
+
+        private Text CreateText(Transform parent, string txt, int size, Color col, TextAnchor align)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var t = go.AddComponent<Text>();
+            t.font = uiFont; t.fontSize = size; t.color = col; t.alignment = align; t.text = txt;
+            return t;
+        }
+
+        private Button CreateBtn(Transform parent, string label, Color col, Action onClick)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<Image>().color = col;
+            var btn = go.AddComponent<Button>();
+            if (onClick != null) btn.onClick.AddListener(() => onClick());
+            CreateText(go.transform, label, 16, Color.white, TextAnchor.MiddleCenter);
+            return btn;
+        }
+
+        private void AddAnchoredBtn(Transform parent, string label, Vector2 min, Vector2 max, Color col, Action onClick)
+        {
+            var b = CreateBtn(parent, label, col, onClick);
+            var rt = b.GetComponent<RectTransform>();
+            rt.anchorMin = min; rt.anchorMax = max;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+        }
+
+        private void AddHoldDirBtn(Transform parent, string label, Vector2 min, Vector2 max, Action onStep)
+        {
+            var go = new GameObject("Dir_" + label);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = min; rt.anchorMax = max;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            go.AddComponent<Image>().color = new Color(0.15f, 0.22f, 0.34f, 0.78f);
+            var hold = go.AddComponent<TouchHoldButton>();
+            hold.onStep = onStep;
+            CreateText(go.transform, label, 22, Color.white, TextAnchor.MiddleCenter);
+        }
+
+        private InputField CreateInput(Transform parent, string placeholder, bool password)
+        {
+            var go = new GameObject("Input");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<Image>().color = new Color(0.12f, 0.17f, 0.27f, 1f);
+            var inp = go.AddComponent<InputField>();
+            if (password) inp.contentType = InputField.ContentType.Password;
+            var ph = CreateText(go.transform, placeholder, 16, new Color(0.6f, 0.67f, 0.78f, 1f), TextAnchor.MiddleLeft);
+            ph.rectTransform.offsetMin = new Vector2(12, 0);
+            var tx = CreateText(go.transform, "", 16, Color.white, TextAnchor.MiddleLeft);
+            tx.rectTransform.offsetMin = new Vector2(12, 0);
+            tx.supportRichText = false;
+            inp.placeholder = ph;
+            inp.textComponent = tx;
+            return inp;
+        }
+    }
+}

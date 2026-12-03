@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, RotateCcw, Upload } from 'lucide-react';
+import { CloudDownload, CloudUpload, Download, RotateCcw, Upload } from 'lucide-react';
 import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
+import { fetchModsFromCloud, publishModsToCloud } from '../services/supabaseClient';
 import { createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
@@ -102,6 +103,38 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
       {recovery !== null && <button className="btn btn-secondary" onClick={() => download(recovery, 'vqsv-save-recovery.json')}>
         <Download size={18} /> Tải bản sao save cần phục hồi
       </button>}
+    </section>
+    <section className="panel studio-card">
+      <h2>Đồng bộ Cloud (Supabase → Android)</h2>
+      <p className="muted">Xuất bản dữ liệu Pet, Vật phẩm, Map, NPC từ Web lên Supabase để bản Android Unity tự động tải về.</p>
+      <div className="sheet-actions">
+        <button className="btn btn-primary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            await publishModsToCloud(mods);
+            setMessage('Đã xuất bản dữ liệu lên Supabase thành công!');
+          } catch (e) {
+            setMessage(e instanceof Error ? e.message : 'Lỗi xuất bản lên Supabase.');
+          } finally {
+            setBusy(false);
+          }
+        }}><CloudUpload size={18} /> Xuất bản lên Cloud</button>
+        <button className="btn btn-secondary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            const cloud = await fetchModsFromCloud();
+            if (!cloud) throw new Error('Chưa có dữ liệu mod nào trên Cloud.');
+            const next = normalizeStudioMods(cloud, gameDb);
+            const checked = replacePetCatalog(mods, next, playerSave, gameDb.db[0].length);
+            onUpdateMods(checked);
+            setMessage('Đã tải dữ liệu mới nhất từ Supabase!');
+          } catch (e) {
+            setMessage(e instanceof Error ? e.message : 'Lỗi tải dữ liệu từ Supabase.');
+          } finally {
+            setBusy(false);
+          }
+        }}><CloudDownload size={18} /> Tải từ Cloud</button>
+      </div>
     </section>
     <section className="panel studio-card">
       <h2>Dữ liệu hiện tại</h2>

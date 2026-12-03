@@ -9,3 +9,15 @@ web/dist/
 tools/cfr.jar
 raw_unpacked/
 extracted/
+
+# Unity generated folders
+VQSV_Mobile/Library/
+VQSV_Mobile/Temp/
+VQSV_Mobile/Logs/
+VQSV_Mobile/UserSettings/
+VQSV_Mobile/obj/
+VQSV_Mobile/*.csproj
+VQSV_Mobile/*.sln
+VQSV_Mobile/*.slnx
+VQSV_Mobile/.vsconfig
+
