@@ -2,6 +2,7 @@ import type { BattlePose, CustomPet, StudioModState } from '../types/game.ts';
 import { battleFrameIds } from './battleAnimation.ts';
 import { skillArtworkIds } from './skillArtwork.ts';
 import { removeCheckerboard } from './checkerboard.ts';
+import { removeMagentaBackground } from './magentaBackground.ts';
 
 export type StudioImages = StudioModState['customAssets'];
 export type PetArtworkSlot = 'portrait' | 'battle' | { pose: BattlePose; index: number };
@@ -78,7 +79,7 @@ export async function decodeArtwork(url: string): Promise<HTMLImageElement | nul
   }
 }
 
-export async function cleanCheckerboardArtwork(url: string): Promise<string | undefined> {
+export async function cleanArtworkBackground(url: string, background: 'checkerboard' | 'magenta'): Promise<string | undefined> {
   const image = await decodeArtwork(url);
   if (!image) throw new Error('Không mở được ảnh.');
   const canvas = document.createElement('canvas');
@@ -88,6 +89,11 @@ export async function cleanCheckerboardArtwork(url: string): Promise<string | un
   if (!ctx) throw new Error('Trình duyệt không đọc được pixel ảnh.');
   ctx.drawImage(image, 0, 0);
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  if (background === 'magenta') {
+    if (!removeMagentaBackground(frame)) return;
+    ctx.putImageData(frame, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
   const cleaned = removeCheckerboard(frame);
   if (!cleaned) return;
   frame.data.set(cleaned.data);

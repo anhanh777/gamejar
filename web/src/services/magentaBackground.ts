@@ -1,0 +1,69 @@
+const KEY_RANGE = 48;
+const BACKGROUND_RANGE = 28;
+const EDGE_RANGE = 90;
+const OPAQUE = 250;
+
+export function removeMagentaBackground(
+  { data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>,
+): boolean {
+  if (width < 3 || height < 3) return false;
+
+  // Estimate the matte from the border to tolerate small shifts in exported colors.
+  const key = [0, 0, 0];
+  let samples = 0;
+  function sampleBorder(x: number, y: number) {
+    const i = (y * width + x) * 4;
+    if (data[i + 3] < OPAQUE || Math.max(255 - data[i], data[i + 1], 255 - data[i + 2]) > KEY_RANGE) return;
+    for (let channel = 0; channel < 3; channel++) key[channel] += data[i + channel];
+    samples++;
+  }
+  for (let x = 0; x < width; x++) {
+    sampleBorder(x, 0);
+    sampleBorder(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    sampleBorder(0, y);
+    sampleBorder(width - 1, y);
+  }
+  if (samples < (2 * (width + height) - 4) * .65) return false;
+  for (let channel = 0; channel < 3; channel++) key[channel] /= samples;
+
+  const distance = (i: number) => Math.max(
+    Math.abs(data[i] - key[0]), Math.abs(data[i + 1] - key[1]), Math.abs(data[i + 2] - key[2]),
+  );
+  const removed = new Uint8Array(width * height);
+  let hasSubject = false;
+  for (let pixel = 0; pixel < removed.length; pixel++) {
+    const i = pixel * 4;
+    if (data[i + 3] >= OPAQUE && distance(i) <= BACKGROUND_RANGE) removed[pixel] = 1;
+    else if (data[i + 3] >= 128 && distance(i) >= EDGE_RANGE) hasSubject = true;
+  }
+  if (!hasSubject) return false;
+
+  for (let pixel = 0; pixel < removed.length; pixel++) {
+    const i = pixel * 4;
+    if (removed[pixel]) {
+      data[i + 3] = 0;
+      continue;
+    }
+    if (data[i + 3] < OPAQUE) continue;
+    const delta = distance(i);
+    if (delta >= EDGE_RANGE) continue;
+    const x = pixel % width, y = Math.floor(pixel / width);
+    const neighbors = [
+      x > 0 ? pixel - 1 : pixel, x + 1 < width ? pixel + 1 : pixel,
+      y > 0 ? pixel - width : pixel, y + 1 < height ? pixel + width : pixel,
+    ];
+    if (!neighbors.some((neighbor) => removed[neighbor])) continue;
+
+    // Remove pink spill on the edge without resampling or changing the interior.
+    const foregroundDistance = Math.max(EDGE_RANGE, ...neighbors.map((neighbor) =>
+      data[neighbor * 4 + 3] >= OPAQUE ? distance(neighbor * 4) : 0));
+    const coverage = delta / foregroundDistance;
+    data[i + 3] = Math.round(data[i + 3] * coverage);
+    for (let channel = 0; channel < 3; channel++) {
+      data[i + channel] = (data[i + channel] - key[channel] * (1 - coverage)) / coverage;
+    }
+  }
+  return true;
+}

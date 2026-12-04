@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
-import { cleanCheckerboardArtwork, imageSource, readArtwork } from '../services/studioArtwork';
+import { cleanArtworkBackground, imageSource, readArtwork } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
 import { SpritePreview } from './SpritePreview';
 
@@ -89,16 +89,18 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
     }
   }
 
-  async function cleanCurrentBackground() {
+  async function cleanCurrentBackground(background: 'checkerboard' | 'magenta') {
     const source = imageSource(images, assetId);
     if (!source) return;
     setBusy(true);
     setError('');
     try {
-      const data = await cleanCheckerboardArtwork(source);
+      const data = await cleanArtworkBackground(source, background);
       if (!active.current) return;
       if (data) pick({ fileName: assetId + '-nen-trong.png', data });
-      else setError('Không nhận diện được nền caro đều để tách an toàn.');
+      else setError(background === 'magenta'
+        ? 'Cần ảnh có nền hồng trơn #FF00FF quanh viền và sủng vật nổi rõ trên nền.'
+        : 'Không nhận diện được nền caro đều để tách an toàn.');
     } catch (error) {
       if (active.current) setError(error instanceof Error ? error.message : 'Không tách được nền.');
     } finally {
@@ -124,8 +126,12 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
       </button>
       {resetLabel && (assetId !== undefined || open) && <button type="button" className="btn btn-quiet"
         disabled={busy} onClick={() => pick(undefined)}>{resetLabel}</button>}
-      {cleanBackground && imageSource(images, assetId) && <button type="button" className="btn btn-secondary"
-        disabled={busy} onClick={() => void cleanCurrentBackground()}>Tách nền caro</button>}
+      {cleanBackground && imageSource(images, assetId) && <>
+        <button type="button" className="btn btn-secondary"
+          disabled={busy} onClick={() => void cleanCurrentBackground('checkerboard')}>Tách nền caro</button>
+        <button type="button" className="btn btn-secondary" title="Nền hồng trơn #FF00FF"
+          disabled={busy} onClick={() => void cleanCurrentBackground('magenta')}>Tách nền hồng</button>
+      </>}
       {assetId && onDelete && <button type="button" className="btn btn-danger" aria-label={'Xóa ảnh · ' + label}
         disabled={busy} onClick={() => onDelete(assetId)}><Trash2 size={16} /> Xóa ảnh</button>}
     </div>
