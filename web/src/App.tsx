@@ -65,7 +65,7 @@ export function App() {
     }).catch(() => setLoadFailed(true));
   }, []);
 
-  const handleUpdateMods = async (next: StudioModState, autosave = false) => {
+  const handleUpdateMods = async (next: StudioModState, autosave = false, clearPetDraft = false) => {
     if (studioCommitPending.current) {
       setStudioWarning('Studio đang lưu một thay đổi. Hãy đợi một chút rồi thử lại.');
       return false;
@@ -73,7 +73,7 @@ export function App() {
     if (autosave) setMods(next);
     else studioCommitPending.current = true;
 
-    const write = studioWrites.current.then(() => saveStudioMods(next));
+    const write = studioWrites.current.then(() => saveStudioMods(next, clearPetDraft));
     studioWrites.current = write.catch(() => {});
     try {
       await write;
@@ -222,7 +222,8 @@ export function App() {
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
-              onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} onOpenSkill={(id) => {
+              onUpdateMods={handleUpdateMods} onSaveProfile={(next) => handleUpdateMods(next, false, true)}
+              onUpdateSave={handleUpdateSave} gameDb={gameDb} onOpenSkill={(id) => {
                 setStudioSkill(id); setStudioTab('skills'); setActiveTab('skills');
               }} />}
             {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} originalDb={originalDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}

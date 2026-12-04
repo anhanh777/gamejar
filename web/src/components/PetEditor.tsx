@@ -23,6 +23,8 @@ import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS, isBattleFacing } from '
 import { extractVideoFrames } from '../services/videoFrames';
 import type { VideoFrameOptions } from '../services/videoFrames';
 import { BATTLE_HEIGHT } from '../services/battleSpriteSheet';
+import { readPetDraft, writePetDraft } from '../services/studioStorage';
+import type { NumericPetField, PetDraft } from '../services/studioPetDraft';
 
 const profileTabs = [
   ['stats', 'Chỉ số'], ['art', 'Hình ảnh'], ['skills', 'Kỹ năng & hiệu ứng'],
@@ -35,6 +37,7 @@ interface PetEditorProps {
   originals: CustomPet[];
   playerSave: PlayerSaveState;
   onUpdateMods: (next: StudioModState) => Promise<boolean>;
+  onSaveProfile: (next: StudioModState) => Promise<boolean>;
   onUpdateSave: (next: PlayerSaveState) => void;
   gameDb: GameDatabase;
   onOpenSkill: (id: number) => void;
@@ -45,29 +48,22 @@ const numericFields = [
   ['spd', 'Tốc độ (SPD)'], ['spriteId', 'Mã sprite'],
 ] as const;
 
-type NumericField = typeof numericFields[number][0];
-type PetDraft = {
-  base: CustomPet;
-  name: string;
-  element: number;
-  wild: boolean;
-  numbers: Record<NumericField, string>;
-  creating: boolean;
-  images: StudioImages;
-  deletedImages: string[];
-};
-
 function makeDraft(base: CustomPet, creating = false): PetDraft {
   return { base, creating, images: {}, deletedImages: [], name: base.name, element: base.element, wild: base.wild !== false,
     numbers: { hp: String(base.hp), atk: String(base.atk), def: String(base.def),
       spd: String(base.spd), spriteId: String(base.spriteId) } };
 }
 
-export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateSave, gameDb, onOpenSkill }: PetEditorProps) {
+export function PetEditor({ mods, originals, playerSave, onUpdateMods, onSaveProfile, onUpdateSave, gameDb, onOpenSkill }: PetEditorProps) {
   const [search, setSearch] = useState('');
   const [elementFilter, setElementFilter] = useState('all');
   const [selectedId, setSelectedId] = useState<number | undefined>(mods.pets[0]?.id);
-  const [draft, setDraft] = useState<PetDraft>();
+  const [draft, setDraftState] = useState<PetDraft>();
+  const draftRef = useRef<PetDraft>();
+  const draftWrite = useRef(0);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftSync, setDraftSync] = useState<'pending' | 'saved' | 'failed'>();
+  const [draftReadFailed, setDraftReadFailed] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [pendingArtwork, setPendingArtwork] = useState(0);
@@ -89,6 +85,71 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const pendingSave = useRef<AbortController>();
   useEffect(() => () => { pendingSave.current?.abort(); pendingFrames.current?.abort(); }, []);
 
+  useEffect(() => {
+    let active = true;
+    readPetDraft().then((stored) => {
+      if (!active) return;
+      if (stored) {
+        const id = stored.creating ? nextSpeciesId(mods, playerSave, originals.length) : stored.base.id;
+        const restored = id === stored.base.id ? stored : { ...stored, base: { ...stored.base, id } };
+        draftRef.current = restored;
+        setDraftState(restored);
+        if (stored.lastPose) {
+          setTab('art');
+          setMotion(stored.lastPose);
+        }
+        setDraftSync('saved');
+        setMessage('Đã khôi phục bản nháp sủng vật.');
+      }
+      setDraftReady(true);
+    }).catch(() => {
+      if (active) setDraftReadFailed(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function persistDraft(next: PetDraft) {
+    const version = ++draftWrite.current;
+    setDraftSync('pending');
+    try {
+      await writePetDraft(next);
+      if (version === draftWrite.current) setDraftSync('saved');
+    } catch {
+      if (version === draftWrite.current) setDraftSync('failed');
+    }
+  }
+
+  function setDraft(value: PetDraft | ((current?: PetDraft) => PetDraft | undefined)) {
+    if (!draftReady) return;
+    const next = typeof value === 'function' ? value(draftRef.current) : value;
+    if (!next || next === draftRef.current) return;
+    draftRef.current = next;
+    setDraftState(next);
+    return persistDraft(next);
+  }
+
+  function closeDraft() {
+    draftRef.current = undefined;
+    setDraftState(undefined);
+    setDraftSync(undefined);
+  }
+
+  async function discardDraft() {
+    pendingFrames.current?.abort();
+    setLoadingFrames(undefined);
+    setBusy(true);
+    try {
+      await writePetDraft();
+      closeDraft();
+      setMessage('');
+      setPractice(undefined);
+    } catch {
+      setMessage('Chưa xóa được bản nháp trong trình duyệt. Hãy thử lại.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const filtered = mods.pets.filter((pet) =>
     pet.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')) &&
     (elementFilter === 'all' || pet.element === Number(elementFilter)));
@@ -98,10 +159,17 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const owned = Boolean(usage && (usage.party || usage.bank));
   const evolutionSources = mods.pets.filter((entry) => entry.id !== selected?.id &&
     speciesEvolutions(gameDb, entry).some((branch) => branch.targetId === selected?.id));
-  const canDelete = Boolean(usage && !original && !owned && !usage.trainers.length && !evolutionSources.length);
+  const deletionLinks = [
+    usage?.party && 'đội hình',
+    usage?.bank && 'ngân hàng',
+    usage?.trainers.length && 'NPC',
+    evolutionSources.length && 'tiến hóa',
+    mods.newGameChanges?.some((entry) => entry.category === 'pet' && entry.petId === selected?.id) && 'thiết lập game mới',
+  ].filter(Boolean);
+  const canDelete = Boolean(usage && !original && !deletionLinks.length);
   const opponent = mods.pets.find((entry) => entry.id === opponentId && entry.id !== selected?.id)
     ?? mods.pets.find((entry) => entry.id !== selected?.id && !entry.archived) ?? selected;
-  const number = (key: NumericField) => draft?.numbers[key].trim() ? Number(draft.numbers[key]) : NaN;
+  const number = (key: NumericPetField) => draft?.numbers[key].trim() ? Number(draft.numbers[key]) : NaN;
   const profile = draft ? { ...draft.base, name: draft.name.trim(), element: draft.element, wild: draft.wild,
     hp: number('hp'), atk: number('atk'), def: number('def'), spd: number('spd'), spriteId: number('spriteId') } : selected;
   const staticPreview = profile !== undefined && staticPreviewId === profile.id;
@@ -149,7 +217,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
       const battleAnimations = { ...current.base.battleAnimations };
       if (frames.length) battleAnimations[pose] = { ...battleAnimations[pose], frames, frameMs };
       else delete battleAnimations[pose];
-      return { ...current, base: { ...current.base, battleAnimations } };
+      return { ...current, lastPose: pose, base: { ...current.base, battleAnimations } };
     });
   }
 
@@ -163,7 +231,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     try {
       const { uploads, frameMs } = await prepare(request.signal);
       if (request.signal.aborted) return false;
-      setDraft((current) => {
+      await setDraft((current) => {
         if (!current) return current;
         const images: StudioImages = Object.assign(Object.create(null), current.images);
         const names: StudioImages = Object.assign(Object.create(null), mods.customAssets, images);
@@ -177,8 +245,9 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
           frames.push(id);
         }
         battleAnimations[pose] = { ...previous, frames, frameMs: frameMs ?? previous?.frameMs ?? DEFAULT_FRAME_MS };
-        return { ...current, images, base: { ...current.base, battleAnimations } };
+        return { ...current, images, lastPose: pose, base: { ...current.base, battleAnimations } };
       });
+      if (request.signal.aborted) return false;
       setStaticPreviewId(undefined);
       setReplay((previous) => previous + 1);
       if (frameMs !== undefined) {
@@ -226,6 +295,12 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
 
   async function applyProfile(practiceMode: boolean, skillId?: number, targetId?: number) {
     if (!profile || busy || loadingFrames || pendingArtwork || (practiceMode && !opponent)) return;
+    const currentSpecies = mods.pets.find((entry) => entry.id === profile.id);
+    if (!practiceMode && draft && (draft.creating
+      ? currentSpecies || mods.deletedPetIds?.includes(profile.id)
+      : !currentSpecies || currentSpecies.speciesKey !== draft.base.speciesKey)) {
+      return setMessage('Mã loài đã thay đổi. Hãy kiểm tra danh mục trước khi lưu bản nháp.');
+    }
     const error = petFieldError(profile) ?? speciesProfileError(gameDb, profileMods, profile);
     if (error) return setMessage(error);
     if (draft?.deletedImages.some((id) => imageReferences(profileMods, id).length > 0)) {
@@ -264,11 +339,14 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         if (!save) return setMessage('Không thể chạy thử điều kiện tiến hóa.');
         setPractice({ id: ++runCount.current, mods: profileMods, encounter: { petId: opponent.id, level: testLevel }, save });
         setMessage(branch ? 'Đã cấp điều kiện thử và mở trận với dạng đích.' : 'Đang chơi thử ảnh chụp của hồ sơ hiện tại.');
-      } else if (draft && await commitMods({ ...profileMods, ...(draft.creating ? { nextPetId: profile.id + 1 } : {}) }, 'Đã lưu hồ sơ sủng vật.')) {
+      } else if (draft) {
+        const saved = await onSaveProfile({ ...profileMods, ...(draft.creating ? { nextPetId: profile.id + 1 } : {}) });
+        if (!saved) return setMessage('Chưa lưu được thay đổi. Hãy thử lại.');
         setSelectedId(profile.id);
         setSearch('');
         setElementFilter('all');
-        setDraft(undefined);
+        closeDraft();
+        setMessage('Đã lưu hồ sơ sủng vật.');
       }
     } finally {
       if (!request.signal.aborted) setBusy(false);
@@ -339,7 +417,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   </div>;
   return <div className="editor-layout">
     <aside className="panel pet-catalog-list">
-      <button className="btn btn-primary" disabled={Boolean(draft)} onClick={() => createDraft()}><Plus size={16} /> Tạo loài mới</button>
+      <button className="btn btn-primary" disabled={!draftReady || Boolean(draft)} onClick={() => createDraft()}><Plus size={16} /> Tạo loài mới</button>
       <div className="pet-catalog-search">
         <Search size={15} aria-hidden="true" />
         <input type="search" aria-label="Tìm sủng vật" placeholder="Tìm sủng vật…" value={search}
@@ -376,10 +454,16 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             <button type="button" className="btn btn-secondary" disabled={busy || !!loadingFrames || pendingArtwork > 0} onClick={() => void applyProfile(true)}>
               <Gamepad2 size={16} /> {draft ? 'Chơi thử bản nháp' : 'Chơi thử'}
             </button>
-            {!draft && <button className="btn btn-primary" disabled={busy}
+            {!draft && <button className="btn btn-primary" disabled={busy || !draftReady}
               onClick={() => { setDraft(makeDraft(selected)); setMessage(''); }}><Pencil size={16} /> Sửa hồ sơ</button>}
+            {!draft && !original && <button type="button" className="btn btn-danger" disabled={!draftReady || !canDelete}
+              aria-describedby={!canDelete ? 'pet-deletion-links' : undefined}
+              onClick={() => deleteSpecies(selected)}><Trash2 size={16} /> Xóa loài</button>}
           </div>
         </header>
+        {!draft && !original && !canDelete && <p id="pet-deletion-links" className="muted">
+          Loài đang được dùng ở {deletionLinks.join(', ')}. Có thể ẩn loài trong mục Xuất hiện &amp; liên kết.
+        </p>}
         <nav className="pet-profile-tabs" aria-label="Hồ sơ sủng vật">
           {profileTabs.map(([key, label]) => <button type="button" key={key} className="btn btn-secondary"
             aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
@@ -496,7 +580,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             {tab === 'skills' && opponent && <PetSkillProfile key={profile.id + ':' + profile.element}
               gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level} testingControls={testingControls}
               onChange={draft ? changeProfile : undefined} onOpenSkill={draft ? undefined : onOpenSkill}
-              onEdit={() => { setDraft(makeDraft(selected)); setMessage(''); }}
+              onEdit={draftReady ? () => { setDraft(makeDraft(selected)); setMessage(''); } : undefined}
               onTest={(skill) => void applyProfile(true, skill)} />}
             {tab === 'evolution' && <PetEvolutionProfile gameDb={gameDb} mods={profileMods} pet={profile}
               editing={Boolean(draft)} onChange={(evolutions) => changeProfile({ evolutions })} onSelect={selectProfile}
@@ -512,26 +596,29 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                     <button type="button" className="btn btn-secondary" disabled={selected.archived || !destination} onClick={() => grant(selected)}>
                       <UserPlus size={16} /> {destination ? 'Thêm vào ' + destination : 'Đội hình và ngân hàng đầy'}
                     </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => createDraft(selected)}><Copy size={16} /> Tạo bản sao</button>
+                    <button type="button" className="btn btn-secondary" disabled={!draftReady} onClick={() => createDraft(selected)}><Copy size={16} /> Tạo bản sao</button>
                     <button type="button" className="btn btn-secondary" onClick={() => setArchived(selected)}>
                       {selected.archived ? <Eye size={16} /> : <EyeOff size={16} />} {selected.archived ? 'Hiện lại' : 'Ẩn loài'}
                     </button>
-                    {original
-                      ? <button type="button" className="btn btn-secondary" onClick={() => restoreSpecies(selected)}><RotateCcw size={16} /> Khôi phục theo JAR</button>
-                      : <button type="button" className="btn btn-danger" disabled={!canDelete} onClick={() => deleteSpecies(selected)}><Trash2 size={16} /> Xóa loài</button>}
+                    {original && <button type="button" className="btn btn-secondary"
+                      onClick={() => restoreSpecies(selected)}><RotateCcw size={16} /> Khôi phục theo JAR</button>}
                   </div>
-                  {!original && !canDelete && <p className="muted">Có cá thể, NPC hoặc nhánh tiến hóa đang dùng loài này.</p>}
                 </>}
             </div>}
           </fieldset>
           {draft && <div className="sheet-actions">
             <button type="submit" className="btn btn-primary" disabled={busy || !!loadingFrames || pendingArtwork > 0}><Save size={16} /> {busy ? 'Đang kiểm tra…' : 'Lưu hồ sơ'}</button>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
-              pendingFrames.current?.abort(); setLoadingFrames(undefined); setDraft(undefined); setMessage(''); setPractice(undefined);
-            }}><X size={16} /> Hủy bản nháp</button>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={discardDraft}>
+              <X size={16} /> Hủy bản nháp
+            </button>
+            <span role="status" className="muted">{draftSync === 'pending' ? 'Đang tự lưu bản nháp…'
+              : draftSync === 'saved' ? 'Đã tự lưu bản nháp' : 'Chưa tự lưu được bản nháp.'}</span>
+            {draftSync === 'failed' && <button type="button" className="btn btn-secondary" disabled={busy}
+              onClick={() => persistDraft(draft)}>Thử tự lưu lại</button>}
           </div>}
         </form>
       </>}
+      {draftReadFailed && <p role="alert">Chưa mở được bản nháp trong trình duyệt. Hãy tải lại trang để thử lại.</p>}
       {message && <p role="status">{message}</p>}
     </section>
     {practice && <section ref={arenaRef} className="panel studio-pet-playtest">

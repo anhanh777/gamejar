@@ -380,8 +380,8 @@ export function addStudioQuestExample(mods: StudioModState): StudioModState {
   };
 }
 
-export async function saveStudioMods(state: StudioModState): Promise<void> {
-  await writeStudioSnapshot(JSON.stringify(state));
+export async function saveStudioMods(state: StudioModState, clearPetDraft = false): Promise<void> {
+  await writeStudioSnapshot(JSON.stringify(state), clearPetDraft);
 }
 
 export function createPlayerSave(): PlayerSaveState {

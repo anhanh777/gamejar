@@ -18,7 +18,7 @@ interface PetSkillProfileProps {
   level: number;
   testingControls: ReactNode;
   onChange?: (change: Partial<CustomPet>) => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onTest: (skillId: number) => void;
   onOpenSkill?: (skillId: number) => void;
 }
@@ -88,7 +88,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, testingCon
           </select></label>
           <small>Pet trong đội học chiêu ở Chơi Game → Sủng vật → Kỹ năng.</small>
         </> : <div className="sheet-actions">
-          <button type="button" className="btn btn-secondary" onClick={onEdit}>Sửa cách gán chiêu</button>
+          <button type="button" className="btn btn-secondary" disabled={!onEdit} onClick={onEdit}>Sửa cách gán chiêu</button>
         </div>}
       </section>
       <section className="pet-frame-editor pet-skill-preview">

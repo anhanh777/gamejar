@@ -1,6 +1,9 @@
+import type { PetDraft } from './studioPetDraft.ts';
+
 const DATABASE = 'vqsv-studio';
 const STORE = 'mods';
 const SNAPSHOT = 'current';
+const PET_DRAFT = 'pet-draft';
 const LEGACY_KEY = 'vqsv_studio_mods_v1';
 
 async function withStudioStore<T>(
@@ -30,6 +33,31 @@ export async function readStudioSnapshot(): Promise<string | null> {
   return stored ?? localStorage.getItem(LEGACY_KEY);
 }
 
-export async function writeStudioSnapshot(raw: string): Promise<void> {
-  await withStudioStore('readwrite', (store) => store.put(raw, SNAPSHOT));
+let petDraftQueue = Promise.resolve();
+
+function queuePetDraftOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = petDraftQueue.then(operation);
+  petDraftQueue = result.then(() => {}, () => {});
+  return result;
+}
+
+export function readPetDraft(): Promise<PetDraft | undefined> {
+  return queuePetDraftOperation(() => withStudioStore('readonly', (store) => store.get(PET_DRAFT)));
+}
+
+export async function writePetDraft(draft?: PetDraft): Promise<void> {
+  await queuePetDraftOperation(async () => {
+    if (draft) await withStudioStore('readwrite', (store) => store.put(draft, PET_DRAFT));
+    else await withStudioStore('readwrite', (store) => store.delete(PET_DRAFT));
+  });
+}
+
+export async function writeStudioSnapshot(raw: string, clearPetDraft = false): Promise<void> {
+  const write = () => withStudioStore('readwrite', (store) => {
+    const request = store.put(raw, SNAPSHOT);
+    if (clearPetDraft) store.delete(PET_DRAFT);
+    return request;
+  });
+  if (clearPetDraft) await queuePetDraftOperation(write);
+  else await write();
 }
