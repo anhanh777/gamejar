@@ -3,6 +3,9 @@ import { Archive, Plus, RotateCcw, Save } from 'lucide-react';
 import type { GameDatabase, StudioElement, StudioModState, StudioSkill } from '../types/game';
 import { speciesStarterSkills } from '../services/petSkillbook';
 import { CATALOG_ID_LIMIT, catalogError, elementName, listElements, PET_ELEMENTS } from '../services/studioSkills';
+import { SkillEffectPreview } from './SkillEffectPreview';
+import { SkillThumbnail } from './BattleMoveBar';
+import { imageSource } from '../services/studioArtwork';
 
 type Draft = { kind: 'element'; id?: number; entry: StudioElement } | { kind: 'skill'; id?: number; entry: StudioSkill };
 
@@ -14,6 +17,7 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [message, setMessage] = useState('');
+  const [playback, setPlayback] = useState<{ id: number }>();
   const elements = listElements(mods, true);
   const archived = mods.elements?.[filter]?.archived;
   const species = mods.pets.filter((pet) => !pet.archived && pet.element === filter);
@@ -145,8 +149,16 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
           onChange={(event) => setSearch(event.target.value)} /></label>
         {!matching.length && <p className="muted">Chưa có chiêu phù hợp.</p>}
         <div className="skill-catalog-grid">{matching.map(({ row, id, name }) => <article className="pet-frame-editor" key={id}>
-          <strong>{name}</strong>
-          <small className="muted">#{id} · Bậc {row[4]} · {row[5]} lượt{db.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small>
+          <SkillEffectPreview name={name} templateId={row[10] ?? id} support={row[3] === 0 && row[9] === 1}
+            effect={mods.skillArtwork?.[id]?.effect ?? mods.skillArtwork?.[row[10]]?.effect} images={mods.customAssets}
+            playback={playback?.id === id ? playback : undefined} onPlay={() => setPlayback({ id })} />
+          <div className="skill-catalog-card-title">
+            <SkillThumbnail id={row[10] ?? id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
+            <div>
+              <strong>{name}</strong>
+              <small className="muted">#{id} · Bậc {row[4]} · {row[5]} lượt{db.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small>
+            </div>
+          </div>
           <div className="sheet-actions">
             <button className="btn btn-secondary" type="button" onClick={() => onOpen(id)}>Hồ sơ chiêu</button>
             <button className="btn btn-secondary" type="button" onClick={() => editSkill(id, row)}>Sửa</button>
