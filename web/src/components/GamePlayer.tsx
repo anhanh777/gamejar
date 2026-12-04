@@ -1317,7 +1317,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                   return <button key={pet.instanceId} className="play-list-button" disabled={!index || pet.hp <= 0 || Boolean(battleEffect)}
                     onClick={() => switchActivePet(index)}>
                     {info && <SpritePreview spriteId={info.portraitSpriteId ?? info.spriteId}
-                      imageUrl={petPortraitSource(mods.customAssets, info)} size={34} />}
+                      imageUrl={petPortraitSource(mods.customAssets, info)} size={34} fitArtwork />}
                     <span><strong>{info?.name ?? 'Sủng vật'} · Cấp {pet.level}</strong>
                     <small>{index === 0 ? 'Đang xuất trận' : pet.hp + ' / ' + pet.maxHp + ' HP'}</small></span>
                   </button>;

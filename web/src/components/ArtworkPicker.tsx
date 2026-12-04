@@ -121,7 +121,7 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
 
   return <section className="artwork-picker" aria-label={label}>
     <div className="artwork-picker-current">
-      <SpritePreview spriteId={spriteId} imageUrl={imageSource(images, assetId)} size={52} />
+      <SpritePreview spriteId={spriteId} imageUrl={imageSource(images, assetId)} size={52} fitArtwork={cleanBackground} />
       <div><strong>{label}</strong><small className="muted">{assetId ?? 'Sprite #' + spriteId}</small></div>
       <button type="button" className="btn btn-secondary" aria-expanded={open} aria-label={(open ? 'Đóng · ' : 'Chọn ảnh · ') + label}
         disabled={busy} onClick={() => { setOpen(!open); setMode(assetId ? 'upload' : 'sprite'); setError(''); }}>

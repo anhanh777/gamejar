@@ -359,7 +359,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         {filtered.map((pet) => <button key={pet.id} className="pet-catalog-row" type="button"
           aria-pressed={selected?.id === pet.id} disabled={Boolean(draft)}
           onClick={() => { setSelectedId(pet.id); setMessage(''); setPractice(undefined); setTab('stats'); }}>
-          <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={40} />
+          <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={40} fitArtwork />
           <span><strong>{pet.name}</strong><small>#{pet.id} · {elementName(mods, pet.element)} · HP {pet.hp}</small></span>
           {pet.archived && <span className="badge">Đã ẩn</span>}
         </button>)}
@@ -371,7 +371,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         <header className="studio-toolbar">
           <div className="pet-catalog-title">
             {previewId !== undefined && Number.isSafeInteger(previewId) && previewId >= 0 &&
-              <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={70} />}
+              <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={70} fitArtwork />}
             <div>
               <h2>{profile.name || 'Loài mới'}</h2>
               <p className="muted">#{selected.id} · {draft ? 'Bản nháp' : selected.archived ? 'Đã ẩn' : original ? 'Loài gốc' : 'Loài tùy chỉnh'}</p>
@@ -420,7 +420,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
             {tab === 'art' && <div className="pet-profile-stack">
               <div className="pet-profile-media-grid">
                 <div><h3>Chân dung đội hình</h3>{previewId !== undefined && Number.isSafeInteger(previewId) &&
-                  <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
+                  <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} fitArtwork />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
                   animations={profile.battleAnimations} images={profileMods.customAssets}
                   battleHeight={profile.battleHeight} battleFacing={profile.battleFacing} battleDetail={profile.battleDetail}

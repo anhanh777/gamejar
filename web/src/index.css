@@ -235,6 +235,7 @@ summary { cursor: pointer; }
 .pet-roster-filters, .pet-slot-list { display: grid; gap: 5px; }
 .pet-slot-list { max-height: 54svh; overflow: auto; padding: 2px; }
 .pet-slot { display: grid; grid-template-columns: 41px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); text-align: left; }
+.pet-slot[data-custom-art="true"] { grid-template-columns: 48px minmax(0,1fr) auto; }
 .pet-slot[aria-pressed="true"], .pet-slot:hover { border-color: var(--info); }
 .pet-slot-copy { display: grid; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; gap: 4px; }
 .pet-slot-copy strong { font-size: 13px; }
