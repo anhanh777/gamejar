@@ -1,6 +1,6 @@
 export function removeWhiteBackground(
   { data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>,
-  allowEmpty = false,
+  videoFrame = false,
 ): boolean {
   if (width < 3 || height < 3) return false;
 
@@ -24,20 +24,37 @@ export function removeWhiteBackground(
   }
   if (count < (2 * (width + height) - 4) * .15) return false;
 
-  // Keep whites enclosed by the subject, such as highlights and eyes.
-  for (let head = 0; head < count; head++) {
-    const pixel = queue[head];
-    const x = pixel % width;
-    if (x > 0) add(pixel - 1);
-    if (x + 1 < width) add(pixel + 1);
-    if (pixel >= width) add(pixel - width);
-    if (pixel < seen.length - width) add(pixel + width);
+  function spread(start: number) {
+    for (let head = start; head < count; head++) {
+      const pixel = queue[head];
+      const x = pixel % width;
+      if (x > 0) add(pixel - 1);
+      if (x + 1 < width) add(pixel + 1);
+      if (pixel >= width) add(pixel - width);
+      if (pixel < seen.length - width) add(pixel + width);
+    }
   }
+  spread(0);
   const hasSubject = seen.some((removed, pixel) => {
     const i = pixel * 4;
     return !removed && data[i + 3] >= 128 && Math.min(data[i], data[i + 1], data[i + 2]) < 230;
   });
-  if (!hasSubject && !(allowEmpty && count === seen.length)) return false;
-  for (let index = 0; index < count; index++) data[queue[index] * 4 + 3] = 0;
+  if (!hasSubject && !(videoFrame && count === seen.length)) return false;
+  if (videoFrame) {
+    // Compression can close a narrow gap between limbs. Clear large white pockets while keeping small highlights.
+    const bigGap = Math.max(12, (seen.length - count) * .06);
+    for (let pixel = 0; pixel < seen.length; pixel++) {
+      const start = count;
+      add(pixel);
+      if (start === count) continue;
+      spread(start);
+      if (count - start < bigGap) {
+        for (let index = start; index < count; index++) seen[queue[index]] = 2;
+      }
+    }
+  }
+  for (let index = 0; index < count; index++) {
+    if (seen[queue[index]] === 1) data[queue[index] * 4 + 3] = 0;
+  }
   return true;
 }

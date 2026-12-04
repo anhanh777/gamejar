@@ -47,3 +47,18 @@ test('allows a blank white video frame at the start or end of an effect', () => 
   assert.equal(removeWhiteBackground(blank, true), true);
   assert.equal(blank.data.every((value, index) => index % 4 !== 3 || value === 0), true);
 });
+
+test('clears a large enclosed area in a video frame while retaining a white highlight', () => {
+  const image = frame(lavender);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1 ||
+          (x >= 3 && x <= 6 && y >= 3 && y <= 6)) image.set(x, y, white);
+    }
+  }
+  image.set(2, 2, white);
+  assert.equal(removeWhiteBackground(image, true), true);
+  assert.equal(image.get(4, 4)[3], 0);
+  assert.deepEqual(image.get(2, 2), white);
+  assert.deepEqual(image.get(7, 7), lavender);
+});
