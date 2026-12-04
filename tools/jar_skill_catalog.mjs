@@ -119,19 +119,37 @@ export function planSkillCatalog({ mods, db, tables, textReference, patches }) {
     return starter;
   }
 
-  return { active, applyProfile };
+  return { active, applyProfile, nativeSkills };
 }
 
-export function patchSkillRuntime(read, patches, temporary) {
+export function patchSkillRuntime(read, patches, temporary, artwork) {
   const folder = join(temporary, 'studio-skills');
-  for (const name of ['game/b.class', 'game/d.class', 'game/g.class', 'game/h.class']) {
+  const classes = ['game/b.class', 'game/d.class', 'game/g.class', 'game/h.class'];
+  if (artwork) classes.push('k.class');
+  for (const name of classes) {
     const file = join(folder, name);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, patches.get(name) ?? read(name));
   }
-  execFileSync('javac', ['--release', '8', '-Xlint:-options', '-d', folder, join(toolsDir, 'StudioJarRules.java')]);
-  execFileSync('java', [...compilationExports, join(toolsDir, 'PatchStudioJar.java'), folder]);
-  for (const file of ['game/b.class', 'game/d.class', 'game/g.class', 'game/h.class', 'game/StudioJarRules.class']) {
+  const sources = [join(toolsDir, 'StudioJarRules.java')];
+  if (artwork) {
+    // Compiler signatures only. The actual MIDP implementation comes from the emulator.
+    const lcd = join(folder, 'javax', 'microedition', 'lcdui');
+    mkdirSync(lcd, { recursive: true });
+    const image = join(lcd, 'Image.java');
+    const graphics = join(lcd, 'Graphics.java');
+    writeFileSync(image, 'package javax.microedition.lcdui; public class Image { public static native Image createImage(String name) throws java.io.IOException; }');
+    writeFileSync(graphics, `package javax.microedition.lcdui;
+      public class Graphics {
+        public static final int TOP=16, LEFT=4, HCENTER=1, VCENTER=2;
+        public native void drawImage(Image i, int x, int y, int anchor);
+        public native void drawRegion(Image i, int rx, int ry, int width, int height, int transform, int x, int y, int anchor);
+      }`);
+    sources.push(image, graphics, join(toolsDir, 'StudioSkillArt.java'));
+  }
+  execFileSync('javac', ['--release', '8', '-Xlint:-options', '-d', folder, ...sources]);
+  execFileSync('java', [...compilationExports, join(toolsDir, 'PatchStudioJar.java'), folder, artwork ? 'artwork' : 'rules']);
+  for (const file of [...classes, 'game/StudioJarRules.class', ...(artwork ? ['game/StudioSkillArt.class'] : [])]) {
     patches.set(file, readFileSync(join(folder, file)));
   }
 }

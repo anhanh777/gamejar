@@ -10,6 +10,8 @@ import { readOriginalTable } from '../web/src/services/originalData.ts';
 import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
 import { addCustomStarter, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
+import { addSkillArtwork } from './jar_skill_artwork.mjs';
+import { isJarImage } from './jar_image_atlas.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -208,9 +210,8 @@ function planPatches(mods, read, temporary) {
   const starters = (mods.newGameChanges ?? []).filter((change) => change?.category === 'pet');
   const pet = customPets.length === 1 && starters.length === 1 && starters[0].petId === customPets[0].id
     ? customPets[0] : undefined;
-  for (const key of pet ? ['skillArtwork'] : ['customAssets', 'skillArtwork']) {
-    if (mods[key] !== undefined && Object.keys(record(mods[key], key)).length) fail('Chưa hỗ trợ xuất ' + key + '.');
-  }
+  const assets = record(mods.customAssets ?? {}, 'customAssets');
+  if (Object.values(assets).some((asset) => !isJarImage(asset))) fail('customAssets chứa ảnh không đúng định dạng.');
   const patches = new Map();
   const start = initialJarBalances((mods.newGameChanges ?? []).filter((change) => !pet || change !== starters[0]));
   if (start) patches.set('game/g.class', patchStartingCurrency(read('game/g.class'), start));
@@ -254,7 +255,7 @@ function planPatches(mods, read, temporary) {
   for (const { entry, original } of matchRecords(pet ? mods.pets.filter((entry) => entry !== pet) : mods.pets, originalPets, 'Sủng vật')) {
     const label = 'Sủng vật #' + entry.id;
     const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true },
-      ['name', 'element', 'skillGroup', 'starterSkillId', 'skillLevels'], label);
+      ['name', 'element', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects'], label);
     const row = db[0][entry.id];
     if (fields.includes('name')) {
       if (!text(entry.name, label + ' tên').trim()) fail(label + ' cần tên.');
@@ -265,14 +266,15 @@ function planPatches(mods, read, temporary) {
   if (pet) {
     integer(pet.id, originalPets.length, 32767, 'Mã sủng vật Studio');
     addCustomStarter({
-      pet, starter: starters[0], assets: record(mods.customAssets ?? {}, 'Kho ảnh'), db, textReference,
+      pet, starter: starters[0], assets, db, textReference,
       read, tables, encodeDb, patches, temporary, applySkillProfile: skillCatalog.applyProfile,
     });
   }
   const updatedDb = encodeDb(db);
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
-  if (skillCatalog.active) patchSkillRuntime(read, patches, temporary);
+  const hasArtwork = addSkillArtwork(mods, skillCatalog, db, pet, patches, temporary);
+  if (skillCatalog.active || hasArtwork) patchSkillRuntime(read, patches, temporary, hasArtwork);
   if (pet || skillCatalog.active) isolateStudioJar(read, patches, skillCatalog.active);
 
   const dialogEdits = record(mods.editedDialogs ?? {}, 'Hội thoại');

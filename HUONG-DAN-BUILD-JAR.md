@@ -21,6 +21,7 @@ Trong `E:\modgame`, cần có `vqsv-6.jar` gốc, `Dong-goi-JAR.cmd` và mã d�
 1. Nếu bạn vừa sửa ảnh, khung hình hoặc chỉ số của Diepanan, vào **Sủng vật → Diepanan** rồi bấm **Lưu hồ sơ**.
 2. Vào **Mod → Khi chơi mới → Sủng vật**. Chọn **Diepanan**, nhập cấp **5**, đặt **Vị trí ban đầu** là **Đội hình**, rồi bấm **Thêm vào đội hình bản nháp**. Nếu danh sách đã có dòng Diepanan đúng cấp và vị trí, dùng dòng đó.
 3. Nếu muốn dùng hệ và chiêu mới, thêm chúng trong **Kho Kỹ năng → Quản lý hệ và chiêu**. Trong **Sủng vật → Kỹ năng & hiệu ứng**, chọn nhóm học, chiêu khởi đầu, cấp học cụ thể hoặc **Tắt học mới** cho từng chiêu rồi lưu hồ sơ.
+   Để đưa ảnh và video vào JAR, mở **Kho Kỹ năng → Hồ sơ chiêu → Sửa hình ảnh**. Chọn hoặc tải biểu tượng, tải video để Studio tách khung, chọn vị trí hiệu ứng rồi bấm **Lưu hình ảnh** trước khi xuất JSON.
 4. Muốn lặp lại số dư của bản thử, đặt vàng và huy chương ở chế độ **Cộng thêm** với số lượng **999.999** mỗi loại. Kiểm tra danh sách bản nháp rồi bấm **Lưu khởi đầu**.
 5. Vào **Nhập & Xuất → Xuất JSON**. Chép file vừa tải vào `E:\modgame` với đúng tên `vqsv-studio-mods.json`. Nếu trình duyệt tải về tên `vqsv-studio-mods (1).json`, đổi tên bản mới trước khi build. Có thể giữ bản JSON cũ bằng một tên khác để dùng lại cấu hình trước.
 
@@ -54,8 +55,9 @@ node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\
 
 - Diepanan dùng hệ **Tinh Quang** và bắt đầu ở cấp 5 với **Tinh Quang Trảm**, 22 lượt dùng.
 - **Vũ Điệu Tinh Vân** mở ở cấp **17** theo cấu hình riêng của loài. **Phong Ấn Tinh Tú** được đặt **Tắt học mới**.
-- Chiêu mới dùng tác dụng và hiệu ứng từ mẫu JAR đã chọn. Hệ mới được tính trung tính trong chiến đấu và dùng biểu tượng, nhóm tra cứu của hệ Phong trong sổ gốc.
-- Công cụ hiện hỗ trợ một loài mới làm sủng vật khởi đầu, thuộc hệ Phong hoặc hệ tự tạo. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Ảnh và video riêng của chiêu vẫn dùng trên web.
+- Chiêu mới dùng tác dụng của mẫu JAR đã chọn. Nếu có ảnh riêng, JAR hiện biểu tượng trong danh sách chiêu khi đánh và học chiêu. Nếu có video riêng, JAR phát các khung từ JSON theo tốc độ và vị trí đã lưu. Hệ mới được tính trung tính trong chiến đấu và dùng nhóm tra cứu của hệ Phong trong sổ gốc.
+- Công cụ hiện hỗ trợ một loài mới làm sủng vật khởi đầu, thuộc hệ Phong hoặc hệ tự tạo. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Mỗi hiệu ứng có tối đa 32 khung, mỗi khung từ 40 đến 1.000 ms.
+- Khi build lại cùng danh mục Diepanan có hệ và chiêu riêng, bản mới vẫn dùng vùng lưu **Studio Skills**. JAR đóng gói các ảnh cần dùng trong trận. Giữ file JSON để sửa và build lại.
 
 ## Nếu build bị lỗi
 

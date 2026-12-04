@@ -1,7 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createAtlases, isJarImage } from './jar_image_atlas.mjs';
 import { readOriginalScene } from '../web/src/services/originalData.ts';
 
 const scenePath = 'data/event/scene_1.mid';
@@ -75,57 +72,11 @@ function insertStarter(original, args) {
   return result;
 }
 
-function createAtlas(images, temporary) {
-  const browser = [
-    process.env.CHROME_PATH,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  ].find((path) => path && existsSync(path));
-  check(browser, 'Cần Chrome hoặc Edge để chuyển ảnh Studio sang PNG của JAR. Có thể đặt CHROME_PATH.');
-  const path = join(temporary, 'atlas.html');
-  writeFileSync(path, `<!doctype html><meta charset="utf-8"><pre id="result"></pre><div hidden>
-    ${images.map((source) => `<img src="${source}">`).join('')}
-  </div><script>
-    window.addEventListener('load', () => {
-      const images = Array.from(document.images);
-      const size = ${tileSize};
-      const columns = ${columns};
-      const canvas = document.createElement('canvas');
-      canvas.width = columns * size;
-      canvas.height = Math.ceil(images.length / columns) * size;
-      const context = canvas.getContext('2d');
-      context.imageSmoothingEnabled = false;
-      for (const [index, image] of images.entries()) {
-        if (!image.naturalWidth) {
-          document.getElementById('result').textContent = 'BAD_IMAGE:' + index;
-          return;
-        }
-        const ratio = size / Math.max(image.width, image.height);
-        const width = Math.round(image.width * ratio);
-        const height = Math.round(image.height * ratio);
-        context.drawImage(image, index % columns * size + Math.floor((size - width) / 2),
-          Math.floor(index / columns) * size + size - height, width, height);
-      }
-      document.getElementById('result').textContent = 'ATLAS:' + canvas.toDataURL('image/png').split(',')[1];
-      document.querySelector('div').remove();
-    });
-  </script>`);
-  const dom = execFileSync(browser, [
-    '--headless=new', '--no-first-run', '--disable-gpu', '--no-default-browser-check', '--disable-background-networking',
-    `--user-data-dir=${join(temporary, 'chrome')}`, '--virtual-time-budget=10000', '--dump-dom', pathToFileURL(path).href,
-  ], { encoding: 'utf8', timeout: 45000, maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-  const png = dom.match(/<pre id="result">ATLAS:([A-Za-z0-9+/=]+)<\/pre>/)?.[1];
-  check(png, 'Trình duyệt không chuyển được bộ ảnh Studio sang PNG. ' +
-    (dom.match(/<pre id="result">(BAD_IMAGE:[0-9]+)<\/pre>/)?.[1] ?? ''));
-  return Buffer.from(png, 'base64');
-}
-
 function spriteFor(pet, assets, temporary) {
   const frames = [...new Set([pet.portraitAssetId ?? pet.battleAssetId, pet.battleAssetId,
     ...Object.values(pet.battleAnimations ?? {}).flatMap((animation) => animation.frames)])];
-  check(frames.length <= 64 && frames.every((id) => typeof assets[id] === 'string' &&
-    /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(assets[id])), 'Ảnh sủng vật phải là PNG, WebP hoặc JPEG và tối đa 64 khung khác nhau.');
-  check(Object.keys(assets).every((id) => frames.includes(id)), 'Gói có ảnh khác ngoài các ảnh đang dùng cho sủng vật mới.');
+  check(frames.length <= 64 && frames.every((id) => isJarImage(assets[id])),
+    'Ảnh sủng vật phải là PNG, WebP hoặc JPEG và tối đa 64 khung khác nhau.');
   const still = frames.indexOf(pet.battleAssetId);
   const pose = (name) => {
     const animation = pet.battleAnimations?.[name];
@@ -146,12 +97,13 @@ function spriteFor(pet, assets, temporary) {
     5, 2, ...pose('idle'), ...pose('attack'), ...pose('hit'), ...pose('idle'), ...pose('idle'),
     0, 0, 0, 0,
   ]);
-  return { sprite, atlas: createAtlas(frames.map((id) => assets[id]), temporary) };
+  const [atlas] = createAtlases([{ images: frames.map((id) => assets[id]), size: tileSize, columns, anchor: 'feet' }], temporary, 'pet');
+  return { sprite, atlas };
 }
 
 export function addCustomStarter({ pet, starter, assets, db, textReference, read, tables, encodeDb, patches, temporary, applySkillProfile }) {
   const fields = new Set(['id', 'name', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId', 'isCustom', 'wild',
-    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'skillGroup', 'starterSkillId', 'skillLevels']);
+    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects']);
   check(Object.keys(pet).every((field) => fields.has(field)), 'Hồ sơ có thiết lập sủng vật mới chưa hỗ trợ trong JAR.');
   check(db[0].length === 100 && pet.element >= 6 && pet.wild === false && !pet.archived && pet.battleAssetId,
     'JAR hiện hỗ trợ một sủng vật hệ Phong hoặc hệ mới, có ảnh chiến đấu và không xuất hiện hoang dã.');

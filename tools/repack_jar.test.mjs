@@ -83,6 +83,15 @@ test('new skill IDs, explicit learning levels, effects, and save namespace are e
   assert.equal(existsSync(rejected), false);
 }));
 
+test('skill artwork rejects an unknown skill or a missing video frame before publishing a JAR', () => temporary((folder) => {
+  const output = join(folder, 'artwork.jar');
+  assert.throws(() => packJar({ skillArtwork: { 127: { iconAssetId: 'icon' } } }, base, output), /mã|#127/);
+  assert.throws(() => packJar({ skillArtwork: { 0: {
+    effect: { frames: ['missing'], frameMs: 140, placement: 'target' },
+  } } }, base, output), /Thiếu ảnh kỹ năng.*missing/);
+  assert.equal(existsSync(output), false);
+}));
+
 test('reordered items patch only the requested original row and append a private text reference', () => temporary((folder) => {
   const mods = defaults();
   mods.items.reverse();
