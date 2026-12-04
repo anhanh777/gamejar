@@ -3,7 +3,7 @@ import { createAtlases, isJarImage } from './jar_image_atlas.mjs';
 const placementIds = ['caster', 'projectile', 'target'];
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 
-export function addSkillArtwork(mods, skillCatalog, db, starterPet, patches, temporary) {
+export function addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary) {
   const artwork = mods.skillArtwork ?? {};
   if (!object(artwork)) throw new Error('Kho ảnh kỹ năng không hợp lệ.');
   const groups = [];
@@ -45,14 +45,18 @@ export function addSkillArtwork(mods, skillCatalog, db, starterPet, patches, tem
   const overrides = [];
   for (const pet of mods.pets ?? []) {
     if (pet.skillEffects !== undefined && !object(pet.skillEffects)) throw new Error('Gán hiệu ứng của sủng vật không hợp lệ #' + pet.id);
-    const species = pet === starterPet ? 100 : pet.id;
+    const species = nativePetIds.get(pet.id) ?? pet.id;
     for (const [key, studioEffect] of Object.entries(pet.skillEffects ?? {})) {
       const id = nativeSkills.get(Number(key));
       const effect = nativeSkills.get(studioEffect);
-      if (String(Number(key)) !== key || id === undefined || effect === undefined || species > 100 ||
+      if (String(Number(key)) !== key || id === undefined || effect === undefined ||
           db[1][id][0] !== db[0][species]?.[1]) throw new Error('Gán hiệu ứng kỹ năng không hợp lệ cho sủng vật #' + pet.id);
       const visual = clips.has(effect) ? effect : db[1][effect][10] ?? effect;
-      if (!clips.has(visual)) throw new Error('Chiêu gán hiệu ứng cho sủng vật #' + pet.id + ' cần có bộ khung riêng trong Kho Kỹ năng.');
+      if (!clips.has(visual)) {
+        console.warn('Sủng vật #' + pet.id + ' dùng hiệu ứng JAR của chiêu #' + key
+          + '. Hiệu ứng thay thế #' + studioEffect + ' cần bộ khung trong Kho Kỹ năng để xuất.');
+        continue;
+      }
       overrides.push(species, id, visual);
     }
   }

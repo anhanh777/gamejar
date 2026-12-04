@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
 import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
-import { addCustomStarter, isolateStudioJar } from './jar_custom_starter.mjs';
+import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
@@ -203,18 +203,14 @@ function planPatches(mods, read, temporary) {
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
   if (mods.items !== undefined && mods.itemSchema !== 2) fail('Danh sách vật phẩm cần itemSchema 2 để xác định mã gốc.');
   if (mods.newGameChanges !== undefined && !Array.isArray(mods.newGameChanges)) fail('Cấu hình Khi chơi mới phải là một danh sách.');
-  for (const key of ['portals', 'npcs', 'deletedPetIds']) {
+  for (const key of ['portals', 'npcs']) {
     if (mods[key] !== undefined && (!Array.isArray(mods[key]) || mods[key].length)) fail('Chưa hỗ trợ xuất ' + key + '.');
   }
   const customPets = Array.isArray(mods.pets) ? mods.pets.filter((entry) => entry?.isCustom) : [];
   const starters = (mods.newGameChanges ?? []).filter((change) => change?.category === 'pet');
-  const pet = customPets.length === 1 && starters.length === 1 && starters[0].petId === customPets[0].id
-    ? customPets[0] : undefined;
   const assets = record(mods.customAssets ?? {}, 'customAssets');
   if (Object.values(assets).some((asset) => !isJarImage(asset))) fail('customAssets chứa ảnh không đúng định dạng.');
   const patches = new Map();
-  const start = initialJarBalances((mods.newGameChanges ?? []).filter((change) => !pet || change !== starters[0]));
-  if (start) patches.set('game/g.class', patchStartingCurrency(read('game/g.class'), start));
   const tables = (file) => {
     const data = read(file);
     return readOriginalTable(file, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
@@ -229,6 +225,34 @@ function planPatches(mods, read, temporary) {
   };
   const originalItems = extractDefaultItems({ db, chs });
   const originalPets = extractDefaultPets({ db, chs });
+  if (mods.deletedPetIds !== undefined && !Array.isArray(mods.deletedPetIds)) {
+    fail('deletedPetIds phải là danh sách mã loài tùy chỉnh đã xóa.');
+  }
+  // Studio retains retired IDs to avoid reusing them. The native JAR has no entries for those species.
+  const deletedPets = new Set((mods.deletedPetIds ?? []).map((id) =>
+    integer(id, originalPets.length, Number.MAX_SAFE_INTEGER, 'Mã loài tùy chỉnh đã xóa')));
+  if (customPets.some((entry) => deletedPets.has(entry.id)) || starters.some((entry) => deletedPets.has(entry.petId))) {
+    fail('Gói mod vẫn tham chiếu tới loài đã xóa. Kiểm tra danh mục, đội hình khi chơi mới và phòng hoang dã.');
+  }
+  const customIds = new Set(customPets.map((entry) => entry.id));
+  if (customIds.size !== customPets.length) fail('Sủng vật tùy chỉnh trùng mã.');
+  if (originalPets.length + customPets.length > 127) fail('Danh mục JAR chỉ chứa được tối đa 127 loài.');
+  const customStarters = starters.filter((entry) => customIds.has(entry.petId));
+  if (customStarters.length > 5) fail('Đội hình đầu game còn tối đa 5 chỗ ngoài sủng vật được chọn trong cốt truyện.');
+  for (const entry of customStarters) {
+    if (entry.destination !== 'party') fail('Sủng vật tùy chỉnh khi chơi mới cần được thêm vào đội hình.');
+    integer(entry.level, 1, 50, 'Cấp sủng vật khi chơi mới');
+  }
+  const startingIds = new Set(customStarters.map((entry) => entry.petId));
+  const species = customPets.toSorted((first, second) => first.id - second.id);
+  for (const entry of species) {
+    integer(entry.id, originalPets.length, 32767, 'Mã sủng vật Studio');
+    if (!startingIds.has(entry.id)) {
+      fail('Sủng vật #' + entry.id + ' ' + entry.name + ' cần được gán vào đội hình khi chơi mới.');
+    }
+  }
+  const start = initialJarBalances((mods.newGameChanges ?? []).filter((change) => !customStarters.includes(change)));
+  if (start) patches.set('game/g.class', patchStartingCurrency(read('game/g.class'), start));
   const originalDb = encodeDb(db);
   const originalTextCount = strings.length;
   const skillCatalog = planSkillCatalog({ mods, db, tables, textReference, patches });
@@ -252,7 +276,8 @@ function planPatches(mods, read, temporary) {
       }
     }
   }
-  for (const { entry, original } of matchRecords(pet ? mods.pets.filter((entry) => entry !== pet) : mods.pets, originalPets, 'Sủng vật')) {
+  for (const { entry, original } of matchRecords(Array.isArray(mods.pets) ? mods.pets.filter((entry) => !entry?.isCustom) : mods.pets,
+    originalPets, 'Sủng vật')) {
     const label = 'Sủng vật #' + entry.id;
     const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true },
       ['name', 'element', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects'], label);
@@ -263,19 +288,25 @@ function planPatches(mods, read, temporary) {
     }
     skillCatalog.applyProfile(entry, row);
   }
-  if (pet) {
-    integer(pet.id, originalPets.length, 32767, 'Mã sủng vật Studio');
-    addCustomStarter({
-      pet, starter: starters[0], assets, db, textReference,
+  const nativePetIds = species.length
+    ? addCustomSpecies({
+      species, starters: customStarters, assets, db, textReference,
       read, tables, encodeDb, patches, temporary, applySkillProfile: skillCatalog.applyProfile,
-    });
-  }
+    })
+    : new Map();
   const updatedDb = encodeDb(db);
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
-  const hasArtwork = addSkillArtwork(mods, skillCatalog, db, pet, patches, temporary);
-  if (skillCatalog.active || hasArtwork) patchSkillRuntime(read, patches, temporary, hasArtwork);
-  if (pet || skillCatalog.active) isolateStudioJar(read, patches, skillCatalog.active);
+  const hasArtwork = addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary);
+  const expandedRoster = species.length > 1 || species.some((entry) => entry.element < 6);
+  if (skillCatalog.active || hasArtwork || expandedRoster) patchSkillRuntime(read, patches, temporary, hasArtwork);
+  if (species.length || skillCatalog.active) {
+    // An older mod save may refer to different species or have a shorter bestiary.
+    const rosterKey = expandedRoster ? createHash('sha256')
+      .update(JSON.stringify(species.map(({ id, speciesKey, name }) => [id, speciesKey ?? name])))
+      .digest('hex').slice(0, 8).toUpperCase() : undefined;
+    isolateStudioJar(read, patches, skillCatalog.active, rosterKey);
+  }
 
   const dialogEdits = record(mods.editedDialogs ?? {}, 'Hội thoại');
   if (Object.keys(dialogEdits).length) {

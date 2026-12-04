@@ -214,7 +214,8 @@ public class PatchStudioJar implements Opcodes {
         if (owner.equals("game/g") && method.name.equals("a") && (method.desc.equals("(BIB)V") || method.desc.equals("(BI)B"))) {
             InsnList entry = new InsnList();
             entry.add(new VarInsnNode(ILOAD, 1));
-            entry.add(call("dexElement", "(I)I"));
+            entry.add(new VarInsnNode(ILOAD, 2));
+            entry.add(call("dexElementForSpecies", "(II)I"));
             entry.add(new VarInsnNode(ISTORE, 1));
             code.insert(entry);
         }

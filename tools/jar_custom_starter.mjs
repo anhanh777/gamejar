@@ -24,10 +24,11 @@ function replaceOnce(buffer, bytes, offset, value) {
   buffer[position + offset] = value;
 }
 
-function resizeSpeciesArrays(original) {
+function resizeSpeciesArrays(original, addedCount) {
   const result = Buffer.from(original);
-  replaceOnce(result, [0x59, 0x10, 6, 0x10, 12, 0x4f, 0xb5, 0, 78], 4, 13);
-  replaceOnce(result, [0x2a, 0xb4, 0, 57, 0x10, 6, 0x10, 12, 0xbc, 8, 0x53], 7, 13);
+  const size = 12 + addedCount;
+  replaceOnce(result, [0x59, 0x10, 6, 0x10, 12, 0x4f, 0xb5, 0, 78], 4, size);
+  replaceOnce(result, [0x2a, 0xb4, 0, 57, 0x10, 6, 0x10, 12, 0xbc, 8, 0x53], 7, size);
   return result;
 }
 
@@ -52,13 +53,14 @@ function parseScene(data) {
   return readOriginalScene(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
 }
 
-function insertStarter(original, args) {
+function insertStarters(original, grants) {
   const commands = parseScene(original)[0].events[3].commands;
   check(commands.length === 18 && commands[15].opcode === 3 && [6, 10, 14].every((index) =>
     commands[index].opcode === 41 && commands[index].args[0] === 16), 'Sự kiện chọn sủng vật gốc không đúng cấu trúc.');
   // All three branches already jump to this slot. Insert before the common ending.
   const oldEvent = encodeEvent(commands);
-  const newEvent = encodeEvent([...commands.slice(0, 15), { opcode: 87, args, textIds: [] }, ...commands.slice(15)]);
+  const additions = grants.map((args, index) => ({ opcode: 87, args: [...args, index], textIds: [] }));
+  const newEvent = encodeEvent([...commands.slice(0, 15), ...additions, ...commands.slice(15)]);
   const headerSize = 2 + original.readInt16BE(0) * 2;
   const length = original.readInt16BE(2);
   const room = original.subarray(headerSize, headerSize + length);
@@ -67,7 +69,10 @@ function insertStarter(original, args) {
   const start = headerSize + position;
   const result = Buffer.concat([original.subarray(0, start), newEvent, original.subarray(start + oldEvent.length)]);
   result.writeInt16BE(length + newEvent.length - oldEvent.length, 2);
-  check(parseScene(result)[0].events[3].commands[15].args.every((value, index) => value === args[index]),
+  const inserted = parseScene(result)[0].events[3].commands.slice(15, 15 + additions.length);
+  check(inserted.length === additions.length && inserted.every((entry, index) =>
+    entry.opcode === 87 && entry.args.length === additions[index].args.length &&
+    entry.args.every((value, field) => value === additions[index].args[field])),
     'Không đọc được lệnh thêm sủng vật sau khi ghi.');
   return result;
 }
@@ -121,49 +126,70 @@ export function encodeBattleSprite(sheet, animations, indices, frameCount) {
   ]);
 }
 
-export function addCustomStarter({ pet, starter, assets, db, textReference, read, tables, encodeDb, patches, temporary, applySkillProfile }) {
+export function addCustomSpecies({ species, starters, wildIds = new Set(), assets, db, textReference, read, tables,
+  encodeDb, patches, temporary, applySkillProfile }) {
+  const sprites = tables(spritePath)[0];
+  const grants = new Map();
+  for (const pet of species) {
+    const nativeId = db[0].length;
+    const spriteId = sprites.length;
+    const imageId = atlasId + grants.size;
+    const starter = starters.find((entry) => entry.petId === pet.id);
+    const skillId = appendSpecies({ pet, starter, wildEncounter: wildIds.has(pet.id), db, textReference, spriteId, applySkillProfile });
+    const art = spriteFor(pet, assets, temporary);
+    sprites.push([spriteId, imageId]);
+    patches.set(`data/spr/spr_${spriteId}_all(r)`, art.sprite);
+    patches.set(`data/img/img_${imageId}.mid`, art.atlas);
+    grants.set(pet.id, { nativeId, skillId });
+  }
+  patches.set(spritePath, encodeDb([sprites]));
+  if (starters.length) {
+    const commands = starters.map(({ petId, level }) => {
+      const { nativeId, skillId } = grants.get(petId);
+      return [0, nativeId, level, 3, 2, skillId, db[1][skillId][5]];
+    });
+    patches.set(scenePath, insertStarters(read(scenePath), commands));
+  }
+  patches.set('game/g.class', resizeSpeciesArrays(patches.get('game/g.class') ?? read('game/g.class'), species.length));
+  return new Map([...grants].map(([id, { nativeId }]) => [id, nativeId]));
+}
+
+function appendSpecies({ pet, starter, wildEncounter, db, textReference, spriteId, applySkillProfile }) {
   const fields = new Set(['id', 'name', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId', 'isCustom', 'wild',
     'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'battleHeight', 'battleFacing', 'battleDetail',
     'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects']);
   check(Object.keys(pet).every((field) => fields.has(field)), 'Hồ sơ có thiết lập sủng vật mới chưa hỗ trợ trong JAR.');
   check(pet.battleFacing === undefined || isBattleFacing(pet.battleFacing), 'Hướng ảnh chiến đấu không hợp lệ.');
   check(pet.battleDetail === undefined || validBattleDetail(pet.battleDetail), 'Chế độ thu nhỏ ảnh chiến đấu không hợp lệ.');
-  check(db[0].length === 100 && pet.element >= 6 && pet.wild === false && !pet.archived && pet.battleAssetId,
-    'JAR hiện hỗ trợ một sủng vật hệ Phong hoặc hệ mới, có ảnh chiến đấu và không xuất hiện hoang dã.');
+  check((pet.wild === false || wildEncounter) && !pet.archived && pet.battleAssetId,
+    'Sủng vật #' + pet.id + ' cần ảnh chiến đấu và cấu hình xuất hiện hợp lệ.');
   check(Object.keys(pet.battleAnimations ?? {}).every((name) => ['idle', 'attack', 'hit'].includes(name)),
     'Bộ khung có hành động chưa hỗ trợ.');
-  check(starter.destination === 'party' && Number.isInteger(starter.level) && starter.level >= 1 && starter.level <= 50,
+  check(starter ? starter.destination === 'party' && Number.isInteger(starter.level) && starter.level >= 1 && starter.level <= 50 : wildEncounter,
     'Sủng vật mới cần được đặt vào đội hình khi chơi mới, cấp 1 đến 50.');
   check(typeof pet.name === 'string' && pet.name.trim(), 'Sủng vật mới cần có tên.');
 
-  const nativeId = db[0].length;
-  const sprites = tables(spritePath)[0];
-  const spriteId = sprites.length;
   const row = [...db[0][98]];
   row[0] = textReference(pet.name, 'Tên sủng vật mới');
   row[17] = spriteId;
   const skillId = applySkillProfile(pet, row);
+  const referenceLevel = starter?.level ?? 5;
   for (const [stat, index, divisor] of [['hp', 5, 1], ['atk', 8, 1], ['def', 11, 10], ['spd', 14, 10]]) {
     const growth = (level) => Math.floor(row[index + 1] * level / divisor) + row[index + 2];
-    row[index] = pet[stat] - growth(starter.level);
+    row[index] = pet[stat] - growth(referenceLevel);
     check(Number.isInteger(pet[stat]) && row[index] + growth(1) > 0 && row[index] + growth(50) <= 26213,
       `Chỉ số ${stat} không hợp lệ trong phạm vi cấp của JAR.`);
   }
   db[0].push(row);
-  sprites.push([spriteId, atlasId]);
-  const art = spriteFor(pet, assets, temporary);
-  patches.set(spritePath, encodeDb([sprites]));
-  patches.set(`data/spr/spr_${spriteId}_all(r)`, art.sprite);
-  patches.set(`data/img/img_${atlasId}.mid`, art.atlas);
-  patches.set(scenePath, insertStarter(read(scenePath), [0, nativeId, starter.level, 3, 2, skillId, db[1][skillId][5], 0]));
-  patches.set('game/g.class', resizeSpeciesArrays(patches.get('game/g.class') ?? read('game/g.class')));
+  return skillId;
 }
 
-export function isolateStudioJar(read, patches, skillCatalog) {
-  patches.set('game/k.class', separateSaves(read('game/k.class'), skillCatalog ? 'SK6_RMS_' : 'DP6_RMS_'));
+export function isolateStudioJar(read, patches, skillCatalog, rosterKey) {
+  patches.set('game/k.class', separateSaves(read('game/k.class'), rosterKey ?? (skillCatalog ? 'SK6_RMS_' : 'DP6_RMS_')));
   const manifestPath = 'META-INF/MANIFEST.MF';
   const manifest = read(manifestPath).toString('utf8');
-  const title = skillCatalog ? 'Vuong Quoc Sung Vat - Studio Skills' : 'Vuong Quoc Sung Vat - Studio Mod';
+  const title = rosterKey ? 'Vuong Quoc Sung Vat - Studio ' + rosterKey
+    : skillCatalog ? 'Vuong Quoc Sung Vat - Studio Skills' : 'Vuong Quoc Sung Vat - Studio Mod';
   const updatedManifest = manifest.replace(/^MIDlet-Name:[^\r\n]*/m, `MIDlet-Name: ${title}`)
     .replace(/^MIDlet-1:[^,]+,/m, `MIDlet-1: ${title},`);
   check(updatedManifest.includes(`MIDlet-Name: ${title}`) && updatedManifest.includes(`MIDlet-1: ${title},`),

@@ -39,6 +39,11 @@ public final class StudioJarRules {
         return element > 6 ? 6 : element;
     }
 
+    public static int dexElementForSpecies(int element, int species) {
+        // The native bestiary uses contiguous species ranges. All appended IDs extend its last range.
+        return species >= 100 ? 6 : dexElement(element);
+    }
+
     public static int label(int element, short[][][] db) {
         int index = element + 4;
         if (index >= 4 && index < db[8].length && db[8][index].length > 0) return db[8][index][0];

@@ -19,7 +19,7 @@ Trong `E:\modgame`, cần có `vqsv-6.jar` gốc, `Dong-goi-JAR.cmd` và mã d�
 ## 2. Lưu cấu hình trên web
 
 1. Nếu bạn vừa sửa ảnh, khung hình hoặc chỉ số của Diepanan, vào **Sủng vật → Diepanan** rồi bấm **Lưu hồ sơ**. Trong **Hình ảnh**, dùng **Kích cỡ trong trận** để đặt chiều cao chuẩn cho tư thế **Đứng** và bật **Xem trước JAR** để xem trong khung 240 × 320. Studio và JAR dùng cùng tỉ lệ căn ảnh theo chân cho cả ảnh tĩnh, ra đòn và trúng đòn.
-2. Vào **Mod → Khi chơi mới → Sủng vật**. Chọn **Diepanan**, nhập cấp **5**, đặt **Vị trí ban đầu** là **Đội hình**, rồi bấm **Thêm vào đội hình bản nháp**. Nếu danh sách đã có dòng Diepanan đúng cấp và vị trí, dùng dòng đó.
+2. Vào **Mod → Khi chơi mới → Sủng vật**. Chọn **Diepanan**, nhập cấp **5**, đặt **Vị trí ban đầu** là **Đội hình**, rồi bấm **Thêm vào đội hình bản nháp**. Lặp lại cho **mada**, chọn cấp **5** và **Đội hình**. Giữ một dòng cho mỗi con nếu chỉ muốn nhận mỗi con một lần.
 3. Nếu muốn dùng hệ và chiêu mới, thêm chúng trong **Kho Kỹ năng → Quản lý hệ và chiêu**. Trong **Sủng vật → Kỹ năng & hiệu ứng**, chọn nhóm học, chiêu khởi đầu, cấp học cụ thể hoặc **Tắt học mới** cho từng chiêu rồi lưu hồ sơ.
    Để đưa ảnh và video vào JAR, mở **Kho Kỹ năng → Hồ sơ chiêu → Sửa hình ảnh**. Chọn hoặc tải biểu tượng, tải video để Studio tách khung, chọn vị trí hiệu ứng rồi bấm **Lưu hình ảnh** trước khi xuất JSON.
 4. Muốn lặp lại số dư của bản thử, đặt vàng và huy chương ở chế độ **Cộng thêm** với số lượng **999.999** mỗi loại. Kiểm tra danh sách bản nháp rồi bấm **Lưu khởi đầu**.
@@ -31,23 +31,23 @@ Trong `E:\modgame`, cần có `vqsv-6.jar` gốc, `Dong-goi-JAR.cmd` và mã d�
 
 1. Mở `E:\modgame` trong File Explorer.
 2. Chạy `Dong-goi-JAR.cmd`.
-3. Bấm **1** để đóng gói các thay đổi JAR hỗ trợ, gồm Diepanan và số dư khởi đầu trong cấu hình hiện tại. Mục **2** dành cho bản chỉ chỉnh vàng và huy chương.
+3. Bấm **1** để đóng gói các thay đổi JAR hỗ trợ, gồm Diepanan, mada và số dư khởi đầu trong cấu hình hiện tại. Mục **2** dành cho bản chỉ chỉnh vàng và huy chương.
 4. Đợi dòng **JAR mới** rồi mở đúng file ở đường dẫn đó. Script tự chọn tên còn trống, chẳng hạn `vqsv-build-01.jar` hoặc `vqsv-build-02.jar`.
 
 **Cách đặt tên file trong PowerShell**
 
 ```powershell
 Set-Location E:\modgame
-node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\vqsv-6.jar
+node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-mada.jar .\vqsv-6.jar
 ```
 
-Đổi `vqsv-diepanan-lan-2.jar` thành tên mới ở mỗi lần build. Công cụ dừng nếu tên đầu ra đã tồn tại.
+Đổi `vqsv-diepanan-mada.jar` thành tên mới ở mỗi lần build. Công cụ dừng nếu tên đầu ra đã tồn tại.
 
 ## 4. Cài và kiểm tra bản vừa build
 
 1. Chép JAR mới sang điện thoại nếu cần. Trong **J2ME Loader**, dùng nút **+** để nhập file JAR vừa tạo.
-2. Nếu gói có chỉnh hệ, chiêu hoặc cấp học, mở **Vuong Quoc Sung Vat - Studio Skills** và chọn **Chơi mới**. Gói chỉ thêm Diepanan dùng tên **Vuong Quoc Sung Vat - Studio Mod**. Hai bản dùng vùng lưu riêng và giữ save bản gốc.
-3. Đi tới đoạn chọn sủng vật ở **Thủy Mộc Thôn** và chọn một con theo cốt truyện. Mở đội hình để kiểm tra **Diepanan cấp 5** ở vị trí đầu và con bạn vừa chọn ở vị trí thứ hai.
+2. Với gói có nhiều loài tùy chỉnh, mở bản **Vuong Quoc Sung Vat - Studio** có mã ở cuối tên và chọn **Chơi mới**. Bản này dùng kho save riêng. Save của JAR gốc và bản Studio cũ vẫn nằm ở ứng dụng tương ứng.
+3. Chọn một pet theo cốt truyện ở **Thủy Mộc Thôn**. Đội hình sẽ có **Diepanan cấp 5**, **mada cấp 5** theo thứ tự cấu hình và pet cốt truyện.
 4. Với JSON đã dùng cho bản `vqsv-diepanan-studio.jar`, số dư khởi đầu là **1.000.999 vàng** (gồm 1.000 vàng gốc) và **999.999 huy chương**.
 5. Vào trận với đối thủ sống đủ lâu để đánh trả. So sánh vị trí chân của Diepanan khi **Đứng**, **Ra đòn** và **Trúng đòn**, rồi lưu và mở lại để kiểm tra đội hình. Nếu chưa gán bộ Trúng đòn, JAR dùng ảnh tĩnh đã căn.
 
@@ -56,7 +56,7 @@ node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\
 - Diepanan dùng hệ **Tinh Quang** và bắt đầu ở cấp 5 với **Tinh Quang Trảm**, 22 lượt dùng.
 - **Vũ Điệu Tinh Vân** mở ở cấp **17** theo cấu hình riêng của loài. **Phong Ấn Tinh Tú** được đặt **Tắt học mới**.
 - Chiêu mới dùng tác dụng của mẫu JAR đã chọn. Nếu có ảnh riêng, JAR hiện biểu tượng trong danh sách chiêu khi đánh và học chiêu. Nếu có video riêng, JAR phát các khung từ JSON theo tốc độ và vị trí đã lưu. Hệ mới được tính trung tính trong chiến đấu và dùng nhóm tra cứu của hệ Phong trong sổ gốc.
-- Công cụ hiện hỗ trợ một loài mới làm sủng vật khởi đầu, thuộc hệ Phong hoặc hệ tự tạo. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Mỗi hiệu ứng có tối đa 32 khung, mỗi khung từ 40 đến 1.000 ms.
+- Đội hình đầu game có tối đa 5 pet tùy chỉnh ngoài pet cốt truyện. Loài thêm mới giữ hệ chiến đấu được chọn và được tra cứu trong nhóm Phong của sổ JAR. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Mỗi hiệu ứng có tối đa 32 khung, mỗi khung từ 40 đến 1.000 ms.
 - Khi build lại cùng danh mục Diepanan có hệ và chiêu riêng, bản mới vẫn dùng vùng lưu **Studio Skills**. JAR đóng gói các ảnh cần dùng trong trận. Giữ file JSON để sửa và build lại.
 
 Có thể tạo bộ **Trúng đòn** thử từ khung **Đứng** đầu tiên đã có nền trong suốt. Chạy trên PowerShell 7 rồi dùng JSON đầu ra để build. Đổi tên đầu ra nếu đã có file cùng tên.
@@ -70,7 +70,7 @@ node .\tools\repack_jar.mjs .\vqsv-diepanan-trung-don.json .\vqsv-diepanan-ba-tu
 
 - **Không tìm thấy JSON** — Kiểm tra tên và ngày sửa của `E:\modgame\vqsv-studio-mods.json`. Dùng gói từ nút **Xuất JSON** của Studio.
 - **JAR đầu vào không khớp** — Dùng `vqsv-6.jar` gốc. Nếu chạy PowerShell, kiểm tra lại đường dẫn cuối cùng trong lệnh.
-- **Cấu hình sủng vật chưa hỗ trợ** — Với loài mới cần đặt hệ Phong hoặc hệ tự tạo, có ảnh chiến đấu, tắt xuất hiện hoang dã và thêm vào **Đội hình** khi chơi mới. Với hệ tự tạo, cần ít nhất một chiêu khả dụng thuộc hệ đó.
+- **Cấu hình sủng vật chưa hỗ trợ** — Loài mới cần ảnh chiến đấu, chiêu khởi đầu hợp lệ và được gán vào đội hình khi chơi mới. Với hệ tự tạo, cần ít nhất một chiêu khả dụng thuộc hệ đó.
 - **Không tìm thấy trình duyệt để chuyển ảnh** — Nếu Chrome nằm ở vị trí khác, đặt đường dẫn đến file `chrome.exe` trước khi chạy lại lệnh.
 
   ```powershell

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { packJar } from './repack_jar.mjs';
 import { encodeBattleSprite } from './jar_custom_starter.mjs';
 import { createStudioMods } from '../web/src/services/gameData.ts';
-import { readOriginalTable } from '../web/src/services/originalData.ts';
+import { readOriginalScene, readOriginalTable } from '../web/src/services/originalData.ts';
 
 const base = fileURLToPath(new URL('../vqsv-6.jar', import.meta.url));
 const asset = (name) => JSON.parse(readFileSync(new URL('../web/public/assets/' + name + '.json', import.meta.url)));
@@ -163,6 +163,54 @@ test('unsupported additions, deletions, and identifier conflicts fail without cr
     /chỉ hỗ trợ vàng và huy chương/);
   assert.equal(existsSync(output), false);
   assert.throws(() => packJar({}, base, base), /đã tồn tại/);
+}));
+
+test('accepts retired Studio species IDs without altering the JAR and rejects remaining references', () => temporary((folder) => {
+  const output = join(folder, 'retired-id.jar');
+  assert.deepEqual(packJar({ deletedPetIds: [103] }, base, output), []);
+  assert.deepEqual(readFileSync(output), readFileSync(base));
+  const rejected = join(folder, 'retired-conflict.jar');
+  assert.throws(() => packJar({ deletedPetIds: [0] }, base, rejected), /Mã loài tùy chỉnh đã xóa/);
+  assert.throws(() => packJar({ deletedPetIds: [103],
+    newGameChanges: [{ category: 'pet', petId: 103, level: 5, destination: 'party' }],
+  }, base, rejected), /tham chiếu tới loài đã xóa/);
+  assert.equal(existsSync(rejected), false);
+}));
+
+test('adds two custom starters with distinct sprites, native elements and a separate save namespace', () => temporary((folder) => {
+  const mods = defaults();
+  const portrait = readFileSync(new URL('../web/public/assets/icon.png', import.meta.url)).toString('base64');
+  mods.customAssets.pet = 'data:image/png;base64,' + portrait;
+  const pet = { hp: 180, atk: 80, def: 25, spd: 28, spriteId: 86, isCustom: true, wild: false, battleAssetId: 'pet' };
+  mods.pets.unshift({ ...pet, id: 102, name: 'mada', element: 0 }, { ...pet, id: 101, name: 'Diepanan', element: 6 });
+  mods.deletedPetIds = [103];
+  mods.newGameChanges = [
+    { category: 'pet', petId: 101, level: 5, destination: 'party' },
+    { category: 'pet', petId: 102, level: 7, destination: 'party' },
+  ];
+  const output = join(folder, 'two-starters.jar');
+  packJar(mods, base, output);
+  const extracted = join(folder, 'patched');
+  unpack(output, extracted);
+  const [pets] = table(extracted, 'data/script/db.mid');
+  const [names] = table(extracted, 'data/script/chs.mid');
+  const [sprites] = table(extracted, 'data/script/sprite.mid');
+  assert.equal(pets.length, 102);
+  assert.deepEqual(pets.slice(100).map((row) => [names[row[0]][0], row[1], sprites[row[17]][1]]),
+    [['Diepanan', 6, 31000], ['mada', 0, 31001]]);
+  const scene = readFileSync(join(extracted, 'data/event/scene_1.mid'));
+  const commands = readOriginalScene(scene.buffer.slice(scene.byteOffset, scene.byteOffset + scene.length))[0].events[3].commands;
+  assert.deepEqual(commands.slice(15, 17).map(({ opcode, args }) => [opcode, args[1], args[2], args[5], args[7]]),
+    [[87, 100, 5, 60, 0], [87, 101, 7, 0, 1]]);
+  const manifest = readFileSync(join(extracted, 'META-INF/MANIFEST.MF'), 'utf8');
+  const [key] = manifest.match(/(?<=Studio )[A-F0-9]{8}/);
+  const stores = readFileSync(join(extracted, 'game/k.class'), 'latin1');
+  assert.equal(stores.split(key).length - 1, 10);
+  assert.doesNotMatch(stores, /(?:PK6|SK6|DP6)_RMS_/);
+  const rejected = join(folder, 'too-many.jar');
+  mods.newGameChanges = Array(6).fill(mods.newGameChanges[0]);
+  assert.throws(() => packJar(mods, base, rejected), /tối đa 5 chỗ/);
+  assert.equal(existsSync(rejected), false);
 }));
 
 test('patches only the JAR constructor for the starting balances, leaving all data files intact', () => temporary((folder) => {
