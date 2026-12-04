@@ -1,17 +1,13 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pencil, Play, Save, Search } from 'lucide-react';
-import type { GameDatabase, PlayerSaveState, SkillArtwork, SkillEffectPlacement, StudioModState } from '../types/game';
-import { MAX_FRAME_MS, MIN_FRAME_MS } from '../services/battleAnimation';
+import { useEffect, useRef, useState } from 'react';
+import { Pencil, Play, Search } from 'lucide-react';
+import type { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { getPetCombatant } from '../services/battleRules';
 import { elementName, listElements } from '../services/studioSkills';
 import { speciesSkills } from '../services/petSkillbook';
-import { SKILL_EFFECT_PLACEMENTS, skillArtworkIds } from '../services/skillArtwork';
 import { describeSkill } from '../services/skillDescription';
-import { artworkKey, draftArtwork, imageSource, readArtwork } from '../services/studioArtwork';
-import type { StudioImages } from '../services/studioArtwork';
-import { extractVideoFrames } from '../services/videoFrames';
-import type { VideoFrameOptions } from '../services/videoFrames';
-import { BattleVideoImport } from './BattleVideoImport';
+import { imageSource } from '../services/studioArtwork';
+import { useSkillArtworkDraft } from './useSkillArtworkDraft';
+import { SkillArtworkControls } from './SkillArtworkControls';
 import { SkillThumbnail } from './BattleMoveBar';
 import { GamePlayer } from './GamePlayer';
 import { PetProfileMedia } from './PetProfileMedia';
@@ -27,7 +23,6 @@ interface Props {
   onSave: (mods: StudioModState) => void;
 }
 
-type Draft = { art: SkillArtwork; images: StudioImages };
 type Practice = { id: number; save: PlayerSaveState; mods: StudioModState; encounter: { petId: number; level: number } };
 
 export function SkillLibrary(props: Props) {
@@ -46,92 +41,27 @@ export function SkillLibrary(props: Props) {
 function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }: Props) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
-  const [draft, setDraft] = useState<Draft>();
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [casterId, setCasterId] = useState<number>();
   const [learnLevel, setLearnLevel] = useState<string>();
   const [replay, setReplay] = useState(0);
   const [practice, setPractice] = useState<Practice>();
   const runNumber = useRef(0);
-  const request = useRef<AbortController>();
   const arena = useRef<HTMLElement>(null);
-  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (practice) arena.current?.scrollIntoView({ block: 'nearest' }); }, [practice?.id]);
 
   const row = gameDb.db[1][selectedId] ?? gameDb.db[1][0];
   const name = gameDb.chs[row[1]] ?? 'Kỹ năng';
   const element = row[0];
   const support = row[3] === 0 && row[9] === 1;
-  const saved = mods.skillArtwork?.[selectedId];
-  const art = draft?.art ?? saved;
-  const images = useMemo(() => draft ? { ...mods.customAssets, ...draft.images } : mods.customAssets, [mods.customAssets, draft?.images]);
+  const replayEffect = () => setReplay((value) => value + 1);
+  const editor = useSkillArtworkDraft(mods, selectedId, support, replayEffect);
+  const { draft, art, images, busy } = editor;
   const candidates = mods.pets.filter((pet) => pet.element === element && !pet.archived);
   const caster = candidates.find((pet) => pet.id === casterId) ?? candidates[0];
   const target = mods.pets.find((pet) => pet.id !== caster?.id && !pet.archived);
   const required = caster && speciesSkills(gameDb, caster).find((skill) => skill.id === selectedId)?.requiredLevel;
   const level = 25;
-
-  function changeArt(change: Partial<SkillArtwork>) {
-    setDraft((current) => current && { ...current, art: { ...current.art, ...change } });
-  }
-
-  async function prepare(make: (signal: AbortSignal) => Promise<(draft: Draft) => Draft>) {
-    if (busy || !draft) return false;
-    const controller = new AbortController();
-    request.current = controller;
-    setBusy(true);
-    setMessage('');
-    try {
-      const update = await make(controller.signal);
-      if (controller.signal.aborted) return false;
-      setDraft((current) => current && update(current));
-      setReplay((value) => value + 1);
-      return true;
-    } catch (error) {
-      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Không đọc được tài nguyên.');
-      return false;
-    } finally {
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  }
-
-  function uploadIcon(file: File) {
-    return prepare(async () => {
-      const data = await readArtwork(file);
-      return (current) => {
-        const id = artworkKey(file.name, { ...mods.customAssets, ...current.images });
-        return { art: { ...current.art, iconAssetId: id }, images: { ...current.images, [id]: data } };
-      };
-    });
-  }
-
-  function uploadVideo(file: File, options: VideoFrameOptions) {
-    return prepare(async (signal) => {
-      const { uploads, frameMs } = await extractVideoFrames(file, options, signal);
-      return (current) => {
-        const pool: StudioImages = Object.assign(Object.create(null), mods.customAssets, current.images);
-        const images: StudioImages = Object.assign(Object.create(null), current.images);
-        const frames = uploads.map(({ name, data }) => {
-          const id = artworkKey(name, pool);
-          pool[id] = data;
-          images[id] = data;
-          return id;
-        });
-        return { images, art: { ...current.art, effect: { frames, frameMs,
-          placement: current.art.effect?.placement ?? (support ? 'caster' : 'target') } } };
-      };
-    });
-  }
-
-  function previewMods() {
-    if (!draft) return mods;
-    const skillArtwork = { ...mods.skillArtwork };
-    if (draft.art.iconAssetId || draft.art.effect) skillArtwork[selectedId] = draft.art;
-    else delete skillArtwork[selectedId];
-    return { ...mods, skillArtwork,
-      customAssets: { ...mods.customAssets, ...draftArtwork(draft.images, skillArtworkIds(draft.art)) } };
-  }
 
   function save(next: StudioModState, success: string) {
     try {
@@ -146,7 +76,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
 
   function testSkill() {
     if (!caster || !target || busy) return;
-    const next = previewMods();
+    const next = editor.previewMods();
     const skillEffects = { ...caster.skillEffects };
     delete skillEffects[selectedId];
     const trialMods = { ...next, pets: next.pets.map((pet) => pet.id === caster.id ? { ...pet, skillEffects } : pet) };
@@ -193,7 +123,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
       <div className="editor-results">
         {!filtered.length && <p className="muted">Không tìm thấy kỹ năng.</p>}
         {filtered.map(({ id, label, entry }) => <button type="button" key={id} className="pet-catalog-row" disabled={Boolean(draft)}
-          aria-pressed={selectedId === id} onClick={() => { onSelect(id); setLearnLevel(undefined); setMessage(''); setPractice(undefined); }}>
+          aria-pressed={selectedId === id} onClick={() => { onSelect(id); editor.cancel(); setLearnLevel(undefined); setMessage(''); setPractice(undefined); }}>
           <SkillThumbnail id={entry[10] ?? id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
           <span><strong>{label}</strong><small>#{id} · {elementName(mods, entry[0])}{gameDb.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small></span>
         </button>)}
@@ -206,7 +136,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
           <div><h2>{name}</h2><p className="muted">#{selectedId} · {elementName(mods, element)} · {row[5]} lượt dùng khi đầy</p></div>
         </div>
         {!draft && <button type="button" className="btn btn-primary" onClick={() => {
-          setDraft({ art: saved ?? {}, images: {} }); setMessage('');
+          editor.start(); setMessage('');
         }}><Pencil size={16} /> Sửa hình ảnh</button>}
       </header>
       {caster && target && <div className="pet-profile-media-grid">
@@ -239,45 +169,9 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
         <button type="button" className="btn btn-secondary" onClick={() => assign('disabled')}>Tắt học mới</button>
         <button type="button" className="btn btn-secondary" onClick={() => assign('default')}>Theo nhóm học</button>
       </div>}
-      {draft && <div className="pet-frame-editor">
-        <h3>Biểu tượng</h3>
-        <div className="sheet-actions">
-          <label className="btn btn-secondary file-button"><Image size={16} /> Tải biểu tượng
-            <input type="file" accept="image/png,image/webp" aria-label="Tải biểu tượng kỹ năng" disabled={busy}
-              onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadIcon(file); }} />
-          </label>
-          <select aria-label="Chọn biểu tượng trong kho" value={draft.art.iconAssetId ?? ''} disabled={busy}
-            onChange={(event) => changeArt({ iconAssetId: event.target.value || undefined })}>
-            <option value="">Biểu tượng gốc</option>
-            {Object.keys(images).filter((id) => imageSource(images, id)).map((id) => <option key={id} value={id}>{id}</option>)}
-          </select>
-        </div>
-        <h3>Hiệu ứng kỹ năng</h3>
-        <div className="sheet-actions">
-          <BattleVideoImport label="Hiệu ứng" pending={busy} hasFrames={Boolean(art?.effect)} onExtract={uploadVideo} />
-          {art?.effect && <button type="button" className="btn btn-secondary" disabled={busy}
-            onClick={() => { changeArt({ effect: undefined }); setReplay(replay + 1); }}>Dùng hiệu ứng gốc</button>}
-        </div>
-        {draft.art.effect && <div className="editor-fields skill-library-fields">
-          <label>Vị trí hiệu ứng<select value={draft.art.effect.placement} disabled={busy} onChange={(event) => {
-            const effect = draft.art.effect;
-            if (effect) changeArt({ effect: { ...effect, placement: event.target.value as SkillEffectPlacement } });
-          }}>{SKILL_EFFECT_PLACEMENTS.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select></label>
-          <label>Thời gian mỗi khung · {draft.art.effect.frameMs} ms ({draft.art.effect.frames.length} khung)
-            <input type="range" min={MIN_FRAME_MS} max={MAX_FRAME_MS} step={10} disabled={busy}
-              value={draft.art.effect.frameMs} onChange={(event) => {
-                if (draft.art.effect) changeArt({ effect: { ...draft.art.effect, frameMs: Number(event.target.value) } });
-              }} /></label>
-        </div>}
-        <div className="sheet-actions">
-          <button type="button" className="btn btn-primary" disabled={busy}
-            onClick={() => { if (save(previewMods(), 'Đã lưu hình ảnh kỹ năng.')) setDraft(undefined); }}><Save size={16} /> Lưu hình ảnh</button>
-          <button type="button" className="btn btn-secondary" onClick={() => {
-            request.current?.abort(); setBusy(false); setDraft(undefined); setPractice(undefined); setMessage('');
-          }}>Hủy bản nháp</button>
-        </div>
-        {busy && <p role="status">Đang xử lý hình ảnh…</p>}
-      </div>}
+      {draft && <SkillArtworkControls editor={editor} onReplay={replayEffect}
+        onSave={() => editor.commit(onSave)} onCancel={() => { editor.cancel(); setPractice(undefined); }} />}
+      {editor.message && <p role="status">{editor.message}</p>}
       {message && <p role="status">{message}</p>}
     </section>
     {practice && <section className="panel studio-pet-playtest" ref={arena} aria-label="Trận thử kỹ năng">

@@ -344,10 +344,13 @@ summary { cursor: pointer; }
 .battle-video-fields input { min-width: 0; width: 100%; }
 .skill-thumbnail { display: block; object-fit: contain; flex-shrink: 0; }
 .skill-library-fields label { display: grid; gap: 5px; min-width: 0; }
-.skill-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.skill-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: start; gap: 10px; }
 .skill-catalog-grid article { display: grid; align-content: start; gap: 6px; }
 .skill-catalog-card-title { display: flex; align-items: center; gap: 6px; }
 .skill-catalog-card-title small { display: block; }
+.skill-catalog-grid .file-button:has(input:disabled) { opacity: .52; cursor: default; }
+.skill-catalog-grid .skill-artwork-controls .editor-fields { grid-template-columns: minmax(0, 1fr); }
+.skill-catalog-grid .skill-artwork-controls .battle-video-fields { grid-template-columns: minmax(0, 1fr); }
 .skill-effect-preview {
   position: relative;
   display: grid;

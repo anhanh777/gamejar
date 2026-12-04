@@ -8,11 +8,13 @@ interface Props {
   loop?: boolean;
   pending: boolean;
   hasFrames: boolean;
+  initialFile?: File;
+  onFileChange?: (file: File | undefined) => void;
   onExtract: (file: File, options: VideoFrameOptions) => Promise<boolean>;
 }
 
-export function BattleVideoImport({ label, loop = false, pending, hasFrames, onExtract }: Props) {
-  const [file, setFile] = useState<File>();
+export function BattleVideoImport({ label, loop = false, pending, hasFrames, initialFile, onFileChange, onExtract }: Props) {
+  const [file, setFile] = useState(initialFile);
   const [url, setUrl] = useState<string>();
   const [duration, setDuration] = useState<number>();
   const [start, setStart] = useState('0');
@@ -37,6 +39,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, onE
     setStart('0');
     setEnd('');
     setFile(next);
+    onFileChange?.(next);
   }
 
   async function readDuration(video: HTMLVideoElement) {

@@ -3,9 +3,7 @@ import { Archive, Plus, RotateCcw, Save } from 'lucide-react';
 import type { GameDatabase, StudioElement, StudioModState, StudioSkill } from '../types/game';
 import { speciesStarterSkills } from '../services/petSkillbook';
 import { CATALOG_ID_LIMIT, catalogError, elementName, listElements, PET_ELEMENTS } from '../services/studioSkills';
-import { SkillEffectPreview } from './SkillEffectPreview';
-import { SkillThumbnail } from './BattleMoveBar';
-import { imageSource } from '../services/studioArtwork';
+import { SkillCatalogCard } from './SkillCatalogCard';
 
 type Draft = { kind: 'element'; id?: number; entry: StudioElement } | { kind: 'skill'; id?: number; entry: StudioSkill };
 
@@ -18,6 +16,8 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
   const [draft, setDraft] = useState<Draft>();
   const [message, setMessage] = useState('');
   const [playback, setPlayback] = useState<{ id: number }>();
+  const [artworkId, setArtworkId] = useState<number>();
+  const editingArtwork = artworkId !== undefined;
   const elements = listElements(mods, true);
   const archived = mods.elements?.[filter]?.archived;
   const species = mods.pets.filter((pet) => !pet.archived && pet.element === filter);
@@ -91,11 +91,11 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
 
   return <div className="editor-layout">
     <aside className="panel pet-catalog-list">
-      <button className="btn btn-primary" type="button" disabled={Boolean(draft)}
+      <button className="btn btn-primary" type="button" disabled={Boolean(draft) || editingArtwork}
         onClick={() => { setDraft({ kind: 'element', entry: { name: '' } }); setMessage(''); }}><Plus size={16} /> Thêm hệ</button>
       <div className="editor-results">
         {elements.map(({ id, name }) => <button className="pet-catalog-row" type="button" key={id} aria-pressed={id === filter}
-          disabled={Boolean(draft)} onClick={() => { setFilter(id); setSearch(''); setMessage(''); }}>
+          disabled={Boolean(draft) || editingArtwork} onClick={() => { setFilter(id); setSearch(''); setMessage(''); }}>
           <span><strong>{name}</strong><small>#{id}{mods.elements?.[id]?.archived ? ' · Đã ẩn' : ''}</small></span>
         </button>)}
       </div>
@@ -104,10 +104,10 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
       <header className="studio-toolbar"><div><h2>{elementName(mods, filter)}</h2>
         <p className="muted">{species.length} loài đang dùng · {skills.filter(({ id }) => !db.hiddenSkills?.has(id)).length} chiêu</p></div>
         {!draft && <div className="sheet-actions">
-          <button className="btn btn-primary" type="button" disabled={archived} onClick={newSkill}><Plus size={16} /> Thêm chiêu</button>
-          <button className="btn btn-secondary" type="button" onClick={() => setDraft({ kind: 'element', id: filter,
+          <button className="btn btn-primary" type="button" disabled={archived || editingArtwork} onClick={newSkill}><Plus size={16} /> Thêm chiêu</button>
+          <button className="btn btn-secondary" type="button" disabled={editingArtwork} onClick={() => setDraft({ kind: 'element', id: filter,
             entry: { name: elementName(mods, filter), archived } })}>Sửa hệ</button>
-          <button className="btn btn-secondary" type="button" onClick={() => {
+          <button className="btn btn-secondary" type="button" disabled={editingArtwork} onClick={() => {
             const active = db.db[1].some((row, id) => row[0] === filter && !db.hiddenSkills?.has(id));
             if (!archived && (species.length || active)) return setMessage('Hãy chuyển các loài sang hệ khác và ẩn các chiêu của hệ trước.');
             save({ ...mods, elements: { ...mods.elements, [filter]: { name: elementName(mods, filter), archived: !archived } } },
@@ -146,27 +146,14 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
           <button className="btn btn-secondary" type="button" onClick={() => { setDraft(undefined); setMessage(''); }}>Hủy</button></div>
       </form> : <>
         <label className="search-field"><input type="search" placeholder="Tìm chiêu trong hệ" aria-label="Tìm chiêu trong hệ" value={search}
-          onChange={(event) => setSearch(event.target.value)} /></label>
+          disabled={editingArtwork} onChange={(event) => setSearch(event.target.value)} /></label>
         {!matching.length && <p className="muted">Chưa có chiêu phù hợp.</p>}
-        <div className="skill-catalog-grid">{matching.map(({ row, id, name }) => <article className="pet-frame-editor" key={id}>
-          <SkillEffectPreview name={name} templateId={row[10] ?? id} support={row[3] === 0 && row[9] === 1}
-            effect={mods.skillArtwork?.[id]?.effect ?? mods.skillArtwork?.[row[10]]?.effect} images={mods.customAssets}
-            playback={playback?.id === id ? playback : undefined} onPlay={() => setPlayback({ id })} />
-          <div className="skill-catalog-card-title">
-            <SkillThumbnail id={row[10] ?? id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
-            <div>
-              <strong>{name}</strong>
-              <small className="muted">#{id} · Bậc {row[4]} · {row[5]} lượt{db.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small>
-            </div>
-          </div>
-          <div className="sheet-actions">
-            <button className="btn btn-secondary" type="button" onClick={() => onOpen(id)}>Hồ sơ chiêu</button>
-            <button className="btn btn-secondary" type="button" onClick={() => editSkill(id, row)}>Sửa</button>
-            <button className="btn btn-secondary" type="button" disabled={archived} onClick={() => archiveSkill(id, row)}>
-              {db.hiddenSkills?.has(id) ? 'Khôi phục' : 'Xóa khỏi danh mục'}
-            </button>
-          </div>
-        </article>)}</div>
+        <div className="skill-catalog-grid">{matching.map(({ row, id, name }) => <SkillCatalogCard key={id}
+          id={id} row={row} name={name} hidden={Boolean(db.hiddenSkills?.has(id))} archived={Boolean(archived)}
+          artworkLocked={editingArtwork} mods={mods} onSave={onSave}
+          playback={playback?.id === id ? playback : undefined} onPlay={() => setPlayback({ id })}
+          onOpen={() => onOpen(id)} onEdit={() => editSkill(id, row)} onArchive={() => archiveSkill(id, row)}
+          onArtworkEdit={(open) => setArtworkId(open ? id : undefined)} />)}</div>
       </>}
       {message && <p role="status">{message}</p>}
     </section>
