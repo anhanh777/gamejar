@@ -333,6 +333,15 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     { petId: draft.base.id, level, hp: draft.base.hp, maxHp: draft.base.hp, exp: 0 }) : undefined;
   const displayStat = (before: number | undefined, after: number) =>
     before === undefined || before === after ? String(after) : before + ' → ' + after;
+  const testingControls = <div className="pet-profile-testing editor-fields">
+    <label>Cấp xem trước<select value={level} onChange={(event) => setLevel(Number(event.target.value))}>
+      {Array.from({ length: 50 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>Cấp {value}</option>)}
+    </select></label>
+    <label>Đối thủ thử nghiệm<select value={opponent?.id ?? ''} onChange={(event) => setOpponentId(Number(event.target.value))}>
+      {mods.pets.filter((entry) => entry.id !== profile?.id && (!entry.archived || entry.id === opponent?.id))
+        .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+    </select></label>
+  </div>;
   return <div className="editor-layout">
     <aside className="panel pet-catalog-list">
       <button className="btn btn-primary" disabled={Boolean(draft)} onClick={() => createDraft()}><Plus size={16} /> Tạo loài mới</button>
@@ -380,15 +389,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
           {profileTabs.map(([key, label]) => <button type="button" key={key} className="btn btn-secondary"
             aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
         </nav>
-        <div className="pet-profile-testing editor-fields">
-          <label>Cấp xem trước<select value={level} onChange={(event) => setLevel(Number(event.target.value))}>
-            {Array.from({ length: 50 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>Cấp {value}</option>)}
-          </select></label>
-          <label>Đối thủ thử nghiệm<select value={opponent?.id ?? ''} onChange={(event) => setOpponentId(Number(event.target.value))}>
-            {mods.pets.filter((entry) => entry.id !== profile.id && (!entry.archived || entry.id === opponent?.id))
-              .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-          </select></label>
-        </div>
+        {(tab !== 'skills' || !opponent) && testingControls}
         <form className="pet-catalog-form" onSubmit={saveDraft} noValidate>
           <fieldset disabled={busy} className="pet-profile-fields">
             {tab === 'stats' && <>
@@ -468,8 +469,9 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 {' · '}{BATTLE_POSES.map(([key, label]) => label + ' ' + (profile.battleAnimations?.[key]?.frames.length ?? 0)).join(' · ')}</p>}
             </div>}
             {tab === 'skills' && opponent && <PetSkillProfile key={profile.id + ':' + profile.element}
-              gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level}
+              gameDb={gameDb} mods={profileMods} pet={profile} opponent={opponent} level={level} testingControls={testingControls}
               onChange={draft ? changeProfile : undefined} onOpenSkill={draft ? undefined : onOpenSkill}
+              onEdit={() => { setDraft(makeDraft(selected)); setMessage(''); }}
               onTest={(skill) => void applyProfile(true, skill)} />}
             {tab === 'evolution' && <PetEvolutionProfile gameDb={gameDb} mods={profileMods} pet={profile}
               editing={Boolean(draft)} onChange={(evolutions) => changeProfile({ evolutions })} onSelect={selectProfile}

@@ -306,9 +306,24 @@ summary { cursor: pointer; }
 .pet-profile-testing label { display: grid; gap: 5px; }
 .pet-profile-statline, .pet-evolution-option { border: 1px solid var(--border); border-radius: 9px; padding: 10px; background: var(--bg-card); }
 .pet-profile-statline span { padding-inline: 5px; }
-.pet-skill-options { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 2px 2px 8px; }
-.pet-skill-options .btn { flex: 0 0 140px; white-space: normal; text-align: left; }
-.pet-skill-options small { display: block; color: var(--text-muted); }
+.pet-skill-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pet-skill-starter { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: #382e23; }
+.pet-skill-starter > svg { color: var(--accent); flex: none; }
+.pet-skill-starter small, .pet-skill-starter strong { display: block; }
+.pet-skill-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 138px), 1fr)); gap: 8px; }
+.pet-skill-options .btn { min-width: 0; min-height: 66px; justify-content: flex-start; padding: 8px; text-align: left; }
+.pet-skill-options .btn[aria-pressed="true"] { background: #382e23; color: var(--text-main); }
+.pet-skill-card-info { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.pet-skill-card-info small { display: flex; align-items: center; gap: 3px; font-weight: 500; }
+.pet-skill-card-info .pet-skill-card-starter { color: var(--accent); }
+.pet-skill-workbench { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr)); gap: 12px; align-items: start; }
+.pet-skill-learning-level { display: grid; gap: 5px; width: min(100%, 340px); }
+.pet-skill-preview .pet-profile-preview { margin-inline: auto; }
+.pet-skill-metrics { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.pet-skill-metrics span { padding: 4px 8px; border-radius: 6px; color: var(--text-muted); background: var(--bg-card); font-size: 12px; }
+.pet-skill-metrics b { color: var(--text-main); }
+.pet-skill-advanced summary { cursor: pointer; font-weight: 700; }
+.pet-skill-advanced[open] > * + * { margin-top: 8px; }
 .pet-profile-media-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
 .pet-profile-preview { display: block; width: 100%; max-width: 480px; height: auto; background: #111f31; border: 1px solid var(--border); border-radius: 8px; }
 .pet-jar-preview { max-width: 240px; }
