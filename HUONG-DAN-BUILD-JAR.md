@@ -18,7 +18,7 @@ Trong `E:\modgame`, cần có `vqsv-6.jar` gốc, `Dong-goi-JAR.cmd` và mã d�
 
 ## 2. Lưu cấu hình trên web
 
-1. Nếu bạn vừa sửa ảnh, khung hình hoặc chỉ số của Diepanan, vào **Sủng vật → Diepanan** rồi bấm **Lưu hồ sơ**.
+1. Nếu bạn vừa sửa ảnh, khung hình hoặc chỉ số của Diepanan, vào **Sủng vật → Diepanan** rồi bấm **Lưu hồ sơ**. Trong **Hình ảnh**, dùng **Kích cỡ trong trận** để đặt chiều cao chuẩn cho tư thế **Đứng** và bật **Xem trước JAR** để xem trong khung 240 × 320. Studio và JAR dùng cùng tỉ lệ căn ảnh theo chân cho cả ảnh tĩnh, ra đòn và trúng đòn.
 2. Vào **Mod → Khi chơi mới → Sủng vật**. Chọn **Diepanan**, nhập cấp **5**, đặt **Vị trí ban đầu** là **Đội hình**, rồi bấm **Thêm vào đội hình bản nháp**. Nếu danh sách đã có dòng Diepanan đúng cấp và vị trí, dùng dòng đó.
 3. Nếu muốn dùng hệ và chiêu mới, thêm chúng trong **Kho Kỹ năng → Quản lý hệ và chiêu**. Trong **Sủng vật → Kỹ năng & hiệu ứng**, chọn nhóm học, chiêu khởi đầu, cấp học cụ thể hoặc **Tắt học mới** cho từng chiêu rồi lưu hồ sơ.
    Để đưa ảnh và video vào JAR, mở **Kho Kỹ năng → Hồ sơ chiêu → Sửa hình ảnh**. Chọn hoặc tải biểu tượng, tải video để Studio tách khung, chọn vị trí hiệu ứng rồi bấm **Lưu hình ảnh** trước khi xuất JSON.

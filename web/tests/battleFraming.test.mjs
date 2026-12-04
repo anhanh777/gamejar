@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeFraming, matchFraming, standingFraming, subjectBounds, typicalFraming } from '../src/services/battleFraming.ts';
+import { subjectBounds } from '../src/services/battleFraming.ts';
+import { placeBattlePose, validBattleHeight } from '../src/services/battleSpriteSheet.ts';
 
 function silhouette(width, height, regions) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -18,33 +19,29 @@ test('measures the visible sprite rather than transparent padding or a distant s
   assert.equal(subjectBounds(silhouette(20, 20, [[1, 1, 18, 18, 20]])), undefined);
 });
 
-test('matches action size and ground position to standing art without cancelling motion', () => {
-  const standing = describeFraming({ left: 105, top: 88, right: 151, bottom: 150 }, 128, 160);
-  const attack = [
-    describeFraming({ left: 115, top: 117, right: 138, bottom: 148 }, 128, 160),
-    describeFraming({ left: 109, top: 116, right: 132, bottom: 147 }, 128, 160),
-    describeFraming({ left: 104, top: 117, right: 127, bottom: 148 }, 128, 160),
-  ];
-  const reference = typicalFraming(attack);
-  const placed = matchFraming(reference, standing);
-  assert.equal(placed.scale, 2);
-  assert.equal(reference.baseline * placed.scale + placed.y, standing.baseline);
-  assert.equal(reference.centerX * placed.scale + placed.x, standing.centerX);
-  const first = attack[0].centerX * placed.scale + placed.x;
-  const last = attack.at(-1).centerX * placed.scale + placed.x;
-  assert.equal(first - last, 22);
+test('all poses use the same height and foot baseline without resizing each attack frame', () => {
+  const standing = placeBattlePose([{ left: 15, top: 20, right: 55, bottom: 60 }], 48)[0];
+  const attack = placeBattlePose([
+    { left: 15, top: 32, right: 35, bottom: 52 },
+    { left: 20, top: 32, right: 40, bottom: 52 },
+    { left: 20, top: 36, right: 40, bottom: 52 },
+  ], 48);
+  const hit = placeBattlePose([{ left: 9, top: 14, right: 44, bottom: 44 }], 48)[0];
+  assert.equal(standing.height, 48);
+  assert.equal(attack[0].height, 48);
+  assert.equal(hit.height, 48);
+  assert.equal(standing.y + standing.height, 0);
+  assert.equal(attack[0].y + attack[0].height, 0);
+  assert.equal(hit.y + hit.height, 0);
+  assert.equal(attack[1].x - attack[0].x, 12);
+  assert.equal(attack[2].width, attack[0].width);
+  assert.ok(attack[2].height < attack[0].height);
 });
 
-test('standing frames with excess padding fill the battle stage while full-size sprites keep their framing', () => {
-  const padded = describeFraming({ left: 110, top: 104, right: 150, bottom: 150 }, 128, 160);
-  const reference = standingFraming(padded, 128, 66);
-  const placement = matchFraming(padded, reference);
-  assert.ok(Math.abs(padded.span * placement.scale - 58.08) < .001);
-  assert.equal(padded.centerX * placement.scale + placement.x, 0);
-  assert.equal(padded.baseline * placement.scale + placement.y, 0);
-
-  const filled = describeFraming({ left: 69, top: 36, right: 185, bottom: 154 }, 128, 160);
-  const unchanged = standingFraming(filled, 128, 66);
-  assert.equal(matchFraming(filled, unchanged).scale, 66 / 128);
-  assert.equal(unchanged.baseline, filled.baseline * 66 / 128);
+test('the size control accepts only supported whole-pixel heights', () => {
+  assert.equal(validBattleHeight(32), true);
+  assert.equal(validBattleHeight(72), true);
+  assert.equal(validBattleHeight(31), false);
+  assert.equal(validBattleHeight(73), false);
+  assert.equal(validBattleHeight(48.5), false);
 });

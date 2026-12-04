@@ -211,6 +211,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
       </header>
       {caster && target && <div className="pet-profile-media-grid">
         <PetProfileMedia spriteId={caster.spriteId} targetSpriteId={target.spriteId}
+          battleHeight={caster.battleHeight} targetBattleHeight={target.battleHeight}
           imageUrl={imageSource(images, caster.battleAssetId)} targetImageUrl={imageSource(images, target.battleAssetId)}
           animations={caster.battleAnimations} targetAnimations={target.battleAnimations}
           images={images} effectId={row[10] ?? selectedId} videoEffect={art?.effect ??

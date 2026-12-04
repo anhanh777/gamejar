@@ -22,6 +22,7 @@ import { BattleAnimationEditor } from './BattleAnimationEditor';
 import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS } from '../services/battleAnimation';
 import { extractVideoFrames } from '../services/videoFrames';
 import type { VideoFrameOptions } from '../services/videoFrames';
+import { BATTLE_HEIGHT } from '../services/battleSpriteSheet';
 
 const profileTabs = [
   ['stats', 'Chỉ số'], ['art', 'Hình ảnh'], ['skills', 'Kỹ năng & hiệu ứng'],
@@ -75,6 +76,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   const [opponentId, setOpponentId] = useState<number>();
   const [motion, setMotion] = useState<BattlePose>('idle');
   const [staticPreviewId, setStaticPreviewId] = useState<number>();
+  const [jarPreview, setJarPreview] = useState(false);
   const [replay, setReplay] = useState(0);
   const [loadingFrames, setLoadingFrames] = useState<BattlePose>();
   const pendingFrames = useRef<AbortController>();
@@ -419,7 +421,12 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 <div><h3>Chân dung đội hình</h3>{previewId !== undefined && Number.isSafeInteger(previewId) &&
                   <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
-                  animations={staticPreview ? undefined : profile.battleAnimations} images={profileMods.customAssets}
+                  animations={profile.battleAnimations} images={profileMods.customAssets}
+                  battleHeight={profile.battleHeight} staticOnly={staticPreview} jarPreview={jarPreview}
+                  targetSpriteId={jarPreview ? opponent?.spriteId : undefined}
+                  targetImageUrl={jarPreview ? imageSource(profileMods.customAssets, opponent?.battleAssetId) : undefined}
+                  targetAnimations={jarPreview ? opponent?.battleAnimations : undefined}
+                  targetBattleHeight={opponent?.battleHeight}
                   motion={staticPreview ? 'idle' : motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
@@ -430,7 +437,17 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 {battleFrameIds(profile.battleAnimations).length > 0 && <button type="button" className="btn btn-secondary"
                   aria-pressed={staticPreview} disabled={Boolean(loadingFrames)}
                   onClick={() => setStaticPreviewId(staticPreview ? undefined : profile.id)}>Xem ảnh tĩnh</button>}
+                <button type="button" className="btn btn-secondary" aria-pressed={jarPreview}
+                  onClick={() => setJarPreview(!jarPreview)}>Xem trước JAR</button>
               </div>
+              {(profile.battleAssetId || battleFrameIds(profile.battleAnimations).length > 0) && <div className="editor-fields">
+                <label>Kích cỡ trong trận · {profile.battleHeight ?? BATTLE_HEIGHT.default} px
+                  <input type="range" min={BATTLE_HEIGHT.min} max={BATTLE_HEIGHT.max} step={1}
+                    aria-label="Kích cỡ trong trận" value={profile.battleHeight ?? BATTLE_HEIGHT.default} disabled={!draft}
+                    onChange={(event) => changeProfile({ battleHeight: Number(event.target.value) })} />
+                </label>
+                {jarPreview && <small className="muted">Khung JAR 240 × 320 · Theo chiều cao tư thế Đứng</small>}
+              </div>}
               {draft ? <>
                 <ArtworkPicker label="Chân dung" spriteId={previewId ?? profile.spriteId} assetId={profile.portraitAssetId}
                   images={availableImages} names={petSpriteNames} resetLabel="Theo ảnh chiến đấu" onPendingChange={artworkPending} cleanBackground

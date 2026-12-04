@@ -1,0 +1,119 @@
+import { subjectBounds } from './battleFraming.ts';
+
+export const BATTLE_HEIGHT = { min: 32, max: 72, default: 48 };
+
+export function validBattleHeight(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= BATTLE_HEIGHT.min && value <= BATTLE_HEIGHT.max;
+}
+
+export type BattleSpriteGroup = ReadonlyArray<HTMLImageElement>;
+type Bounds = NonNullable<ReturnType<typeof subjectBounds>>;
+
+export function placeBattlePose(sequence: Bounds[], height: number) {
+  const median = (values: number[]) => {
+    const ordered = [...values].sort((a, b) => a - b);
+    return (ordered[Math.floor((ordered.length - 1) / 2)] + ordered[Math.floor(ordered.length / 2)]) / 2;
+  };
+  const scale = height / median(sequence.map(({ top, bottom }) => bottom - top));
+  const x = median(sequence.map(({ left, right }) => (left + right) / 2));
+  const y = median(sequence.map(({ bottom }) => bottom));
+  return sequence.map(({ left, right, top, bottom }) => ({
+    x: (left - x) * scale, y: (top - y) * scale, width: (right - left) * scale, height: (bottom - top) * scale,
+  }));
+}
+
+// The JAR packer runs this same function in a local browser.
+export function prepareBattleSprites(
+  portrait: HTMLImageElement | undefined,
+  groups: Record<string, BattleSpriteGroup>,
+  height: number,
+  boundsOf: typeof subjectBounds,
+  placePose: typeof placeBattlePose = placeBattlePose,
+) {
+  const makeCanvas = (width: number, height: number) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  };
+  function removeEdgeBackground(frame: ImageData) {
+    const { data, width, height } = frame;
+    const dark = (pixel: number) => {
+      const i = pixel * 4;
+      return data[i + 3] >= 240 && Math.max(data[i], data[i + 1], data[i + 2]) <= 30;
+    };
+    const border = [];
+    for (let x = 0; x < width; x++) border.push(x, (height - 1) * width + x);
+    for (let y = 1; y < height - 1; y++) border.push(y * width, y * width + width - 1);
+    const seeds = border.filter(dark);
+    if (seeds.length < border.length * .75) return;
+    const clear = (pixel: number) => {
+      if (!dark(pixel)) return;
+      data[pixel * 4 + 3] = 0;
+      queue.push(pixel);
+    };
+    const queue: number[] = [];
+    seeds.forEach(clear);
+    for (let index = 0; index < queue.length; index++) {
+      const pixel = queue[index];
+      if (pixel % width > 0) clear(pixel - 1);
+      if (pixel % width < width - 1) clear(pixel + 1);
+      if (pixel >= width) clear(pixel - width);
+      if (pixel < width * (height - 1)) clear(pixel + width);
+    }
+  }
+  function sample(image: HTMLImageElement) {
+    const ratio = 160 / Math.max(image.naturalWidth, image.naturalHeight);
+    const canvas = makeCanvas(Math.max(1, Math.round(image.naturalWidth * ratio)), Math.max(1, Math.round(image.naturalHeight * ratio)));
+    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    removeEdgeBackground(pixels);
+    context.putImageData(pixels, 0, 0);
+    const bounds = boundsOf(pixels);
+    return bounds ? { canvas, bounds } : null;
+  }
+  const samples = new Map<HTMLImageElement, ReturnType<typeof sample>>();
+  const placements: { name: string; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number;
+    bounds: Bounds }[] = [];
+  for (const [name, images] of Object.entries(groups)) {
+    const frames = images.map((image) => {
+      if (!samples.has(image)) samples.set(image, sample(image));
+      return samples.get(image);
+    });
+    if (!frames.length || frames.some((frame) => !frame)) continue;
+    const sequence = frames as NonNullable<ReturnType<typeof sample>>[];
+    const positions = placePose(sequence.map(({ bounds }) => bounds), height);
+    sequence.forEach((frame, index) => placements.push({ name, ...frame, ...positions[index] }));
+  }
+  let left = 0, top = 0, right = 0, bottom = 0;
+  for (const frame of placements) {
+    left = Math.min(left, frame.x); top = Math.min(top, frame.y);
+    right = Math.max(right, frame.x + frame.width); bottom = Math.max(bottom, frame.y + frame.height);
+  }
+  // Limit the sheet footprint without applying a different reduction to any pose.
+  const fit = Math.min(1, 124 / Math.max(1, right - left, bottom - top));
+  const anchorX = 1 - Math.floor(left * fit), anchorY = 1 - Math.floor(top * fit);
+  const width = Math.max(2, anchorX + Math.ceil(right * fit) + 1);
+  const cellHeight = Math.max(2, anchorY + Math.ceil(bottom * fit) + 1);
+  const cells: Record<string, HTMLCanvasElement[]> = {};
+  for (const { name, canvas, bounds, x, y, width: w, height: h } of placements) {
+    const cell = makeCanvas(width, cellHeight);
+    const ctx = cell.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(canvas, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+      anchorX + Math.round(x * fit), anchorY + Math.round(y * fit), Math.max(1, Math.round(w * fit)), Math.max(1, Math.round(h * fit)));
+    (cells[name] ??= []).push(cell);
+  }
+  // The native portrait is frame zero and has its own scale.
+  const portraitCell = portrait && makeCanvas(64, 64);
+  if (portraitCell && portrait) {
+    const ctx = portraitCell.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    const scale = 64 / Math.max(portrait.naturalWidth, portrait.naturalHeight);
+    const w = Math.round(portrait.naturalWidth * scale), h = Math.round(portrait.naturalHeight * scale);
+    ctx.drawImage(portrait, Math.floor((64 - w) / 2), 64 - h, w, h);
+  }
+  return { width, height: cellHeight, anchorX, anchorY, cells, portrait: portraitCell };
+}

@@ -311,6 +311,7 @@ summary { cursor: pointer; }
 .pet-skill-options small { display: block; color: var(--text-muted); }
 .pet-profile-media-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; }
 .pet-profile-preview { display: block; width: 100%; max-width: 480px; height: auto; background: #111f31; border: 1px solid var(--border); border-radius: 8px; }
+.pet-jar-preview { max-width: 240px; }
 .studio-pet-playtest { grid-column: 1 / -1; padding: 12px; min-width: 0; }
 .studio-pet-playtest > header { margin-bottom: 10px; }
 .artwork-picker, .artwork-picker-panel { display: grid; gap: 8px; min-width: 0; }

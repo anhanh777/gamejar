@@ -1,10 +1,9 @@
-import { createAtlases, isJarImage } from './jar_image_atlas.mjs';
+import { createBattleAtlas, isJarImage } from './jar_image_atlas.mjs';
+import { BATTLE_HEIGHT, validBattleHeight } from '../web/src/services/battleSpriteSheet.ts';
 import { readOriginalScene } from '../web/src/services/originalData.ts';
 
 const scenePath = 'data/event/scene_1.mid';
 const spritePath = 'data/script/sprite.mid';
-const tileSize = 64;
-const columns = 4;
 const atlasId = 31000;
 
 function check(condition, message) {
@@ -77,33 +76,48 @@ function spriteFor(pet, assets, temporary) {
     ...Object.values(pet.battleAnimations ?? {}).flatMap((animation) => animation.frames)])];
   check(frames.length <= 64 && frames.every((id) => isJarImage(assets[id])),
     'Ảnh sủng vật phải là PNG, WebP hoặc JPEG và tối đa 64 khung khác nhau.');
-  const still = frames.indexOf(pet.battleAssetId);
-  const pose = (name) => {
+  const groups = { still: [frames.indexOf(pet.battleAssetId)] };
+  const indices = {};
+  let frameCount = 2;
+  for (const name of ['idle', 'attack', 'hit']) {
     const animation = pet.battleAnimations?.[name];
-    if (!animation) return [1, 2, still];
+    if (!animation) continue;
     check(animation.frames.length && Number.isInteger(animation.frameMs) &&
       animation.frameMs >= 30 && animation.frameMs <= 2000, 'Tốc độ hoặc số khung hình không hợp lệ.');
+    const unique = [...new Set(animation.frames)];
+    groups[name] = unique.map((id) => frames.indexOf(id));
+    indices[name] = new Map(unique.map((id, index) => [id, frameCount + index]));
+    frameCount += unique.length;
+  }
+  const height = pet.battleHeight ?? BATTLE_HEIGHT.default;
+  check(validBattleHeight(height), 'Kích cỡ trong trận phải từ 32 đến 72 px.');
+  const sheet = createBattleAtlas(frames.map((id) => assets[id]), groups, height, temporary);
+  const pose = (name) => {
+    const animation = pet.battleAnimations?.[name];
+    if (!animation) return [1, 2, 1];
     // an.B() returns the MIDlet's 66 ms update interval. Carry rounding across the sequence.
     return [animation.frames.length, ...animation.frames.flatMap((id, index) => [
       Math.max(1, Math.round((index + 1) * animation.frameMs / 66) - Math.round(index * animation.frameMs / 66)),
-      frames.indexOf(id),
+      indices[name].get(id),
     ])];
   };
   const sprite = shorts([
-    frames.length, 5, ...frames.flatMap((_, index) => [
-      0, index % columns * tileSize, Math.floor(index / columns) * tileSize, tileSize, tileSize,
-    ]),
-    frames.length, 4, ...frames.flatMap((_, index) => [1, index, -tileSize / 2, -tileSize, 0]),
+    frameCount, 5, ...Array.from({ length: frameCount }, (_, index) => [
+      0, index % sheet.columns * sheet.strideX, Math.floor(index / sheet.columns) * sheet.strideY,
+      index ? sheet.width : 64, index ? sheet.height : 64,
+    ]).flat(),
+    frameCount, 4, ...Array.from({ length: frameCount }, (_, index) =>
+      [1, index, index ? -sheet.anchorX : -32, index ? -sheet.anchorY : -64, 0]).flat(),
     5, 2, ...pose('idle'), ...pose('attack'), ...pose('hit'), ...pose('idle'), ...pose('idle'),
     0, 0, 0, 0,
   ]);
-  const [atlas] = createAtlases([{ images: frames.map((id) => assets[id]), size: tileSize, columns, anchor: 'feet' }], temporary, 'pet');
-  return { sprite, atlas };
+  return { sprite, atlas: sheet.atlas };
 }
 
 export function addCustomStarter({ pet, starter, assets, db, textReference, read, tables, encodeDb, patches, temporary, applySkillProfile }) {
   const fields = new Set(['id', 'name', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId', 'isCustom', 'wild',
-    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects']);
+    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'battleHeight',
+    'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects']);
   check(Object.keys(pet).every((field) => fields.has(field)), 'Hồ sơ có thiết lập sủng vật mới chưa hỗ trợ trong JAR.');
   check(db[0].length === 100 && pet.element >= 6 && pet.wild === false && !pet.archived && pet.battleAssetId,
     'JAR hiện hỗ trợ một sủng vật hệ Phong hoặc hệ mới, có ảnh chiến đấu và không xuất hiện hoang dã.');

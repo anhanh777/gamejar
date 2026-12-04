@@ -90,6 +90,7 @@ export interface CustomPet {
   portraitAssetId?: string;
   battleAssetId?: string;
   battleAnimations?: BattleAnimations;
+  battleHeight?: number;
   starterSkillId?: number;
   skillGroup?: number;
   skillLevels?: Record<number, number>;

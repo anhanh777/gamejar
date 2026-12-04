@@ -12,6 +12,10 @@ interface PetProfileMediaProps {
   targetImageUrl?: string;
   animations?: BattleAnimations;
   targetAnimations?: BattleAnimations;
+  battleHeight?: number;
+  targetBattleHeight?: number;
+  staticOnly?: boolean;
+  jarPreview?: boolean;
   images?: StudioImages;
   effectId?: number;
   videoEffect?: SkillVideoEffect;
@@ -21,17 +25,19 @@ interface PetProfileMediaProps {
 }
 
 export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images,
-  effectId, videoEffect, support, motion, replay }: PetProfileMediaProps) {
+  battleHeight, targetBattleHeight, staticOnly, jarPreview, effectId, videoEffect, support, motion, replay }: PetProfileMediaProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const width = jarPreview ? 240 : 320;
+  const height = jarPreview ? 320 : 128;
   useEffect(() => {
     let cancelled = false;
     let frame = 0;
     const ctx = canvas.current?.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, 320, 128);
+    ctx.clearRect(0, 0, width, height);
     void Promise.all([
-      loadBattleArtwork(spriteId, imageUrl, animations, images),
-      targetSpriteId === undefined ? null : loadBattleArtwork(targetSpriteId, targetImageUrl, targetAnimations, images),
+      loadBattleArtwork(spriteId, imageUrl, animations, images, battleHeight),
+      targetSpriteId === undefined ? null : loadBattleArtwork(targetSpriteId, targetImageUrl, targetAnimations, images, targetBattleHeight),
       effectId === undefined ? null : loadSkillArt(Math.floor(effectId / 10)),
       videoEffect && images ? loadSkillVideo(videoEffect, images) : null,
     ]).then(([sprite, target, , video]) => {
@@ -44,14 +50,25 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
         const elapsed = now - start;
         const tick = Math.floor(elapsed / 110);
         const progress = Math.min(1, elapsed / 780);
-        const x = target ? 77 : 160;
-        const lunge = motion === 'attack' && effectId === undefined ? Math.round(Math.sin(progress * Math.PI) * 23) : 0;
-        const shake = motion === 'hit' && progress > .25 && progress < .8 ? (tick % 2 ? 4 : -4) : 0;
-        ctx.clearRect(0, 0, 320, 128);
+        const x = jarPreview ? 55 : target ? 77 : 160;
+        const allyY = jarPreview ? 221 : 98;
+        const enemyX = jarPreview ? 177 : 246;
+        const enemyY = jarPreview ? 103 : 92;
+        const lunge = !jarPreview && motion === 'attack' && effectId === undefined ? Math.round(Math.sin(progress * Math.PI) * 23) : 0;
+        const shake = !jarPreview && motion === 'hit' && progress > .25 && progress < .8 ? (tick % 2 ? 4 : -4) : 0;
+        ctx.clearRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = false;
-        if (target) drawBattleArtwork(ctx, target, 'idle', elapsed, elapsed, tick % 4, 246, 92);
+        if (jarPreview) {
+          ctx.fillStyle = '#20354b';
+          for (const [groundX, groundY] of [[x, allyY], [enemyX, enemyY]]) {
+            ctx.beginPath();
+            ctx.ellipse(groundX, groundY + 3, 34, 7, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (target) drawBattleArtwork(ctx, target, 'idle', elapsed, elapsed, tick % 4, enemyX, enemyY);
         drawBattleArtwork(ctx, sprite, elapsed < poseDuration ? motion : 'idle', elapsed, elapsed, tick % 4,
-          x + lunge + shake, 98, Boolean(target));
+          x + lunge + shake, allyY, Boolean(target), staticOnly);
         if (videoEffect && video) {
           drawSkillVideo(ctx, videoEffect, video, elapsed, { x, y: 98 }, { x: 246, y: 92 });
         } else if (effectId !== undefined && progress < 1) {
@@ -62,8 +79,10 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
       frame = requestAnimationFrame(draw);
     });
     return () => { cancelled = true; cancelAnimationFrame(frame); };
-  }, [spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images, effectId, videoEffect, support, motion, replay]);
+  }, [spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images, battleHeight,
+    targetBattleHeight, staticOnly, jarPreview, width, height, effectId, videoEffect, support, motion, replay]);
 
-  return <canvas ref={canvas} className="pet-profile-preview pixel-canvas" width={320} height={128}
-    role="img" aria-label={effectId === undefined ? 'Xem trước chuyển động sủng vật' : 'Xem trước hiệu ứng trên sủng vật đích'} />;
+  return <canvas ref={canvas} className={'pet-profile-preview pixel-canvas' + (jarPreview ? ' pet-jar-preview' : '')}
+    width={width} height={height} role="img" aria-label={jarPreview ? 'Xem trước JAR 240 × 320' :
+      effectId === undefined ? 'Xem trước chuyển động sủng vật' : 'Xem trước hiệu ứng trên sủng vật đích'} />;
 }
