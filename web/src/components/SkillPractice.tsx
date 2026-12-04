@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CustomPet, GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
+import { encounterMaxHp } from '../services/gameplay';
 import { GamePlayer } from './GamePlayer';
 
-const PRACTICE_LEVEL = 25;
+export const PRACTICE_LEVEL = 25;
+
+export type SkillPracticeMatch = {
+  caster: CustomPet;
+  opponent: CustomPet;
+  casterLevel?: number;
+  opponentLevel?: number;
+};
 
 type Practice = {
   id: number;
@@ -16,17 +24,18 @@ export function useSkillPractice(playerSave: PlayerSaveState) {
   const [practice, setPractice] = useState<Practice>();
   const runNumber = useRef(0);
 
-  function start(skillId: number, caster: CustomPet, target: CustomPet, mods: StudioModState) {
+  function start(skillId: number, match: SkillPracticeMatch, mods: StudioModState) {
+    const { caster, opponent, casterLevel = PRACTICE_LEVEL, opponentLevel = PRACTICE_LEVEL } = match;
     const skillEffects = { ...caster.skillEffects };
     delete skillEffects[skillId];
     const id = ++runNumber.current;
-    const hp = Math.max(100, caster.hp);
+    const hp = encounterMaxHp(caster.hp, casterLevel);
     setPractice({
       id, skillId,
       mods: { ...mods, pets: mods.pets.map((pet) => pet.id === caster.id ? { ...pet, skillEffects } : pet) },
-      encounter: { petId: target.id, level: PRACTICE_LEVEL },
+      encounter: { petId: opponent.id, level: opponentLevel },
       save: { ...structuredClone(playerSave), party: [{ instanceId: 'skill-test-' + id,
-        petId: caster.id, level: PRACTICE_LEVEL, hp, maxHp: hp, exp: 0, learnedSkillIds: [skillId] }] },
+        petId: caster.id, level: casterLevel, hp, maxHp: hp, exp: 0, learnedSkillIds: [skillId] }] },
     });
   }
 

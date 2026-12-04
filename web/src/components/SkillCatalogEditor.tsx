@@ -157,7 +157,7 @@ export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onO
           playback={playback?.id === id ? playback : undefined} onPlay={() => setPlayback({ id })}
           onOpen={() => onOpen(id)} onEdit={() => editSkill(id, row)} onArchive={() => archiveSkill(id, row)}
           onArtworkEdit={(open) => setArtworkId(open ? id : undefined)}
-          onPractice={(caster, opponent, next) => practice.start(id, caster, opponent, next)} />)}</div>
+          onPractice={(match, next) => practice.start(id, match, next)} />)}</div>
       </>}
       {message && <p role="status">{message}</p>}
     </section>

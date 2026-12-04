@@ -29,7 +29,7 @@ import {
 import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../services/gameData';
 import type { createStartingSave } from '../services/gameData';
 import { missingOwnedSpecies } from '../services/petCatalog';
-import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
+import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, encounterMaxHp, experienceToNextLevel, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
@@ -587,7 +587,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       next.unshift(...next.splice(index, 1));
       onUpdateSave({ ...playerSave, party: next });
     }
-    const maxHp = Math.max(40, Math.round((pet.hp * lv) / 10));
+    const maxHp = encounterMaxHp(pet.hp, lv);
     setBattleHistory([]);
     setBattle({
       enemyPetId: pet.id,

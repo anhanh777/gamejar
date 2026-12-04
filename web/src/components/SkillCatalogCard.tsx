@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react';
 import { Film, Gamepad2, Image } from 'lucide-react';
 import type { CustomPet, StudioModState } from '../types/game';
+import { LEVEL_LIMIT } from '../services/gameplay';
 import { imageSource } from '../services/studioArtwork';
 import { SkillThumbnail } from './BattleMoveBar';
 import { SkillArtworkControls } from './SkillArtworkControls';
 import { SkillEffectPreview } from './SkillEffectPreview';
+import { PRACTICE_LEVEL, type SkillPracticeMatch } from './SkillPractice';
 import { useSkillArtworkDraft } from './useSkillArtworkDraft';
+
+const practiceLevels = Array.from({ length: LEVEL_LIMIT }, (_, index) => index + 1);
 
 export function SkillCatalogCard({ id, name, row, hidden, archived, artworkLocked, playback,
   mods, pets, onSave, onPlay, onOpen, onEdit, onArchive, onArtworkEdit, onPractice }: {
@@ -14,11 +18,14 @@ export function SkillCatalogCard({ id, name, row, hidden, archived, artworkLocke
   onSave: (next: StudioModState) => void;
   onPlay: () => void; onOpen: () => void; onEdit: () => void; onArchive: () => void;
   onArtworkEdit: (open: boolean) => void;
-  onPractice: (caster: CustomPet, opponent: CustomPet, next: StudioModState) => void;
+  onPractice: (match: SkillPracticeMatch, next: StudioModState) => void;
 }) {
   const [initialVideo, setInitialVideo] = useState<File>();
   const [choosingPet, setChoosingPet] = useState(false);
   const [petId, setPetId] = useState<number>();
+  const [opponentId, setOpponentId] = useState<number>();
+  const [casterLevel, setCasterLevel] = useState(PRACTICE_LEVEL);
+  const [opponentLevel, setOpponentLevel] = useState(PRACTICE_LEVEL);
   const preview = useRef<HTMLDivElement>(null);
   const support = row[3] === 0 && row[9] === 1;
   const editor = useSkillArtworkDraft(mods, id, support, onPlay);
@@ -42,16 +49,26 @@ export function SkillCatalogCard({ id, name, row, hidden, archived, artworkLocke
       onClick={() => setChoosingPet(true)}><Gamepad2 size={16} /> Chơi thử</button>;
 
     const caster = pets.find((pet) => pet.id === petId) ?? pets.find((pet) => pet.element === row[0]) ?? pets[0];
-    const opponent = pets.find((pet) => pet.id !== caster?.id) ?? caster;
+    const opponent = pets.find((pet) => pet.id === opponentId) ?? pets.find((pet) => pet.id !== caster?.id) ?? caster;
+    const petOptions = pets.map((pet) => <option key={pet.id} value={pet.id}>{pet.name} · #{pet.id}</option>);
+    const levelOptions = practiceLevels.map((level) => <option key={level} value={level}>{level}</option>);
     return <div className="skill-practice-picker">
-      <label>Sủng vật ra đòn<select autoFocus value={caster?.id ?? ''} disabled={disabled}
-        onChange={(event) => setPetId(Number(event.target.value))}>
-        {pets.map((pet) => <option key={pet.id} value={pet.id}>{pet.name} · #{pet.id}</option>)}
-      </select></label>
+      <div className="skill-practice-row">
+        <label>Sủng vật ra đòn<select autoFocus value={caster?.id ?? ''} disabled={disabled}
+          onChange={(event) => setPetId(Number(event.target.value))}>{petOptions}</select></label>
+        <label>Cấp ra đòn<select value={casterLevel} disabled={disabled}
+          onChange={(event) => setCasterLevel(Number(event.target.value))}>{levelOptions}</select></label>
+      </div>
+      <div className="skill-practice-row">
+        <label>Sủng vật đối thủ<select value={opponent?.id ?? ''} disabled={disabled}
+          onChange={(event) => setOpponentId(Number(event.target.value))}>{petOptions}</select></label>
+        <label>Cấp đối thủ<select value={opponentLevel} disabled={disabled}
+          onChange={(event) => setOpponentLevel(Number(event.target.value))}>{levelOptions}</select></label>
+      </div>
       <div className="sheet-actions">
         <button type="button" className="btn btn-primary" disabled={disabled || !caster || !opponent} onClick={() => {
           if (!caster || !opponent) return;
-          onPractice(caster, opponent, editor.previewMods());
+          onPractice({ caster, opponent, casterLevel, opponentLevel }, editor.previewMods());
           setChoosingPet(false);
         }}>Vào trận</button>
         <button type="button" className="btn btn-secondary" onClick={() => setChoosingPet(false)}>Đóng</button>

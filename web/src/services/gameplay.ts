@@ -5,6 +5,10 @@ export const STORAGE_LIMIT = 100;
 export const LEVEL_LIMIT = 50;
 export const SURVEY_NPC_ID = 'npc-1';
 
+export function encounterMaxHp(baseHp: number, level: number) {
+  return Math.max(40, Math.round(baseHp * level / 10));
+}
+
 export function hasWaterAccess(save: PlayerSaveState) {
   return save.questProgress?.[SURVEY_NPC_ID] === 'complete';
 }

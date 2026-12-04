@@ -9,7 +9,7 @@ import { imageSource } from '../services/studioArtwork';
 import { useSkillArtworkDraft } from './useSkillArtworkDraft';
 import { SkillArtworkControls } from './SkillArtworkControls';
 import { SkillThumbnail } from './BattleMoveBar';
-import { SkillPracticeArena, useSkillPractice } from './SkillPractice';
+import { PRACTICE_LEVEL, SkillPracticeArena, useSkillPractice } from './SkillPractice';
 import { PetProfileMedia } from './PetProfileMedia';
 import { SkillCatalogEditor } from './SkillCatalogEditor';
 
@@ -57,7 +57,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
   const caster = candidates.find((pet) => pet.id === casterId) ?? candidates[0];
   const target = mods.pets.find((pet) => pet.id !== caster?.id && !pet.archived);
   const required = caster && speciesSkills(gameDb, caster).find((skill) => skill.id === selectedId)?.requiredLevel;
-  const level = 25;
+  const level = PRACTICE_LEVEL;
 
   function save(next: StudioModState, success: string) {
     try {
@@ -72,7 +72,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
 
   function testSkill() {
     if (!caster || !target || busy) return;
-    practice.start(selectedId, caster, target, editor.previewMods());
+    practice.start(selectedId, { caster, opponent: target }, editor.previewMods());
   }
 
   function assign(mode: 'level' | 'starter' | 'disabled' | 'default') {
