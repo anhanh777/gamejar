@@ -43,6 +43,7 @@ import { ItemIcon, loadItemSheet } from './ItemIcon';
 import { PetRoster } from './PetRoster';
 import { SpritePreview } from './SpritePreview';
 import { BattleMove, BattleMoveBar } from './BattleMoveBar';
+import { SkillPracticeReport, type PracticeEntry } from './SkillPracticeReport';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
 import { skillEffectVisualId, skillVideoLength } from '../services/skillArtwork';
 import { drawSkillVideo, loadedSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
@@ -194,6 +195,15 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const [showBattleSwitch, setShowBattleSwitch] = useState(false);
   const [battleInventory, setBattleInventory] = useState<'capture' | 'consumable'>();
   const [battle, setBattle] = useState<BattleState | null>(null);
+  const showPracticeReport = testing && studioSkillId !== undefined;
+  const [practiceEntries, setPracticeEntries] = useState<PracticeEntry[]>([]);
+  const pendingPracticeEntries = useRef<PracticeEntry[]>([]);
+  useEffect(() => {
+    if (battleEffect || !pendingPracticeEntries.current.length) return;
+    const entries = pendingPracticeEntries.current;
+    pendingPracticeEntries.current = [];
+    setPracticeEntries((previous) => [...previous, ...entries]);
+  }, [battle, battleEffect]);
   const activePet = playerSave.party[0];
   const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
   const visualPet = battleEffect?.ally ?? activePet;
@@ -589,6 +599,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     }
     const maxHp = encounterMaxHp(pet.hp, lv);
     setBattleHistory([]);
+    pendingPracticeEntries.current = [];
+    setPracticeEntries([]);
     setBattle({
       enemyPetId: pet.id,
       enemyName: pet.name,
@@ -871,6 +883,17 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const makeCombatant = (slot: Parameters<typeof getPetCombatant>[2], statuses?: BattleStatus[]) =>
     getPetCombatant(gameDb, mods, slot, statuses);
+  const practiceStatus = (status: BattleStatus) => ({
+    id: status.id, name: statusName(gameDb.db, gameDb.chs, status), turns: status.turns, kind: status.kind,
+  });
+
+  const advanceBattleActor = (actor: Combatant, side: PracticeEntry['side']) => {
+    const lines = advanceCombatant(actor, gameDb.db, gameDb.chs);
+    if (showPracticeReport) {
+      for (const name of lines) pendingPracticeEntries.current.push({ type: 'tick', side, name });
+    }
+    return lines;
+  };
 
   const enemyCombatant = (opponent: BattleState) => makeCombatant({
     petId: opponent.enemyPetId, level: opponent.enemyLevel,
@@ -878,8 +901,11 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   }, opponent.enemyStatuses);
 
   const resolveMove = (actor: Combatant, target: Combatant, skill: (BattleSkill & { name: string }) | undefined,
-    log: string[], enemyCast: boolean): BattleHit => {
+    log: string[], enemyCast: boolean, report?: { predicted?: number; remaining?: number }): BattleHit => {
     const perform = (bonus: boolean) => {
+      const predicted = showPracticeReport
+        ? (bonus ? undefined : report?.predicted) ?? previewSkillDamage(actor, target, skill)
+        : 0;
       const result = resolveBattleSkill(actor, target, gameDb.db, skill, Math.random, !bonus);
       const name = (enemyCast ? 'Địch dùng ' : '') + (skill?.name ?? 'Đánh thường') + (bonus ? ' lần nữa' : '');
       const status = result.applied && statusName(gameDb.db, gameDb.chs, result.applied);
@@ -890,6 +916,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         status && result.applied ? status + ' (' + result.applied.turns + ' lượt)' : '',
       ].filter(Boolean);
       log.push(name + (parts.length ? ' · ' + parts.join(', ') : '') + '.');
+      if (showPracticeReport) {
+        const applied = result.applied;
+        const side = enemyCast ? 'enemy' : 'ally';
+        const targetSide = enemyCast ? 'ally' : 'enemy';
+        pendingPracticeEntries.current.push({
+          type: 'move', side,
+          name: (skill?.name ?? 'Đánh thường') + (bonus ? ' · Đòn thêm' : ''),
+          predicted, damage: result.damage, critical: result.critical, missed: result.missed,
+          healed: result.healed, reflected: result.reflected, remaining: bonus ? undefined : report?.remaining,
+          applied: applied && { ...practiceStatus(applied), side: actor.statuses.includes(applied) ? side : targetSide },
+        });
+      }
       return { result, status };
     };
     const first = perform(false);
@@ -911,7 +949,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const enemyMove = (enemy: Combatant, ally: Combatant, opponent: BattleState, log: string[]) => {
     const previousHp = enemy.hp;
-    log.push(...advanceCombatant(enemy, gameDb.db, gameDb.chs).map((line) => 'Địch · ' + line + '.'));
+    log.push(...advanceBattleActor(enemy, 'enemy').map((line) => 'Địch · ' + line + '.'));
     if (!enemy.hp) {
       const hit: BattleHit = { target: 'enemy', passive: true, damage: previousHp, enemyHp: 0, allyHp: ally.hp };
       return { used: opponent.enemySkillUses, hit };
@@ -925,7 +963,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const skill = ordered.find(({ remaining }, index) => remaining > 0 && roll < odds[index]) ?? available[0];
     const cost = findStatus(enemy, 'buff', 8) ? 2 : 1;
     const used = skill && { ...opponent.enemySkillUses, [skill.id]: (opponent.enemySkillUses?.[skill.id] ?? 0) + cost };
-    return { used: used ?? opponent.enemySkillUses, hit: resolveMove(enemy, ally, skill, log, true) };
+    const remaining = skill && Math.max(0, skill.remaining - cost);
+    return { used: used ?? opponent.enemySkillUses, hit: resolveMove(enemy, ally, skill, log, true, { remaining }) };
   };
 
   const updateCombatants = (opponent: BattleState, ally: Combatant, enemy: Combatant, used?: Record<number, number>) => ({
@@ -974,6 +1013,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const usable = battleSkills.filter(({ remaining }) => remaining > 0);
     const chosen = skillId === undefined ? undefined : usable.find((entry) => entry.id === skillId);
     if (skillId !== undefined && !chosen) return;
+    const predicted = showPracticeReport ? previewSkillDamage(ally, enemy, chosen) : undefined;
     const allyFirst = ally.gear?.[1] === 8 || ally.agility >= enemy.agility;
     const log: string[] = [];
     const clips: BattleClip[] = [];
@@ -988,14 +1028,16 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const confused = Boolean(findStatus(ally, 'debuff', 9));
       const skill = confused ? usable[Math.floor(Math.random() * usable.length)] : chosen;
       const previousHp = ally.hp;
-      log.push(...advanceCombatant(ally, gameDb.db, gameDb.chs).map((line) => line + '.'));
+      log.push(...advanceBattleActor(ally, 'ally').map((line) => line + '.'));
       if (ally.hp) {
         if (confused) log.push('Hỗn Loạn · Tự chọn chiêu.');
         if (skill) {
           const cost = findStatus(ally, 'buff', 8) ? 2 : 1;
           skillUses = { ...skillUses, [skill.id]: Math.min(skill.row[5], (skillUses?.[skill.id] ?? 0) + cost) };
         }
-        clips.push({ type: 'attack', hit: resolveMove(ally, enemy, skill, log, false) });
+        const remaining = skill && Math.max(0, skill.row[5] - (skillUses?.[skill.id] ?? 0));
+        clips.push({ type: 'attack', hit: resolveMove(ally, enemy, skill, log, false,
+          { predicted: skill === chosen ? predicted : undefined, remaining }) });
       } else {
         clips.push({ type: 'attack', hit: { target: 'ally', passive: true, damage: previousHp, allyHp: 0, enemyHp: enemy.hp } });
       }
@@ -1013,7 +1055,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       setBattle({ ...battle, log: 'Đang bị Quấn Quanh hoặc Hỗn Loạn.' });
       return;
     }
-    const log = advanceCombatant(ally, gameDb.db, gameDb.chs).map((line) => line + '.');
+    const log = advanceBattleActor(ally, 'ally').map((line) => line + '.');
     const save = { ...playerSave, party: [{ ...activePet, hp: ally.hp }, ...playerSave.party.slice(1)] };
     const opponent = { ...battle, allyStatuses: ally.statuses };
     if (!ally.hp) {
@@ -1480,6 +1522,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         {testing && <p className="muted">Tiến trình chơi thử được lưu riêng trong phiên này.</p>}
       </aside>
       </div>
+      {showPracticeReport && <SkillPracticeReport entries={practiceEntries} playing={Boolean(battleEffect)}
+        effects={battle ? { ally: (battle.allyStatuses ?? []).map(practiceStatus),
+          enemy: (battle.enemyStatuses ?? []).map(practiceStatus) } : undefined} />}
     </div>
   );
 };

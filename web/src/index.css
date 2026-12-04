@@ -354,6 +354,13 @@ summary { cursor: pointer; }
 .skill-practice-picker, .skill-practice-picker label { display: grid; gap: 8px; min-width: 0; }
 .skill-practice-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(76px, auto); gap: 8px; }
 .skill-practice-picker select { width: 100%; min-width: 0; }
+.skill-practice-report { display: grid; gap: 8px; padding: 12px; min-width: 0; }
+.skill-practice-statuses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.skill-practice-hits { display: grid; gap: 6px; max-height: 18rem; overflow: auto; overflow-anchor: none; list-style: none; padding: 0; margin: 0; }
+.skill-practice-hits li { min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.skill-practice-hits li[data-side="ally"] { border-inline-start: 3px solid #70cbdc; }
+.skill-practice-hits li[data-side="enemy"] { border-inline-start: 3px solid #edaa82; }
+.skill-practice-damage { display: flex; flex-wrap: wrap; column-gap: 14px; }
 .skill-effect-preview {
   position: relative;
   display: grid;
