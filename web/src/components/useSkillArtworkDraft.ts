@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SkillArtwork, StudioModState } from '../types/game';
 import { skillArtworkIds } from '../services/skillArtwork';
 import { artworkKey, draftArtwork, readArtwork, type StudioImages } from '../services/studioArtwork';
@@ -82,14 +82,17 @@ export function useSkillArtworkDraft(mods: StudioModState, skillId: number, supp
     });
   }
 
-  function previewMods() {
+  const buildPreviewMods = useCallback(() => {
     if (!draft) return mods;
     const skillArtwork = { ...mods.skillArtwork };
     if (draft.art.iconAssetId || draft.art.effect) skillArtwork[skillId] = draft.art;
     else delete skillArtwork[skillId];
     return { ...mods, skillArtwork,
       customAssets: { ...mods.customAssets, ...draftArtwork(draft.images, skillArtworkIds(draft.art)) } };
-  }
+  }, [draft, mods, skillId]);
+  const latestPreview = useRef(buildPreviewMods);
+  useLayoutEffect(() => { latestPreview.current = buildPreviewMods; }, [buildPreviewMods]);
+  const previewMods = useCallback(() => latestPreview.current(), []);
 
   function commit(onSave: (next: StudioModState) => void) {
     try {

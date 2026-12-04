@@ -361,6 +361,10 @@ summary { cursor: pointer; }
 .skill-practice-hits li[data-side="ally"] { border-inline-start: 3px solid #70cbdc; }
 .skill-practice-hits li[data-side="enemy"] { border-inline-start: 3px solid #edaa82; }
 .skill-practice-damage { display: flex; flex-wrap: wrap; column-gap: 14px; }
+.skill-practice-rematch { margin-bottom: 12px; }
+.skill-practice-previous { margin-top: 12px; }
+.skill-practice-previous summary { cursor: pointer; font-weight: 700; }
+.skill-practice-previous[open] > * + * { margin-top: 8px; }
 .skill-effect-preview {
   position: relative;
   display: grid;

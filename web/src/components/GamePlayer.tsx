@@ -58,6 +58,7 @@ interface GamePlayerProps {
   embeddedTest?: boolean;
   studioEncounter?: { petId: number; level: number };
   studioSkillId?: number;
+  onPracticeReport?: (entries: PracticeEntry[]) => void;
   getStartingSave?: () => ReturnType<typeof createStartingSave>;
   onUpdateSave: (save: PlayerSaveState) => false | void;
 }
@@ -135,6 +136,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   embeddedTest = false,
   studioEncounter,
   studioSkillId,
+  onPracticeReport,
   getStartingSave,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -204,6 +206,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     pendingPracticeEntries.current = [];
     setPracticeEntries((previous) => [...previous, ...entries]);
   }, [battle, battleEffect]);
+  useEffect(() => { onPracticeReport?.(practiceEntries); }, [onPracticeReport, practiceEntries]);
   const activePet = playerSave.party[0];
   const activePetInfo = mods.pets.find((pet) => pet.id === activePet?.petId);
   const visualPet = battleEffect?.ally ?? activePet;

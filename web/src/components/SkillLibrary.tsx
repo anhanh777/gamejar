@@ -72,7 +72,8 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
 
   function testSkill() {
     if (!caster || !target || busy) return;
-    practice.start(selectedId, { caster, opponent: target }, editor.previewMods());
+    practice.start(selectedId, { casterId: caster.id, opponentId: target.id, casterLevel: level, opponentLevel: level },
+      editor.previewMods);
   }
 
   function assign(mode: 'level' | 'starter' | 'disabled' | 'default') {
@@ -162,6 +163,6 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
       {editor.message && <p role="status">{editor.message}</p>}
       {message && <p role="status">{message}</p>}
     </section>
-    <SkillPracticeArena gameDb={gameDb} session={practice} />
+    <SkillPracticeArena gameDb={gameDb} session={practice} pets={mods.pets.filter((pet) => !pet.archived)} />
   </div>;
 }

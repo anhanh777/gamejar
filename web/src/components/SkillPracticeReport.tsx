@@ -26,7 +26,12 @@ export function SkillPracticeReport({ entries, effects, playing }: {
         </div>
       </div>)}
     </div>}
-    {entries.length ? <ol className="skill-practice-hits" aria-label="Các đòn đã thực hiện">
+    {entries.length ? <PracticeHitList entries={entries} /> : <p className="muted">Dùng một đòn để xem kết quả.</p>}
+  </section>;
+}
+
+export function PracticeHitList({ entries }: { entries: PracticeEntry[] }) {
+  return <ol className="skill-practice-hits" aria-label="Các đòn đã thực hiện">
       {[...entries].reverse().map((entry, index) => <li key={entries.length - index} data-side={entry.side}>
         <div><small>{sideName[entry.side]}</small> <strong>{entry.name}</strong></div>
         {entry.type === 'move' && <>
@@ -40,6 +45,5 @@ export function SkillPracticeReport({ entries, effects, playing }: {
           {entry.remaining !== undefined && <small>Còn {entry.remaining} lượt dùng chiêu</small>}
         </>}
       </li>)}
-    </ol> : <p className="muted">Dùng một đòn để xem kết quả.</p>}
-  </section>;
+  </ol>;
 }
