@@ -1,4 +1,4 @@
-import type { BattleAnimations, BattleFacing, BattlePose } from '../types/game';
+import type { BattleAnimations, BattleDetail, BattleFacing, BattlePose } from '../types/game';
 import { BATTLE_POSES, battleFrameIds, frameIndex } from './battleAnimation';
 import { subjectBounds } from './battleFraming';
 import { BATTLE_HEIGHT, placeBattlePose, prepareBattleSprites } from './battleSpriteSheet';
@@ -12,16 +12,20 @@ interface LoadedSequence {
   frameMs: number;
 }
 
+export const HIGH_DETAIL_DENSITY = 4;
+
 export interface BattleArtwork {
   fallback: EntitySprite | null;
   poses: Partial<Record<BattlePose, LoadedSequence>>;
   still?: HTMLCanvasElement;
   anchorX: number;
   anchorY: number;
+  density: number;
 }
 
 export async function loadBattleArtwork(spriteId: number, url?: string, animations?: BattleAnimations,
-  images?: StudioImages, battleHeight = BATTLE_HEIGHT.default, facing?: BattleFacing): Promise<BattleArtwork> {
+  images?: StudioImages, battleHeight = BATTLE_HEIGHT.default, facing?: BattleFacing, detail?: BattleDetail,
+  nativeResolution = false): Promise<BattleArtwork> {
   const ids = [...new Set(battleFrameIds(animations))];
   const [fallback, loaded] = await Promise.all([
     loadEntitySprite(spriteId, url),
@@ -38,14 +42,16 @@ export async function loadBattleArtwork(spriteId: number, url?: string, animatio
     if (frames?.length && frames.every((image) => image != null)) groups[pose] = frames;
   }
   const poses: BattleArtwork['poses'] = {};
-  if (!Object.keys(groups).length) return { fallback, poses, anchorX: 0, anchorY: 0 };
+  if (!Object.keys(groups).length) return { fallback, poses, anchorX: 0, anchorY: 0, density: 1 };
+  const density = detail === 'high' && !nativeResolution ? HIGH_DETAIL_DENSITY : 1;
   const framing = Object.fromEntries(BATTLE_POSES.map(([pose]) => [pose, animations?.[pose]?.framing]));
-  const { cells, anchorX, anchorY } = prepareBattleSprites(undefined, groups, battleHeight, subjectBounds, placeBattlePose, framing, facing);
+  const { cells, anchorX, anchorY } = prepareBattleSprites(undefined, groups, battleHeight, subjectBounds,
+    placeBattlePose, framing, facing, 'left', detail, density);
   for (const [pose] of BATTLE_POSES) {
     const sequence = animations?.[pose];
     if (sequence && cells[pose]) poses[pose] = { frames: cells[pose], frameMs: sequence.frameMs };
   }
-  return { fallback, poses, still: cells.still?.[0], anchorX, anchorY };
+  return { fallback, poses, still: cells.still?.[0], anchorX, anchorY, density };
 }
 
 export function drawBattleArtwork(ctx: CanvasRenderingContext2D, art: BattleArtwork, pose: BattlePose, elapsed: number,
@@ -63,6 +69,8 @@ export function drawBattleArtwork(ctx: CanvasRenderingContext2D, art: BattleArtw
   ctx.imageSmoothingEnabled = false;
   ctx.translate(Math.round(x), Math.round(y));
   if (flip) ctx.scale(-1, 1);
-  ctx.drawImage(visual, -art.anchorX, -art.anchorY);
+  const { anchorX, anchorY, density } = art;
+  if (density === 1) ctx.drawImage(visual, -anchorX, -anchorY);
+  else ctx.drawImage(visual, -anchorX / density, -anchorY / density, visual.width / density, visual.height / density);
   ctx.restore();
 }

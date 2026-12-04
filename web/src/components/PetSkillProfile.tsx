@@ -97,6 +97,7 @@ export function PetSkillProfile({ gameDb, mods, pet, opponent, level, testingCon
         <PetProfileMedia spriteId={pet.spriteId} imageUrl={imageSource(mods.customAssets, pet.battleAssetId)}
           battleHeight={pet.battleHeight} targetBattleHeight={opponent.battleHeight}
           battleFacing={pet.battleFacing} targetBattleFacing={opponent.battleFacing}
+          battleDetail={pet.battleDetail} targetBattleDetail={opponent.battleDetail}
           targetSpriteId={opponent.spriteId} targetImageUrl={imageSource(mods.customAssets, opponent.battleAssetId)}
           animations={pet.battleAnimations} targetAnimations={opponent.battleAnimations} images={mods.customAssets} effectId={effectId}
           videoEffect={mods.skillArtwork?.[effectId]?.effect}

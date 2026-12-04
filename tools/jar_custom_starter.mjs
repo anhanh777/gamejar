@@ -1,6 +1,6 @@
 import { createBattleAtlas, isJarImage } from './jar_image_atlas.mjs';
 import { isBattleFacing, validPoseFraming } from '../web/src/services/battleAnimation.ts';
-import { BATTLE_HEIGHT, validBattleHeight } from '../web/src/services/battleSpriteSheet.ts';
+import { BATTLE_HEIGHT, validBattleDetail, validBattleHeight } from '../web/src/services/battleSpriteSheet.ts';
 import { readOriginalScene } from '../web/src/services/originalData.ts';
 
 const scenePath = 'data/event/scene_1.mid';
@@ -94,8 +94,8 @@ function spriteFor(pet, assets, temporary) {
     frameCount += unique.length;
   }
   const height = pet.battleHeight ?? BATTLE_HEIGHT.default;
-  check(validBattleHeight(height), 'Kích cỡ trong trận phải từ 32 đến 72 px.');
-  const sheet = createBattleAtlas(frames.map((id) => assets[id]), groups, height, temporary, framing, pet.battleFacing);
+  check(validBattleHeight(height), `Kích cỡ trong trận phải từ ${BATTLE_HEIGHT.min} đến ${BATTLE_HEIGHT.max} px.`);
+  const sheet = createBattleAtlas(frames.map((id) => assets[id]), groups, height, temporary, framing, pet.battleFacing, pet.battleDetail);
   return { sprite: encodeBattleSprite(sheet, pet.battleAnimations, indices, frameCount), atlas: sheet.atlas };
 }
 
@@ -123,10 +123,11 @@ export function encodeBattleSprite(sheet, animations, indices, frameCount) {
 
 export function addCustomStarter({ pet, starter, assets, db, textReference, read, tables, encodeDb, patches, temporary, applySkillProfile }) {
   const fields = new Set(['id', 'name', 'element', 'hp', 'atk', 'def', 'spd', 'spriteId', 'isCustom', 'wild',
-    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'battleHeight', 'battleFacing',
+    'archived', 'speciesKey', 'battleAssetId', 'portraitAssetId', 'battleAnimations', 'battleHeight', 'battleFacing', 'battleDetail',
     'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects']);
   check(Object.keys(pet).every((field) => fields.has(field)), 'Hồ sơ có thiết lập sủng vật mới chưa hỗ trợ trong JAR.');
   check(pet.battleFacing === undefined || isBattleFacing(pet.battleFacing), 'Hướng ảnh chiến đấu không hợp lệ.');
+  check(pet.battleDetail === undefined || validBattleDetail(pet.battleDetail), 'Chế độ thu nhỏ ảnh chiến đấu không hợp lệ.');
   check(db[0].length === 100 && pet.element >= 6 && pet.wild === false && !pet.archived && pet.battleAssetId,
     'JAR hiện hỗ trợ một sủng vật hệ Phong hoặc hệ mới, có ảnh chiến đấu và không xuất hiện hoang dã.');
   check(Object.keys(pet.battleAnimations ?? {}).every((name) => ['idle', 'attack', 'hit'].includes(name)),

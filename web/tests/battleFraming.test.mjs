@@ -41,7 +41,8 @@ test('all poses use the same height and foot baseline without resizing each atta
 test('the size control accepts only supported whole-pixel heights', () => {
   assert.equal(validBattleHeight(32), true);
   assert.equal(validBattleHeight(72), true);
+  assert.equal(validBattleHeight(96), true);
   assert.equal(validBattleHeight(31), false);
-  assert.equal(validBattleHeight(73), false);
+  assert.equal(validBattleHeight(97), false);
   assert.equal(validBattleHeight(48.5), false);
 });

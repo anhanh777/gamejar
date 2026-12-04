@@ -36,7 +36,7 @@ import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
 import { imageSource, petPortraitSource } from '../services/studioArtwork';
 import { clipStepMs, HIT_START_STEP, poseDuringHit } from '../services/battleAnimation';
-import { drawBattleArtwork, loadBattleArtwork } from '../services/battleArtwork';
+import { drawBattleArtwork, HIGH_DETAIL_DENSITY, loadBattleArtwork } from '../services/battleArtwork';
 import type { BattleArtwork } from '../services/battleArtwork';
 import { resolveItemIconProps } from './ItemEditor';
 import { ItemIcon, loadItemSheet } from './ItemIcon';
@@ -433,18 +433,23 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const allyHeight = visualPetInfo?.battleHeight;
   const enemyFacing = enemyPetInfo?.battleFacing;
   const allyFacing = visualPetInfo?.battleFacing;
+  const enemyDetail = enemyPetInfo?.battleDetail;
+  const allyDetail = visualPetInfo?.battleDetail;
+  const battleDensity = allyDetail === 'high' || enemyDetail === 'high' ? HIGH_DETAIL_DENSITY : 1;
   useEffect(() => {
     if (enemySpriteId === undefined) return;
     let active = true;
-    void loadBattleArtwork(enemySpriteId, enemyImage, enemyAnimation, mods.customAssets, enemyHeight, enemyFacing).then((sprite) => { if (active) setEnemySprite(sprite); });
+    void loadBattleArtwork(enemySpriteId, enemyImage, enemyAnimation, mods.customAssets, enemyHeight, enemyFacing, enemyDetail)
+      .then((sprite) => { if (active) setEnemySprite(sprite); });
     return () => { active = false; };
-  }, [enemySpriteId, enemyImage, enemyAnimation, enemyHeight, enemyFacing, mods.customAssets]);
+  }, [enemySpriteId, enemyImage, enemyAnimation, enemyHeight, enemyFacing, enemyDetail, mods.customAssets]);
   useEffect(() => {
     if (allySpriteId === undefined) return;
     let active = true;
-    void loadBattleArtwork(allySpriteId, allyImage, allyAnimation, mods.customAssets, allyHeight, allyFacing).then((sprite) => { if (active) setMyPetSprite(sprite); });
+    void loadBattleArtwork(allySpriteId, allyImage, allyAnimation, mods.customAssets, allyHeight, allyFacing, allyDetail)
+      .then((sprite) => { if (active) setMyPetSprite(sprite); });
     return () => { active = false; };
-  }, [allySpriteId, allyImage, allyAnimation, allyHeight, allyFacing, mods.customAssets]);
+  }, [allySpriteId, allyImage, allyAnimation, allyHeight, allyFacing, allyDetail, mods.customAssets]);
 
   // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {
@@ -510,6 +515,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (!canvas || !battle) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    ctx.setTransform(battleDensity, 0, 0, battleDensity, 0, 0);
     const hasSequence = Boolean(videoEffect || Object.keys(myPetSprite?.poses ?? {}).length || Object.keys(enemySprite?.poses ?? {}).length);
     let animation = 0;
     const draw = (now: number) => {
@@ -517,7 +523,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const poseTime = (pose: 'idle' | 'attack' | 'hit') => pose === 'idle' ? now
         : pose === 'hit' ? Math.max(0, elapsed - battleStepLength * HIT_START_STEP) : elapsed;
       ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, BATTLE_WIDTH, BATTLE_HEIGHT);
 
       for (const { x, y } of [PLAYER_ANCHOR, ENEMY_ANCHOR]) {
         ctx.beginPath();
@@ -592,7 +598,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     };
     draw(performance.now());
     return () => cancelAnimationFrame(animation);
-  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg, videoEffect, mods.customAssets]);
+  }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg, videoEffect, mods.customAssets, battleDensity]);
 
   const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
@@ -1274,7 +1280,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                 {statusTags(battle.enemyStatuses)}
               </div>
             </div>
-            <canvas ref={battleCanvasRef} width={BATTLE_WIDTH} height={BATTLE_HEIGHT} className="battle-canvas pixel-canvas"
+            <canvas ref={battleCanvasRef} width={BATTLE_WIDTH * battleDensity} height={BATTLE_HEIGHT * battleDensity} className="battle-canvas pixel-canvas"
               data-attacker={visualHit && !visualHit.passive ? (visualHit.enemyCast ? 'enemy' : 'ally') : undefined}
               aria-label="Hai sủng vật và hiệu ứng trận đấu" />
           </section>

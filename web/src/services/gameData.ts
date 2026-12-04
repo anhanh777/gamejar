@@ -14,7 +14,7 @@ import { CATALOG_ID_LIMIT, PET_ELEMENTS, catalogError } from './studioSkills.ts'
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations, isBattleFacing } from './battleAnimation.ts';
-import { validBattleHeight } from './battleSpriteSheet.ts';
+import { validBattleDetail, validBattleHeight } from './battleSpriteSheet.ts';
 import { applySaveModChanges, STARTING_CURRENCY_MAX } from './studioSaveMod.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
@@ -225,6 +225,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         (entry.battleAnimations === undefined || isBattleAnimations(entry.battleAnimations)) &&
         (entry.battleHeight === undefined || validBattleHeight(entry.battleHeight)) &&
         (entry.battleFacing === undefined || isBattleFacing(entry.battleFacing)) &&
+        (entry.battleDetail === undefined || validBattleDetail(entry.battleDetail)) &&
         ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
         (entry.skillGroup === undefined || inRange(entry.skillGroup, 3)) &&
         ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&

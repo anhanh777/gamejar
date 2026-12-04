@@ -423,12 +423,13 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                   <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
                   animations={profile.battleAnimations} images={profileMods.customAssets}
-                  battleHeight={profile.battleHeight} battleFacing={profile.battleFacing}
+                  battleHeight={profile.battleHeight} battleFacing={profile.battleFacing} battleDetail={profile.battleDetail}
                   staticOnly={staticPreview} jarPreview={jarPreview}
                   targetSpriteId={jarPreview ? opponent?.spriteId : undefined}
                   targetImageUrl={jarPreview ? imageSource(profileMods.customAssets, opponent?.battleAssetId) : undefined}
                   targetAnimations={jarPreview ? opponent?.battleAnimations : undefined}
                   targetBattleHeight={opponent?.battleHeight} targetBattleFacing={opponent?.battleFacing}
+                  targetBattleDetail={opponent?.battleDetail}
                   motion={staticPreview ? 'idle' : motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
@@ -458,6 +459,13 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                       }}>
                       <option value="left">Nhìn sang trái ←</option>
                       <option value="right">Nhìn sang phải →</option>
+                    </select>
+                  </label>
+                  <label>Cách thu nhỏ ảnh
+                    <select value={profile.battleDetail ?? 'pixel'} disabled={!draft || Boolean(loadingFrames)}
+                      onChange={(event) => changeProfile({ battleDetail: event.target.value === 'high' ? 'high' : undefined })}>
+                      <option value="pixel">Pixel · Cạnh ô vuông</option>
+                      <option value="high">Giữ chi tiết · Giảm răng cưa</option>
                     </select>
                   </label>
                 </div>

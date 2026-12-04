@@ -132,6 +132,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
         <PetProfileMedia spriteId={caster.spriteId} targetSpriteId={target.spriteId}
           battleHeight={caster.battleHeight} targetBattleHeight={target.battleHeight}
           battleFacing={caster.battleFacing} targetBattleFacing={target.battleFacing}
+          battleDetail={caster.battleDetail} targetBattleDetail={target.battleDetail}
           imageUrl={imageSource(images, caster.battleAssetId)} targetImageUrl={imageSource(images, target.battleAssetId)}
           animations={caster.battleAnimations} targetAnimations={target.battleAnimations}
           images={images} effectId={row[10] ?? selectedId} videoEffect={art?.effect ??

@@ -62,7 +62,7 @@ export function createAtlases(groups, temporary, task) {
 }
 
 // The MIDlet draws the player sprite unflipped, so the atlas faces right.
-export function createBattleAtlas(images, indices, height, temporary, framing = {}, facing = 'right') {
+export function createBattleAtlas(images, indices, height, temporary, framing = {}, facing = 'right', detail = 'pixel') {
   const result = renderAtlas(`<div hidden>${images.map((source) => `<img src="${source}">`).join('')}</div>
     <script>
       window.addEventListener('load', () => {
@@ -72,7 +72,8 @@ export function createBattleAtlas(images, indices, height, temporary, framing = 
         const indices = ${JSON.stringify(indices)};
         const groups = Object.fromEntries(Object.entries(indices).map(([pose, items]) => [pose, items.map(id => images[id])]));
         const sheet = (${prepareBattleSprites.toString()})(images[0], groups, ${height},
-          (${subjectBounds.toString()}), (${placeBattlePose.toString()}), ${JSON.stringify(framing)}, ${JSON.stringify(facing)}, 'right');
+          (${subjectBounds.toString()}), (${placeBattlePose.toString()}), ${JSON.stringify(framing)}, ${JSON.stringify(facing)}, 'right',
+          ${JSON.stringify(detail)});
         if (Object.keys(groups).some((pose) => sheet.cells[pose]?.length !== groups[pose].length)) return;
         const cells = [sheet.portrait, ...Object.values(sheet.cells).flat()];
         const width = Math.max(64, sheet.width), h = Math.max(64, sheet.height);

@@ -1,10 +1,14 @@
 import { subjectBounds } from './battleFraming.ts';
-import type { BattleFacing, BattlePoseFraming } from '../types/game.ts';
+import type { BattleDetail, BattleFacing, BattlePoseFraming } from '../types/game.ts';
 
-export const BATTLE_HEIGHT = { min: 32, max: 72, default: 48 };
+export const BATTLE_HEIGHT = { min: 32, max: 96, default: 48 };
 
 export function validBattleHeight(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= BATTLE_HEIGHT.min && value <= BATTLE_HEIGHT.max;
+}
+
+export function validBattleDetail(value: unknown): value is BattleDetail {
+  return value === 'pixel' || value === 'high';
 }
 
 export type BattleSpriteGroup = ReadonlyArray<HTMLImageElement>;
@@ -33,7 +37,10 @@ export function prepareBattleSprites(
   framing: Record<string, BattlePoseFraming | undefined> = {},
   facing: BattleFacing = 'left',
   targetFacing: BattleFacing = 'left',
+  detail: BattleDetail = 'pixel',
+  density = 1,
 ) {
+  const highDetail = detail === 'high';
   const makeCanvas = (width: number, height: number) => {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -67,10 +74,12 @@ export function prepareBattleSprites(
     }
   }
   function sample(image: HTMLImageElement) {
-    const ratio = 160 / Math.max(image.naturalWidth, image.naturalHeight);
+    const sourceSize = Math.max(image.naturalWidth, image.naturalHeight);
+    const ratio = highDetail ? Math.min(1, 480 / sourceSize) : 160 / sourceSize;
     const canvas = makeCanvas(Math.max(1, Math.round(image.naturalWidth * ratio)), Math.max(1, Math.round(image.naturalHeight * ratio)));
     const context = canvas.getContext('2d', { willReadFrequently: true })!;
-    context.imageSmoothingEnabled = false;
+    context.imageSmoothingEnabled = highDetail;
+    if (highDetail) context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     removeEdgeBackground(pixels);
@@ -99,8 +108,9 @@ export function prepareBattleSprites(
     right = Math.max(right, frame.mirror ? -frame.x : frame.x + frame.width);
     top = Math.min(top, frame.y); bottom = Math.max(bottom, frame.y + frame.height);
   }
-  // Limit the sheet footprint without applying a different reduction to any pose.
-  const fit = Math.min(1, 124 / Math.max(1, right - left, bottom - top));
+  // Allow larger sprites while keeping tall action poses inside the battle viewport.
+  const verticalFit = height > 72 ? 100 / Math.max(1, -top) : 1;
+  const fit = Math.min(1, verticalFit, 124 / Math.max(1, right - left, bottom - top)) * density;
   const anchorX = 1 - Math.floor(left * fit), anchorY = 1 - Math.floor(top * fit);
   const width = Math.max(2, anchorX + Math.ceil(right * fit) + 1);
   const cellHeight = Math.max(2, anchorY + Math.ceil(bottom * fit) + 1);
@@ -108,11 +118,12 @@ export function prepareBattleSprites(
   for (const { name, canvas, bounds, x, y, width: w, height: h, mirror } of placements) {
     const cell = makeCanvas(width, cellHeight);
     const ctx = cell.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = highDetail;
+    if (highDetail) ctx.imageSmoothingQuality = 'high';
     const top = anchorY + Math.round(y * fit);
     const bottomOffset = Math.round((y + h) * fit);
     const rasterBottom = anchorY + bottomOffset;
-    const baseline = Math.abs(bottomOffset) <= 1 ? anchorY : rasterBottom;
+    const baseline = Math.abs(bottomOffset) <= density ? anchorY : rasterBottom;
     ctx.setTransform(mirror ? -1 : 1, 0, 0, 1, anchorX, 0);
     ctx.drawImage(canvas, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
       Math.round(x * fit), top, Math.max(1, Math.round(w * fit)), Math.max(1, rasterBottom - top));
@@ -131,7 +142,8 @@ export function prepareBattleSprites(
   const portraitCell = portrait && makeCanvas(64, 64);
   if (portraitCell && portrait) {
     const ctx = portraitCell.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = highDetail;
+    if (highDetail) ctx.imageSmoothingQuality = 'high';
     const scale = 64 / Math.max(portrait.naturalWidth, portrait.naturalHeight);
     const w = Math.round(portrait.naturalWidth * scale), h = Math.round(portrait.naturalHeight * scale);
     ctx.drawImage(portrait, Math.floor((64 - w) / 2), 64 - h, w, h);
