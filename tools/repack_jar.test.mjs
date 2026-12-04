@@ -48,6 +48,41 @@ test('an empty or unchanged Studio export produces an identical JAR', () => temp
   }
 }));
 
+test('new skill IDs, explicit learning levels, effects, and save namespace are encoded', () => temporary((folder) => {
+  const mods = defaults();
+  mods.elements = { 7: { name: 'Tinh Quang' } };
+  mods.skills = {
+    73: { name: 'Phong Ấn Tinh Tú', templateId: 63, element: 6, power: 105, tier: 3, uses: 17 },
+    80: { name: 'Tinh Quang Trảm', templateId: 2, element: 7, power: 90, tier: 0, uses: 22 },
+  };
+  Object.assign(mods.pets[98], { skillGroup: 2, skillLevels: { 73: 17, 61: 0 } });
+  const output = join(folder, 'skills.jar');
+  const paths = packJar(mods, base, output);
+  assert.ok(paths.includes('game/StudioJarRules.class'));
+  const original = join(folder, 'original');
+  const patched = join(folder, 'patched');
+  const before = unpack(base, original);
+  const after = unpack(output, patched);
+  assert.deepEqual(Object.keys(before).filter((key) => before[key] !== after[key]).sort(),
+    paths.filter((key) => key !== 'game/StudioJarRules.class').sort());
+  const db = table(patched, 'data/script/db.mid');
+  const names = table(patched, 'data/script/chs.mid')[0];
+  assert.equal(db[0][98][18], 2);
+  assert.deepEqual(db[0][98].slice(23), [-1, 0, 61, 0, 70, 17]);
+  assert.equal(names[db[8][11][0]][0], 'Tinh Quang');
+  assert.deepEqual([db[1][71][0], db[1][71][3], db[1][71][5], db[1][71][10]], [7, 90, 22, 2]);
+  const effect = table(patched, 'data/script/effect.mid')[0];
+  assert.deepEqual(effect[70], effect[63]);
+  assert.deepEqual(effect[71], effect[2]);
+  const stores = readFileSync(join(patched, 'game/k.class'));
+  assert.equal((stores.toString('latin1').match(/SK6_RMS_/g) ?? []).length, 10);
+  assert.equal(stores.includes('PK6_RMS_'), false);
+  const rejected = join(folder, 'invalid.jar');
+  mods.pets[98].starterSkillId = 80;
+  assert.throws(() => packJar(mods, base, rejected), /chiêu khác hệ/);
+  assert.equal(existsSync(rejected), false);
+}));
+
 test('reordered items patch only the requested original row and append a private text reference', () => temporary((folder) => {
   const mods = defaults();
   mods.items.reverse();

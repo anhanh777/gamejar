@@ -1,7 +1,8 @@
 import type { GameDatabase } from '../types/game';
 import type { BattleSkill, Combatant } from './battleRules';
 
-export function describeSkill(gameDb: GameDatabase, { id, row }: BattleSkill, attacker: Combatant, target: Combatant) {
+export function describeSkill(gameDb: GameDatabase, { id: skillId, row }: BattleSkill, attacker: Combatant, target: Combatant) {
+  const id = row[10] ?? skillId;
   const effects = [];
   if (row[6] === 2 && row[7] === 0) {
     const power = Math.max(1, Math.trunc((attacker.attack - target.defense) / row[8]));

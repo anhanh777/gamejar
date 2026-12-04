@@ -31,7 +31,7 @@ import type { createStartingSave } from '../services/gameData';
 import { missingOwnedSpecies } from '../services/petCatalog';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
-import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills } from '../services/petSkillbook';
+import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
 import { imageSource, petPortraitSource } from '../services/studioArtwork';
@@ -361,9 +361,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   useEffect(() => {
     if (!enemySkillIds || !mods.skillArtwork) return;
     const ids = [
-      ...enemySkillIds.map((id) => skillEffectVisualId(id, enemyPetInfo)),
-      ...(activePet?.learnedSkillIds ?? (activePetInfo ? [activePetInfo.starterSkillId ?? activePetInfo.element * 10] : []))
-        .map((id) => skillEffectVisualId(id, activePetInfo)),
+      ...enemySkillIds.map((id) => skillEffectVisualId(id, enemyPetInfo, mods)),
+      ...(activePet?.learnedSkillIds ?? (activePetInfo ? speciesStarterSkills(activePetInfo) : []))
+        .map((id) => skillEffectVisualId(id, activePetInfo, mods)),
     ];
     for (const id of new Set(ids)) {
       const effect = mods.skillArtwork[id]?.effect;
@@ -894,7 +894,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     const caster = enemyCast ? mods.pets.find((pet) => pet.id === battle?.enemyPetId) : activePetInfo;
     return {
       target: support === enemyCast ? 'enemy' : 'ally',
-      skillId: skill?.id, effectId: skill && skillEffectVisualId(skill.id, caster), enemyCast,
+      skillId: skill?.id, effectId: skill && skillEffectVisualId(skill.id, caster, mods), enemyCast,
       guard: support,
       damage: first.result.damage + (repeated?.result.damage ?? 0),
       missed: first.result.missed && (!repeated || repeated.result.missed),
@@ -1125,7 +1125,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     { name: 'Đánh thường', damage: previewSkillDamage(allyPreview, enemyPreview), detail: 'Sát thương cơ bản trước né và chí mạng.' },
     ...battleSkills.map(({ row, id, name, remaining }) => {
       return {
-        id, name, guard: row[3] === 0, iconUrl: imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId),
+        id, name, spriteId: row[10] ?? id, guard: row[3] === 0,
+        iconUrl: imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId),
         damage: previewSkillDamage(allyPreview, enemyPreview, { id, row }),
         detail: describeSkill(gameDb, { id, row }, allyPreview, enemyPreview), remaining,
       };

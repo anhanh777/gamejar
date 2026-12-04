@@ -1,0 +1,71 @@
+# Đóng gói JAR từ Studio trên Windows
+
+Quy trình dùng file `vqsv-studio-mods.json` xuất từ web và `vqsv-6.jar` gốc để tạo một JAR mới. Các lệnh bên dưới chạy trong PowerShell.
+
+## 1. Kiểm tra công cụ
+
+Mở PowerShell để kiểm tra hai lệnh sau.
+
+```powershell
+Set-Location E:\modgame
+node --version
+jar --version
+```
+
+Bản Diepanan đã được build bằng **Node.js 22.22.2** và **JDK 21**. Nếu Windows báo thiếu lệnh `node` hoặc `jar`, cài Node.js 22 hoặc JDK 21 tương ứng, thêm vào `PATH` rồi mở lại PowerShell. Cần **Chrome** hoặc **Edge** khi đóng gói ảnh riêng của sủng vật. Công cụ chuyển ảnh sang PNG ngay trên máy.
+
+Trong `E:\modgame`, cần có `vqsv-6.jar` gốc, `Dong-goi-JAR.cmd` và mã dự án trong các thư mục `tools`, `web`. Mỗi lần build đều dùng lại `vqsv-6.jar` làm đầu vào.
+
+## 2. Lưu cấu hình trên web
+
+1. Nếu bạn vừa sửa ảnh, khung hình hoặc chỉ số của Diepanan, vào **Sủng vật → Diepanan** rồi bấm **Lưu hồ sơ**.
+2. Vào **Mod → Khi chơi mới → Sủng vật**. Chọn **Diepanan**, nhập cấp **5**, đặt **Vị trí ban đầu** là **Đội hình**, rồi bấm **Thêm vào đội hình bản nháp**. Nếu danh sách đã có dòng Diepanan đúng cấp và vị trí, dùng dòng đó.
+3. Nếu muốn dùng hệ và chiêu mới, thêm chúng trong **Kho Kỹ năng → Quản lý hệ và chiêu**. Trong **Sủng vật → Kỹ năng & hiệu ứng**, chọn nhóm học, chiêu khởi đầu, cấp học cụ thể hoặc **Tắt học mới** cho từng chiêu rồi lưu hồ sơ.
+4. Muốn lặp lại số dư của bản thử, đặt vàng và huy chương ở chế độ **Cộng thêm** với số lượng **999.999** mỗi loại. Kiểm tra danh sách bản nháp rồi bấm **Lưu khởi đầu**.
+5. Vào **Nhập & Xuất → Xuất JSON**. Chép file vừa tải vào `E:\modgame` với đúng tên `vqsv-studio-mods.json`. Nếu trình duyệt tải về tên `vqsv-studio-mods (1).json`, đổi tên bản mới trước khi build. Có thể giữ bản JSON cũ bằng một tên khác để dùng lại cấu hình trước.
+
+## 3. Tạo JAR mới
+
+**Cách bấm chuột**
+
+1. Mở `E:\modgame` trong File Explorer.
+2. Chạy `Dong-goi-JAR.cmd`.
+3. Bấm **1** để đóng gói các thay đổi JAR hỗ trợ, gồm Diepanan và số dư khởi đầu trong cấu hình hiện tại. Mục **2** dành cho bản chỉ chỉnh vàng và huy chương.
+4. Đợi dòng **JAR mới** rồi mở đúng file ở đường dẫn đó. Script tự chọn tên còn trống, chẳng hạn `vqsv-build-01.jar` hoặc `vqsv-build-02.jar`.
+
+**Cách đặt tên file trong PowerShell**
+
+```powershell
+Set-Location E:\modgame
+node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\vqsv-6.jar
+```
+
+Đổi `vqsv-diepanan-lan-2.jar` thành tên mới ở mỗi lần build. Công cụ dừng nếu tên đầu ra đã tồn tại.
+
+## 4. Cài và kiểm tra bản vừa build
+
+1. Chép JAR mới sang điện thoại nếu cần. Trong **J2ME Loader**, dùng nút **+** để nhập file JAR vừa tạo.
+2. Nếu gói có chỉnh hệ, chiêu hoặc cấp học, mở **Vuong Quoc Sung Vat - Studio Skills** và chọn **Chơi mới**. Gói chỉ thêm Diepanan dùng tên **Vuong Quoc Sung Vat - Studio Mod**. Hai bản dùng vùng lưu riêng và giữ save bản gốc.
+3. Đi tới đoạn chọn sủng vật ở **Thủy Mộc Thôn** và chọn một con theo cốt truyện. Mở đội hình để kiểm tra **Diepanan cấp 5** ở vị trí đầu và con bạn vừa chọn ở vị trí thứ hai.
+4. Với JSON đã dùng cho bản `vqsv-diepanan-studio.jar`, số dư khởi đầu là **1.000.999 vàng** (gồm 1.000 vàng gốc) và **999.999 huy chương**.
+5. Vào một trận để kiểm tra ảnh đứng và ảnh ra đòn, rồi lưu và mở lại để kiểm tra đội hình.
+
+## Bản thử hệ và chiêu của Diepanan
+
+- Diepanan dùng hệ **Tinh Quang** và bắt đầu ở cấp 5 với **Tinh Quang Trảm**, 22 lượt dùng.
+- **Vũ Điệu Tinh Vân** mở ở cấp **17** theo cấu hình riêng của loài. **Phong Ấn Tinh Tú** được đặt **Tắt học mới**.
+- Chiêu mới dùng tác dụng và hiệu ứng từ mẫu JAR đã chọn. Hệ mới được tính trung tính trong chiến đấu và dùng biểu tượng, nhóm tra cứu của hệ Phong trong sổ gốc.
+- Công cụ hiện hỗ trợ một loài mới làm sủng vật khởi đầu, thuộc hệ Phong hoặc hệ tự tạo. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Ảnh và video riêng của chiêu vẫn dùng trên web.
+
+## Nếu build bị lỗi
+
+- **Không tìm thấy JSON** — Kiểm tra tên và ngày sửa của `E:\modgame\vqsv-studio-mods.json`. Dùng gói từ nút **Xuất JSON** của Studio.
+- **JAR đầu vào không khớp** — Dùng `vqsv-6.jar` gốc. Nếu chạy PowerShell, kiểm tra lại đường dẫn cuối cùng trong lệnh.
+- **Cấu hình sủng vật chưa hỗ trợ** — Với loài mới cần đặt hệ Phong hoặc hệ tự tạo, có ảnh chiến đấu, tắt xuất hiện hoang dã và thêm vào **Đội hình** khi chơi mới. Với hệ tự tạo, cần ít nhất một chiêu khả dụng thuộc hệ đó.
+- **Không tìm thấy trình duyệt để chuyển ảnh** — Nếu Chrome nằm ở vị trí khác, đặt đường dẫn đến file `chrome.exe` trước khi chạy lại lệnh.
+
+  ```powershell
+  $env:CHROME_PATH = 'D:\TrinhDuyet\Chrome\Application\chrome.exe'
+  ```
+
+- **Đã build nhưng chưa thấy Diepanan** — Kiểm tra bạn đã dùng mục **1**, nhập đúng JAR mới và đi qua đoạn chọn sủng vật trong lượt **Chơi mới**.

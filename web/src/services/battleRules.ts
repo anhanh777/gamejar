@@ -74,7 +74,7 @@ function baseDamage(attacker: Combatant, target: Combatant) {
 }
 
 function scaledDamage(attacker: Combatant, target: Combatant, raw: number, skill?: BattleSkill) {
-  const id = skill?.id;
+  const id = skill?.row[10] ?? skill?.id;
   const power = skill?.row[3] ?? 100;
   const extra = skill?.row[8] ?? 0;
   let damage = pct(raw, power);
@@ -157,7 +157,7 @@ export function blocksBattleAction(actor: Combatant, action: 'item' | 'switch' |
 
 export function resolveBattleSkill(attacker: Combatant, target: Combatant, tables: Tables, skill?: BattleSkill, random = Math.random, allowBonus = true) {
   const row = skill?.row;
-  const id = skill?.id ?? -1;
+  const id = skill?.row[10] ?? skill?.id ?? -1;
   const power = row?.[3] ?? 100;
   const effectId = row?.[7] ?? -1;
   const parameter = row?.[8] ?? 0;

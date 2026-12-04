@@ -3,7 +3,7 @@ import { Image, Pencil, Play, Save, Search } from 'lucide-react';
 import type { GameDatabase, PlayerSaveState, SkillArtwork, SkillEffectPlacement, StudioModState } from '../types/game';
 import { MAX_FRAME_MS, MIN_FRAME_MS } from '../services/battleAnimation';
 import { getPetCombatant } from '../services/battleRules';
-import { PET_ELEMENTS } from '../services/petCatalog';
+import { elementName, listElements } from '../services/studioSkills';
 import { speciesSkills } from '../services/petSkillbook';
 import { SKILL_EFFECT_PLACEMENTS, skillArtworkIds } from '../services/skillArtwork';
 import { describeSkill } from '../services/skillDescription';
@@ -15,9 +15,11 @@ import { BattleVideoImport } from './BattleVideoImport';
 import { SkillThumbnail } from './BattleMoveBar';
 import { GamePlayer } from './GamePlayer';
 import { PetProfileMedia } from './PetProfileMedia';
+import { SkillCatalogEditor } from './SkillCatalogEditor';
 
 interface Props {
   gameDb: GameDatabase;
+  originalDb: GameDatabase;
   mods: StudioModState;
   playerSave: PlayerSaveState;
   selectedId: number;
@@ -28,7 +30,20 @@ interface Props {
 type Draft = { art: SkillArtwork; images: StudioImages };
 type Practice = { id: number; save: PlayerSaveState; mods: StudioModState; encounter: { petId: number; level: number } };
 
-export function SkillLibrary({ gameDb, mods, playerSave, selectedId, onSelect, onSave }: Props) {
+export function SkillLibrary(props: Props) {
+  const [catalog, setCatalog] = useState(false);
+  return <div className="pet-profile-stack">
+    <div className="sheet-actions" role="group" aria-label="Chế độ quản lý kỹ năng">
+      <button className="btn btn-secondary" type="button" aria-pressed={!catalog} onClick={() => setCatalog(false)}>Hồ sơ chiêu</button>
+      <button className="btn btn-secondary" type="button" aria-pressed={catalog} onClick={() => setCatalog(true)}>Quản lý hệ và chiêu</button>
+    </div>
+    {catalog ? <SkillCatalogEditor original={props.originalDb} db={props.gameDb} mods={props.mods} onSave={props.onSave}
+      onOpen={(id) => { props.onSelect(id); setCatalog(false); }} />
+      : <SkillDetails {...props} selectedId={props.gameDb.db[1][props.selectedId] ? props.selectedId : 0} />}
+  </div>;
+}
+
+function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }: Props) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [draft, setDraft] = useState<Draft>();
@@ -142,21 +157,26 @@ export function SkillLibrary({ gameDb, mods, playerSave, selectedId, onSelect, o
         hp: Math.max(100, caster.hp), maxHp: Math.max(100, caster.hp), exp: 0, learnedSkillIds: [selectedId] }] } });
   }
 
-  function assign() {
+  function assign(mode: 'level' | 'starter' | 'disabled' | 'default') {
     const cap = Number(learnLevel ?? required ?? 1);
-    if (!caster || !Number.isInteger(cap) || cap < 1 || cap > 50) {
+    if (!caster || gameDb.hiddenSkills?.has(selectedId)) return;
+    if (mode === 'level' && (!Number.isInteger(cap) || cap < 1 || cap > 50)) {
       setMessage('Cấp học cần là số nguyên từ 1 đến 50.');
       return;
     }
-    save({ ...mods, pets: mods.pets.map((pet) => pet.id === caster.id
-      ? { ...pet, skillLevels: { ...pet.skillLevels, [selectedId]: cap } } : pet) },
-    'Đã đặt cấp học ' + cap + ' cho ' + caster.name + '.');
+    const skillLevels = { ...caster.skillLevels };
+    if (mode === 'default') delete skillLevels[selectedId];
+    if (mode === 'level' || mode === 'disabled') skillLevels[selectedId] = mode === 'disabled' ? 0 : cap;
+    const updated = { ...caster, skillLevels, starterSkillId: mode === 'starter' ? selectedId : caster.starterSkillId };
+    save({ ...mods, pets: mods.pets.map((pet) => pet.id === caster.id ? updated : pet) },
+      'Đã cập nhật chiêu cho ' + caster.name + '.');
   }
 
   const query = search.trim().toLocaleLowerCase('vi');
   const filtered = gameDb.db[1].flatMap((entry, id) => {
     const label = gameDb.chs[entry[1]] ?? 'Kỹ năng';
-    return (filter === '' || String(entry[0]) === filter) && (label + ' #' + id).toLocaleLowerCase('vi').includes(query)
+    return (id === selectedId || !gameDb.hiddenSkills?.has(id)) &&
+      (filter === '' || String(entry[0]) === filter) && (label + ' #' + id).toLocaleLowerCase('vi').includes(query)
       ? [{ id, label, entry }] : [];
   });
   const description = caster && target && describeSkill(gameDb, { id: selectedId, row },
@@ -168,22 +188,22 @@ export function SkillLibrary({ gameDb, mods, playerSave, selectedId, onSelect, o
       <label className="search-field"><Search size={16} /><input type="search" placeholder="Tìm tên hoặc mã chiêu" aria-label="Tìm kỹ năng"
         value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <select aria-label="Lọc kỹ năng theo hệ" value={filter} onChange={(event) => setFilter(event.target.value)}>
-        <option value="">Tất cả hệ</option>{PET_ELEMENTS.map((label, id) => <option key={id} value={id}>{label}</option>)}
+        <option value="">Tất cả hệ</option>{listElements(mods, true).map(({ name, id }) => <option key={id} value={id}>{name}</option>)}
       </select>
       <div className="editor-results">
         {!filtered.length && <p className="muted">Không tìm thấy kỹ năng.</p>}
         {filtered.map(({ id, label, entry }) => <button type="button" key={id} className="pet-catalog-row" disabled={Boolean(draft)}
           aria-pressed={selectedId === id} onClick={() => { onSelect(id); setLearnLevel(undefined); setMessage(''); setPractice(undefined); }}>
-          <SkillThumbnail id={id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
-          <span><strong>{label}</strong><small>#{id} · {PET_ELEMENTS[entry[0]]}</small></span>
+          <SkillThumbnail id={entry[10] ?? id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
+          <span><strong>{label}</strong><small>#{id} · {elementName(mods, entry[0])}{gameDb.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small></span>
         </button>)}
       </div>
     </aside>
     <section className="panel pet-catalog-details skill-library-details">
       <header className="studio-toolbar">
         <div className="pet-catalog-title">
-          <SkillThumbnail id={selectedId} imageUrl={imageSource(images, art?.iconAssetId)} />
-          <div><h2>{name}</h2><p className="muted">#{selectedId} · {PET_ELEMENTS[element]} · {row[5]} lượt dùng khi đầy</p></div>
+          <SkillThumbnail id={row[10] ?? selectedId} imageUrl={imageSource(images, art?.iconAssetId)} />
+          <div><h2>{name}</h2><p className="muted">#{selectedId} · {elementName(mods, element)} · {row[5]} lượt dùng khi đầy</p></div>
         </div>
         {!draft && <button type="button" className="btn btn-primary" onClick={() => {
           setDraft({ art: saved ?? {}, images: {} }); setMessage('');
@@ -193,7 +213,8 @@ export function SkillLibrary({ gameDb, mods, playerSave, selectedId, onSelect, o
         <PetProfileMedia spriteId={caster.spriteId} targetSpriteId={target.spriteId}
           imageUrl={imageSource(images, caster.battleAssetId)} targetImageUrl={imageSource(images, target.battleAssetId)}
           animations={caster.battleAnimations} targetAnimations={target.battleAnimations}
-          images={images} effectId={selectedId} videoEffect={art?.effect} support={support} motion="attack" replay={replay} />
+          images={images} effectId={row[10] ?? selectedId} videoEffect={art?.effect ??
+            mods.skillArtwork?.[row[10]]?.effect} support={support} motion="attack" replay={replay} />
         <div className="pet-profile-stack">
           {description && <p className="muted">{description}</p>}
           <div className="sheet-actions">
@@ -211,9 +232,11 @@ export function SkillLibrary({ gameDb, mods, playerSave, selectedId, onSelect, o
         {!draft && caster && <label>Cấp học<input type="number" min={1} max={50} step={1} value={learnLevel ?? required ?? ''}
           onChange={(event) => setLearnLevel(event.target.value)} /></label>}
       </div>
-      {!draft && caster && <div className="sheet-actions">
-        <button type="button" className="btn btn-secondary" onClick={assign}>Lưu cấp học cho loài</button>
-        <small className="muted">Cá thể học chiêu trong hồ sơ của mình khi đủ cấp và còn ô trống.</small>
+      {!draft && caster && !gameDb.hiddenSkills?.has(selectedId) && <div className="sheet-actions">
+        <button type="button" className="btn btn-secondary" onClick={() => assign('level')}>Lưu cấp học</button>
+        <button type="button" className="btn btn-secondary" onClick={() => assign('starter')}>Đặt làm chiêu khởi đầu</button>
+        <button type="button" className="btn btn-secondary" onClick={() => assign('disabled')}>Tắt học mới</button>
+        <button type="button" className="btn btn-secondary" onClick={() => assign('default')}>Theo nhóm học</button>
       </div>}
       {draft && <div className="pet-frame-editor">
         <h3>Biểu tượng</h3>

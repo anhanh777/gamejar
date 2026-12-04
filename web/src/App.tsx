@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
 import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createStartingSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
@@ -17,6 +17,7 @@ import { SkillLibrary } from './components/SkillLibrary';
 import { SaveModEditor } from './components/SaveModEditor';
 import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
 import type { StudioImages } from './services/studioArtwork';
+import { withStudioSkills } from './services/studioSkills';
 
 const WORKSPACE_TABS = [
   { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
@@ -31,8 +32,9 @@ const WORKSPACE_TABS = [
 ] as const;
 
 export function App() {
-  const [gameDb, setGameDb] = useState<GameDatabase | null>(null);
+  const [originalDb, setGameDb] = useState<GameDatabase | null>(null);
   const [mods, setMods] = useState<StudioModState | null>(null);
+  const gameDb = useMemo(() => originalDb && mods ? withStudioSkills(originalDb, mods) : originalDb, [originalDb, mods]);
   const [playerSave, setPlayerSave] = useState(loadPlayerSave);
   const [hasSave, setHasSave] = useState(hasPlayerSave);
   const [saveWarning, setSaveWarning] = useState('');
@@ -54,7 +56,7 @@ export function App() {
   useEffect(() => {
     loadGameDatabase().then((db) => {
       const loadedMods = loadStudioMods(db);
-      setPlayerSave((save) => initializePetSkillbooks(save, db, loadedMods));
+      setPlayerSave((save) => initializePetSkillbooks(save, withStudioSkills(db, loadedMods), loadedMods));
       setGameDb(db);
       setMods(loadedMods);
     }).catch(() => setLoadFailed(true));
@@ -63,7 +65,7 @@ export function App() {
   const handleUpdateMods = (next: StudioModState) => {
     saveStudioMods(next);
     setMods(next);
-    if (gameDb) setPlayerSave((save) => initializePetSkillbooks(save, gameDb, next));
+    if (originalDb) setPlayerSave((save) => initializePetSkillbooks(save, withStudioSkills(originalDb, next), next));
   };
 
   const handleUpdateSave = (next: PlayerSaveState): false | void => {
@@ -135,7 +137,7 @@ export function App() {
     playTest({ ...playerSave, mapId, ...spawn });
   }
 
-  if (!gameDb || !mods) {
+  if (!originalDb || !gameDb || !mods) {
     return <main className="startup-state">
       {loadFailed
         ? <button className="btn btn-primary" onClick={() => window.location.reload()}>Tải lại dữ liệu game</button>
@@ -197,7 +199,7 @@ export function App() {
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} gameDb={gameDb} onOpenSkill={(id) => {
                 setStudioSkill(id); setStudioTab('skills'); setActiveTab('skills');
               }} />}
-            {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
+            {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} originalDb={originalDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
               onSelect={setStudioSkill} onSave={handleUpdateMods} />}
             {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave}
               onSaveStarting={(changes) => {
@@ -209,7 +211,7 @@ export function App() {
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
-            {activeTab === 'data' && <DataManager gameDb={gameDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
+            {activeTab === 'data' && <DataManager gameDb={originalDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
             {npcPractice && <section className="panel studio-pet-playtest" ref={npcTestRef} aria-label="Chơi thử NPC">
               <header className="studio-toolbar"><div><h2>Chơi thử NPC trên bản đồ</h2>
                 <p className="muted">Dùng Tương tác để nói chuyện và kiểm tra bản nháp.</p></div>

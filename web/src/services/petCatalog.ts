@@ -1,10 +1,10 @@
 import type { CustomPet, PlayerSaveState, StudioModState } from '../types/game.ts';
 
-export const PET_ELEMENTS = ['Hỏa', 'Mộc', 'Thổ', 'Thủy', 'Điện', 'Quỷ', 'Phong'];
+import { CATALOG_ID_LIMIT } from './studioSkills.ts';
 
 export function petFieldError(pet: CustomPet): string | undefined {
   if (!pet.name.trim()) return 'Nhập tên sủng vật.';
-  if (!Number.isSafeInteger(pet.element) || PET_ELEMENTS[pet.element] === undefined) return 'Chọn hệ hợp lệ.';
+  if (!Number.isSafeInteger(pet.element) || pet.element < 0 || pet.element > CATALOG_ID_LIMIT) return 'Chọn hệ hợp lệ.';
   if (!Number.isSafeInteger(pet.hp) || pet.hp < 1) return 'HP cơ bản phải là số nguyên lớn hơn 0.';
   if ([pet.atk, pet.def, pet.spd, pet.spriteId].some((value) => !Number.isSafeInteger(value) || value < 0)) {
     return 'ATK, DEF, SPD và mã sprite phải là số nguyên không âm.';

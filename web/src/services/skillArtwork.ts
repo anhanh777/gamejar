@@ -1,4 +1,4 @@
-import type { CustomPet, SkillArtwork, SkillEffectPlacement, SkillVideoEffect } from '../types/game.ts';
+import type { CustomPet, SkillArtwork, SkillEffectPlacement, SkillVideoEffect, StudioModState } from '../types/game.ts';
 import { MAX_FRAME_MS, MIN_FRAME_MS } from './battleAnimation.ts';
 
 export const SKILL_EFFECT_PLACEMENTS: ReadonlyArray<[SkillEffectPlacement, string]> = [
@@ -24,8 +24,9 @@ export function skillArtworkIds(art: SkillArtwork) {
   return [art.iconAssetId, ...(art.effect?.frames ?? [])];
 }
 
-export function skillEffectVisualId(skillId: number, caster?: CustomPet) {
-  return caster?.skillEffects?.[skillId] ?? skillId;
+export function skillEffectVisualId(skillId: number, caster?: CustomPet, mods?: StudioModState) {
+  const id = caster?.skillEffects?.[skillId] ?? skillId;
+  return mods?.skillArtwork?.[id]?.effect ? id : mods?.skills?.[id]?.templateId ?? id;
 }
 
 export function skillVideoLength(effect: SkillVideoEffect | undefined) {

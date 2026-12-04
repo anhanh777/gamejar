@@ -17,12 +17,15 @@ export function speciesProfileError(db: GameDatabase, mods: StudioModState, pet:
   const ints = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER) =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
   const isSkill = (id: number) => db.db[1][id]?.[0] === pet.element;
+  if (!pet.archived && mods.elements?.[pet.element]?.archived) return 'Hệ của loài đã bị ẩn.';
+  if (!pet.archived && speciesStarterSkills(pet).some((id) => db.hiddenSkills?.has(id))) return 'Chiêu khởi đầu của loài đã bị ẩn.';
+  if (pet.skillGroup !== undefined && !ints(pet.skillGroup, 0, db.db[8].length - 1)) return 'Nhóm học chiêu không hợp lệ.';
   if (pet.portraitSpriteId !== undefined && !ints(pet.portraitSpriteId, 0)) return 'Mã sprite chân dung không hợp lệ.';
   if (pet.starterSkillId !== undefined && !isSkill(pet.starterSkillId)) return 'Chiêu khởi đầu phải thuộc hệ của loài.';
   if (Object.entries(pet.skillLevels ?? {}).some(([id, level]) => !isSkill(Number(id)) || !ints(level, 0, LEVEL_LIMIT))) {
     return 'Cấp học chiêu phải từ 1 đến 50. Dùng 0 để tắt học mới.';
   }
-  if (Object.entries(pet.skillEffects ?? {}).some(([id, effect]) => !isSkill(Number(id)) || !ints(effect, 0, db.db[1].length - 1))) {
+  if (Object.entries(pet.skillEffects ?? {}).some(([id, effect]) => !isSkill(Number(id)) || !db.db[1][effect])) {
     return 'Hiệu ứng kỹ năng không hợp lệ.';
   }
   if (!pet.evolutions) return;

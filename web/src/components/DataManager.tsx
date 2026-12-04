@@ -6,6 +6,7 @@ import { createStartingSave, createStudioMods, normalizeStudioMods, parseStudioM
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { speciesProfileError } from '../services/petProfile';
+import { catalogError, withStudioSkills } from '../services/studioSkills';
 import { decodeArtwork, imageSource, referencedArtwork } from '../services/studioArtwork';
 
 interface DataManagerProps {
@@ -21,6 +22,17 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
   const pendingImport = useRef<AbortController>();
   useEffect(() => () => pendingImport.current?.abort(), []);
   const recovery = readSaveRecovery();
+
+  function protectOwnedSkills(db: GameDatabase, next: StudioModState) {
+    for (const slot of [...playerSave.party, ...playerSave.storedPets ?? []]) {
+      const element = next.pets.find((pet) => pet.id === slot.petId)?.element;
+      const ids = new Set([...slot.learnedSkillIds ?? [], ...slot.legacySkillIds ?? [], ...Object.keys(slot.skillUses ?? {}).map(Number)]);
+      if ([...ids].some((id) => id >= gameDb.db[1].length && mods.skills?.[id] &&
+        (!db.db[1][id] || db.db[1][id][0] !== element))) {
+        throw new Error('Gói mod thiếu chiêu tùy chỉnh của sủng vật trong save hiện tại.');
+      }
+    }
+  }
 
   function download(raw: string, filename: string) {
     const blob = new Blob([raw], { type: 'application/json' });
@@ -38,8 +50,11 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     setBusy(true);
     try {
       const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
-      if (Object.keys(next.skillArtwork ?? {}).some((id) => !gameDb.db[1][Number(id)])) {
-        throw new Error('Gói mod gán hình ảnh cho mã kỹ năng không có trong JAR.');
+      const issue = catalogError(gameDb, next);
+      if (issue) throw new Error(issue);
+      const importedDb = withStudioSkills(gameDb, next);
+      if (Object.keys(next.skillArtwork ?? {}).some((id) => !importedDb.db[1][Number(id)])) {
+        throw new Error('Gói mod gán hình ảnh cho mã kỹ năng không tồn tại.');
       }
       const originalCount = gameDb.db[0].length;
       if (next.pets.filter((pet) => pet.id < originalCount).length !== originalCount) {
@@ -49,12 +64,13 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
         throw new Error('Gói mod có loài gốc hoặc loài tùy chỉnh dùng sai vùng mã.');
       }
       const checked = replacePetCatalog(mods, next, playerSave, originalCount);
+      protectOwnedSkills(importedDb, checked);
       const initial = createStartingSave(checked);
       if ('error' in initial) throw new Error('Cấu hình Khi chơi mới. ' + initial.error);
       const current = new Map(mods.pets.map((pet) => [pet.id, pet]));
       const sprites = new Set<number>();
       for (const pet of checked.pets) {
-        const error = speciesProfileError(gameDb, checked, pet);
+        const error = speciesProfileError(importedDb, checked, pet);
         if (error) throw new Error(pet.name + ' · ' + error);
         const old = current.get(pet.id);
         if (old?.spriteId !== pet.spriteId) sprites.add(pet.spriteId);
@@ -82,6 +98,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
   function restoreMods() {
     try {
       const checked = replacePetCatalog(mods, createStudioMods(gameDb), playerSave, gameDb.db[0].length);
+      protectOwnedSkills(gameDb, checked);
       if (!window.confirm('Khôi phục dữ liệu gốc cho tất cả tab Studio?')) return;
       onUpdateMods(checked);
       setMessage('Đã khôi phục dữ liệu gốc.');
@@ -93,7 +110,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
   return <div className="studio-cards">
     <section className="panel studio-card">
       <h2>Nhập và xuất gói mod</h2>
-      <p className="muted">Xuất bản đồ, NPC, hội thoại, sủng vật, vật phẩm, kỹ năng và ảnh đã chỉnh vào gói JSON. Bạn có thể nạp lại gói vào Studio hoặc đưa cho công cụ đóng gói JAR.</p>
+      <p className="muted">Gói JSON lưu cả danh mục hệ, chiêu và cấp học để nạp lại vào Studio. Công cụ đóng gói JAR hiện chỉ nhận các mục đã hỗ trợ trong JAR.</p>
       <div className="sheet-actions">
         <button className="btn btn-primary" onClick={() => download(JSON.stringify(mods, null, 2), 'vqsv-studio-mods.json')}><Download size={18} /> Xuất JSON</button>
         <label className="btn btn-secondary file-button"><Upload size={18} /> Nhập JSON
@@ -129,8 +146,11 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
           try {
             const cloud = await fetchModsFromCloud();
             if (!cloud) throw new Error('Chưa có dữ liệu mod nào trên Cloud.');
-            const next = normalizeStudioMods(cloud, gameDb);
+            const next = normalizeStudioMods(parseStudioMods(JSON.stringify(cloud)), gameDb);
+            const issue = catalogError(gameDb, next);
+            if (issue) throw new Error(issue);
             const checked = replacePetCatalog(mods, next, playerSave, gameDb.db[0].length);
+            protectOwnedSkills(withStudioSkills(gameDb, next), checked);
             onUpdateMods(checked);
             setMessage('Đã tải dữ liệu mới nhất từ Supabase!');
           } catch (e) {

@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 import { Copy, Eye, EyeOff, Gamepad2, Pencil, Plus, RotateCcw, Save, Search, Trash2, UserPlus, X } from 'lucide-react';
 import type { BattlePose, CustomPet, GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { PARTY_LIMIT, receivePet, STORAGE_LIMIT } from '../services/gameplay';
-import { nextSpeciesId, PET_ELEMENTS, petFieldError, petReferences } from '../services/petCatalog';
+import { nextSpeciesId, petFieldError, petReferences } from '../services/petCatalog';
+import { elementName, listElements } from '../services/studioSkills';
 import { encounterSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { SpritePreview } from './SpritePreview';
@@ -252,7 +253,8 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         const branch = targetId === undefined ? undefined : speciesEvolutions(gameDb, profile).find((entry) => entry.targetId === targetId);
         const testLevel = Math.max(level, branch?.level ?? 1);
         const learned = encounterSkills(gameDb, profile, testLevel);
-        const learnedSkillIds = skillId === undefined ? learned : [skillId, ...learned.filter((id) => id !== skillId)].slice(0, learned.length);
+        const learnedSkillIds = skillId === undefined ? learned
+          : [skillId, ...learned.filter((id) => id !== skillId)].slice(0, Math.max(1, learned.length));
         const next = receivePet(source, { petId: profile.id, level: testLevel, hp: profile.hp, maxHp: profile.hp, exp: 0, learnedSkillIds });
         if (!next) return setMessage('Không thể tạo đội hình chơi thử.');
         const active = next.party[next.party.length - 1];
@@ -297,6 +299,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   }
 
   function setArchived(pet: CustomPet) {
+    if (pet.archived) {
+      const error = speciesProfileError(gameDb, mods, { ...pet, archived: false });
+      if (error) return setMessage(error);
+    }
     const pets = mods.pets.map((entry) => entry.id === pet.id ? { ...entry, archived: !pet.archived } : entry);
     commitMods({ ...mods, pets }, pet.archived ? 'Đã hiện lại loài.' : 'Đã ẩn loài. Cá thể và NPC đang dùng vẫn giữ liên kết.');
   }
@@ -311,6 +317,8 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
   function restoreSpecies(pet: CustomPet) {
     if (!original) return;
     if (owned && pet.element !== original.element) return setMessage('Khôi phục sẽ đổi hệ của cá thể đang nuôi.');
+    const error = speciesProfileError(gameDb, mods, original);
+    if (error) return setMessage(error);
     if (!window.confirm('Khôi phục ' + original.name + ' theo dữ liệu JAR?')) return;
     commitMods({ ...mods, pets: mods.pets.map((entry) => entry.id === pet.id ? original : entry) }, 'Đã khôi phục loài gốc.');
   }
@@ -333,7 +341,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
       </div>
       <select aria-label="Lọc sủng vật theo hệ" value={elementFilter} onChange={(event) => setElementFilter(event.target.value)}>
         <option value="all">Tất cả hệ</option>
-        {PET_ELEMENTS.map((element, index) => <option key={element} value={index}>{element}</option>)}
+        {listElements(mods, true).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select>
       <div className="editor-results">
         {!filtered.length && <p className="muted">Không tìm thấy sủng vật.</p>}
@@ -341,7 +349,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
           aria-pressed={selected?.id === pet.id} disabled={Boolean(draft)}
           onClick={() => { setSelectedId(pet.id); setMessage(''); setPractice(undefined); setTab('stats'); }}>
           <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={40} />
-          <span><strong>{pet.name}</strong><small>#{pet.id} · {PET_ELEMENTS[pet.element]} · HP {pet.hp}</small></span>
+          <span><strong>{pet.name}</strong><small>#{pet.id} · {elementName(mods, pet.element)} · HP {pet.hp}</small></span>
           {pet.archived && <span className="badge">Đã ẩn</span>}
         </button>)}
       </div>
@@ -385,16 +393,16 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
               {draft ? <div className="editor-fields">
                 <label>Tên sủng vật<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
                 <label>Hệ<select value={draft.element} disabled={owned} onChange={(event) => setDraft({ ...draft,
-                  base: { ...draft.base, starterSkillId: undefined, skillLevels: undefined, skillEffects: undefined },
+                  base: { ...draft.base, starterSkillId: undefined, skillLevels: undefined, skillEffects: undefined, skillGroup: undefined },
                   element: Number(event.target.value) })}>
-                  {PET_ELEMENTS.map((element, index) => <option key={element} value={index}>{element}</option>)}
+                  {listElements(mods).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select></label>
                 {numericFields.filter(([key]) => key !== 'spriteId').map(([field, label]) => <label key={field}>{label}
                   <input type="number" min={field === 'hp' ? 1 : 0} step={1} value={draft.numbers[field]}
                     onChange={(event) => setDraft({ ...draft, numbers: { ...draft.numbers, [field]: event.target.value } })} />
                 </label>)}
               </div> : <dl className="editor-fields pet-catalog-stats">
-                <div><dt>Hệ</dt><dd>{PET_ELEMENTS[profile.element]}</dd></div>
+                <div><dt>Hệ</dt><dd>{elementName(mods, profile.element)}</dd></div>
                 {numericFields.filter(([key]) => key !== 'spriteId').map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{profile[field]}</dd></div>)}
               </dl>}
               {owned && draft && <p className="muted">Hệ được khóa. HP cơ bản mới áp dụng cho các cá thể nhận sau.</p>}

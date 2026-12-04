@@ -3,7 +3,7 @@ import { Box, Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } fro
 import type { GameDatabase, ModCurrency, PlayerSaveState, SaveModChange, StudioModState } from '../types/game';
 import { LEVEL_LIMIT, PARTY_LIMIT, STORAGE_LIMIT } from '../services/gameplay';
 import { createPlayerSave } from '../services/gameData';
-import { PET_ELEMENTS } from '../services/petCatalog';
+import { elementName } from '../services/studioSkills';
 import { applySaveModChanges, isHatchingEgg, modItemQuantity, STARTING_CURRENCY_MAX } from '../services/studioSaveMod';
 import { petPortraitSource } from '../services/studioArtwork';
 import { GamePlayer } from './GamePlayer';
@@ -142,7 +142,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
         {pet && <>
           <div className="save-mod-selection">
             <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={54} />
-            <div><strong>{pet.name}</strong><p className="muted">{PET_ELEMENTS[pet.element]} · {pet.hp} HP cơ bản</p></div>
+            <div><strong>{pet.name}</strong><p className="muted">{elementName(mods, pet.element)} · {pet.hp} HP cơ bản</p></div>
           </div>
           <label>Cấp sủng vật<input type="number" min={1} max={LEVEL_LIMIT} step={1} value={level}
             onChange={(event) => setLevel(event.target.value)} /></label>
@@ -178,7 +178,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
     </section>
     <section className="panel studio-card save-mod-review">
       <header><h2>{starting ? 'Dữ liệu khi chơi mới' : 'Bản nháp của ' + playerSave.playerName}</h2>
-        {starting && <p className="muted">Công cụ đóng gói JAR nhận vàng và huy chương khởi đầu. Vật phẩm và pet khởi đầu hiện dùng để thử trên web.</p>}
+        {starting && <p className="muted">Công cụ đóng gói JAR nhận vàng, huy chương và một loài mới được thêm vào đội hình với cấu hình phù hợp. Vật phẩm khởi đầu dùng để thử trên web.</p>}
         <p className="muted">Ngân hàng {bankSize}/{STORAGE_LIMIT} · Đội hình {staged.party.length}</p>
         {tab === 'currency' && <p className="muted">{formatAmount(staged.gold)} vàng · {formatAmount(staged.medal)} huy chương</p>}</header>
       {!changes.length ? <p className="muted">{starting ? 'Đang dùng dữ liệu khởi đầu mặc định.' : 'Chưa có thay đổi.'}</p> : <ol className="save-mod-changes">{changes.map((change, index) =>

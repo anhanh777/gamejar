@@ -8,6 +8,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
 import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
+import { addCustomStarter, isolateStudioJar } from './jar_custom_starter.mjs';
+import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -190,10 +192,10 @@ function patchMap(raw, before, after, tileLimit) {
   return writer.finish();
 }
 
-function planPatches(mods, read) {
+function planPatches(mods, read, temporary) {
   record(mods, 'Gói mod');
   const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
-    'skillArtwork', 'nextPetId', 'deletedPetIds', 'newGameChanges'];
+    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges'];
   const extra = Object.keys(mods).find((key) => !allowed.includes(key));
   if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
@@ -202,11 +204,15 @@ function planPatches(mods, read) {
   for (const key of ['portals', 'npcs', 'deletedPetIds']) {
     if (mods[key] !== undefined && (!Array.isArray(mods[key]) || mods[key].length)) fail('Chưa hỗ trợ xuất ' + key + '.');
   }
-  for (const key of ['customAssets', 'skillArtwork']) {
+  const customPets = Array.isArray(mods.pets) ? mods.pets.filter((entry) => entry?.isCustom) : [];
+  const starters = (mods.newGameChanges ?? []).filter((change) => change?.category === 'pet');
+  const pet = customPets.length === 1 && starters.length === 1 && starters[0].petId === customPets[0].id
+    ? customPets[0] : undefined;
+  for (const key of pet ? ['skillArtwork'] : ['customAssets', 'skillArtwork']) {
     if (mods[key] !== undefined && Object.keys(record(mods[key], key)).length) fail('Chưa hỗ trợ xuất ' + key + '.');
   }
   const patches = new Map();
-  const start = initialJarBalances(mods.newGameChanges ?? []);
+  const start = initialJarBalances((mods.newGameChanges ?? []).filter((change) => !pet || change !== starters[0]));
   if (start) patches.set('game/g.class', patchStartingCurrency(read('game/g.class'), start));
   const tables = (file) => {
     const data = read(file);
@@ -224,6 +230,7 @@ function planPatches(mods, read) {
   const originalPets = extractDefaultPets({ db, chs });
   const originalDb = encodeDb(db);
   const originalTextCount = strings.length;
+  const skillCatalog = planSkillCatalog({ mods, db, tables, textReference, patches });
 
   for (const { entry, original } of matchRecords(mods.items, originalItems, 'Vật phẩm')) {
     const label = 'Vật phẩm #' + entry.id;
@@ -244,19 +251,29 @@ function planPatches(mods, read) {
       }
     }
   }
-  for (const { entry, original } of matchRecords(mods.pets, originalPets, 'Sủng vật')) {
+  for (const { entry, original } of matchRecords(pet ? mods.pets.filter((entry) => entry !== pet) : mods.pets, originalPets, 'Sủng vật')) {
     const label = 'Sủng vật #' + entry.id;
-    const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true }, ['name', 'element'], label);
+    const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true },
+      ['name', 'element', 'skillGroup', 'starterSkillId', 'skillLevels'], label);
     const row = db[0][entry.id];
     if (fields.includes('name')) {
       if (!text(entry.name, label + ' tên').trim()) fail(label + ' cần tên.');
       row[0] = textReference(entry.name, label + ' tên');
     }
-    if (fields.includes('element')) row[1] = integer(entry.element, 0, 6, label + ' hệ');
+    skillCatalog.applyProfile(entry, row);
+  }
+  if (pet) {
+    integer(pet.id, originalPets.length, 32767, 'Mã sủng vật Studio');
+    addCustomStarter({
+      pet, starter: starters[0], assets: record(mods.customAssets ?? {}, 'Kho ảnh'), db, textReference,
+      read, tables, encodeDb, patches, temporary, applySkillProfile: skillCatalog.applyProfile,
+    });
   }
   const updatedDb = encodeDb(db);
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
+  if (skillCatalog.active) patchSkillRuntime(read, patches, temporary);
+  if (pet || skillCatalog.active) isolateStudioJar(read, patches, skillCatalog.active);
 
   const dialogEdits = record(mods.editedDialogs ?? {}, 'Hội thoại');
   if (Object.keys(dialogEdits).length) {
@@ -304,18 +321,19 @@ export function packJar(mods, source, output) {
       execFileSync('jar', ['xf', patched, file], { cwd: temporary });
       return readFileSync(join(temporary, file));
     };
-    const patches = planPatches(mods, read);
+    const patches = planPatches(mods, read, temporary);
     const entries = () => execFileSync('jar', ['tf', patched], { encoding: 'utf8' })
       .split(/\r?\n/).filter((entry) => entry && !entry.endsWith('/')).sort();
-    const expectedEntries = patches.size ? entries() : [];
-    const manifest = patches.size ? read('META-INF/MANIFEST.MF') : undefined;
+    const expectedEntries = patches.size ? [...new Set([...entries(), ...patches.keys()])].sort() : [];
+    const manifest = patches.size ? (patches.get('META-INF/MANIFEST.MF') ?? read('META-INF/MANIFEST.MF')) : undefined;
     for (const [file, data] of patches) {
       const target = join(temporary, file);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, data);
     }
     if (patches.size) {
-      execFileSync('jar', ['uf', patched, ...patches.keys()], { cwd: temporary });
+      const update = patches.has('META-INF/MANIFEST.MF') ? 'ufM' : 'uf';
+      execFileSync('jar', [update, patched, ...patches.keys()], { cwd: temporary });
       if (!isDeepStrictEqual(entries(), expectedEntries)) fail('JAR mới bị thay đổi danh sách tệp ngoài dự kiến.');
       const check = join(temporary, 'verify');
       mkdirSync(check);

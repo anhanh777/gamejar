@@ -1,7 +1,7 @@
 import { ArrowRight, Plus, Trash2 } from 'lucide-react';
 import type { CustomPet, GameDatabase, PetEvolution, StudioModState } from '../types/game';
 import { speciesEvolutions } from '../services/petProfile';
-import { PET_ELEMENTS } from '../services/petCatalog';
+import { elementName } from '../services/studioSkills';
 import { SpritePreview } from './SpritePreview';
 import { petPortraitSource } from '../services/studioArtwork';
 
@@ -46,7 +46,7 @@ export function PetEvolutionProfile({ gameDb, mods, pet, editing, onChange, onSe
             {branch.quantity > 0 && ' · ' + (item?.name ?? '#' + branch.itemId) + ' ×' + branch.quantity}</span>
           {target && <button type="button" className="btn btn-secondary" onClick={() => onTest(branch.targetId)}>Thử dạng đích</button>}
         </div>
-        {target && <p className="muted">{PET_ELEMENTS[pet.element]} → {PET_ELEMENTS[target.element]} · HP cơ bản {pet.hp} → {target.hp}
+        {target && <p className="muted">{elementName(mods, pet.element)} → {elementName(mods, target.element)} · HP cơ bản {pet.hp} → {target.hp}
           {' · '} {pet.element === target.element ? 'Giữ bộ chiêu đang dùng' : 'Đổi bộ chiêu theo hệ đích, giữ lịch sử và số lượt đã dùng'}</p>}
         {canEdit && <div className="editor-fields">
           <label>Dạng đích<select value={branch.targetId} onChange={(event) => editBranch(index, { targetId: Number(event.target.value) })}>

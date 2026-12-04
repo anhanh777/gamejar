@@ -4,6 +4,7 @@ import { drawSkillIcon, loadSkillArt } from '../services/skillEffects';
 
 export interface BattleMove {
   id?: number;
+  spriteId?: number;
   iconUrl?: string;
   name: string;
   damage: number;
@@ -48,7 +49,7 @@ export function BattleMoveBar({ moves, busy, onAttack }: {
               onAttack(move.id);
             }}>
             <span className="battle-move-image">
-              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <SkillThumbnail id={move.id} imageUrl={move.iconUrl} />}
+              {move.id === undefined ? <Swords size={24} aria-hidden="true" /> : <SkillThumbnail id={move.spriteId ?? move.id} imageUrl={move.iconUrl} />}
             </span>
             <strong>{move.name}</strong>
             <small className="battle-move-charge" aria-hidden="true">{move.remaining ?? '∞'}</small>

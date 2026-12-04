@@ -3,18 +3,19 @@ import type { CustomPet, GameDatabase, PartyPetSlot, PlayerSaveState, StudioModS
 export const PET_SKILL_LIMIT = 5;
 export const skillCapacityAt = (level: number) => Math.min(PET_SKILL_LIMIT, 1 + Math.floor(level / 10));
 export const starterSkills = (element: number) => [element * 10];
-export const speciesStarterSkills = (pet: CustomPet) => [pet.starterSkillId ?? pet.element * 10];
+export const speciesStarterSkills = (pet: CustomPet): number[] =>
+  pet.starterSkillId !== undefined ? [pet.starterSkillId] : pet.element < 7 ? [pet.element * 10] : [];
 const SKILL_TIERS = [1, 10, 20, 30, 40];
 
 type Skillbook = Pick<PartyPetSlot, 'level' | 'learnedSkillIds' | 'skillUses' | 'legacySkillIds'>;
 
-export function speciesSkills(gameDb: GameDatabase, pet?: CustomPet) {
+export function speciesSkills(gameDb: GameDatabase, pet?: CustomPet, includeArchived = false) {
   if (!pet) return [];
   // Original game/b.java F() and W(): table 8 defines available tiers by species group.
-  const group = !pet.isCustom ? gameDb.db[0][pet.id]?.[18] ?? 1 : 1;
+  const group = pet.skillGroup ?? (!pet.isCustom ? gameDb.db[0][pet.id]?.[18] ?? 1 : 1);
   const tiers = gameDb.db[8][group] ?? gameDb.db[8][1];
   return gameDb.db[1].flatMap((row, id) => {
-    if (row[0] !== pet.element) return [];
+    if (row[0] !== pet.element || (!includeArchived && gameDb.hiddenSkills?.has(id))) return [];
     const index = tiers.findIndex((maximum) => maximum >= row[4]);
     const level = pet.skillLevels?.[id] ?? (index < 0 ? undefined : SKILL_TIERS[index]);
     return [{ id, row, name: gameDb.chs[row[1]] ?? 'Kỹ năng', requiredLevel: level || undefined }];
@@ -33,7 +34,7 @@ export function encounterSkills(gameDb: GameDatabase, pet: CustomPet, level: num
 }
 
 export function learnedPetSkills(gameDb: GameDatabase, pet: CustomPet | undefined, slot: Skillbook) {
-  const available = new Map(speciesSkills(gameDb, pet).map((skill) => [skill.id, skill]));
+  const available = new Map(speciesSkills(gameDb, pet, true).map((skill) => [skill.id, skill]));
   return [...new Set(slot.learnedSkillIds ?? (pet ? speciesStarterSkills(pet) : []))].flatMap((id) => {
     const skill = available.get(id);
     return skill ? [{ ...skill, remaining: Math.max(0, skill.row[5] - (slot.skillUses?.[id] ?? 0)) }] : [];
@@ -52,9 +53,9 @@ export function initializePetSkillbooks(save: PlayerSaveState, gameDb: GameDatab
     const pet = pets.get(slot.petId);
     // Leave unresolved mod species untouched so a later mod import can restore the catalog.
     if (!pet) return slot;
-    const catalog = speciesSkills(gameDb, pet);
+    const catalog = speciesSkills(gameDb, pet, true);
     const wasUsed = (id: number) => (slot.skillUses?.[id] ?? 0) > 0;
-    const previous = catalog.filter(({ id, row }) => wasUsed(id) || slot.level >= 1 + row[4] * 10);
+    const previous = catalog.filter(({ id, row }) => wasUsed(id) || !gameDb.hiddenSkills?.has(id) && slot.level >= 1 + row[4] * 10);
     const learned = [...previous.filter(({ id }) => wasUsed(id)), ...previous.filter(({ id }) => !wasUsed(id))]
       .slice(0, PET_SKILL_LIMIT).map(({ id }) => id).sort((a, b) => a - b);
     return { ...slot, learnedSkillIds: learned,

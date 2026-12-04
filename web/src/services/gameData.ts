@@ -10,6 +10,7 @@ import type {
 } from '../types/game.ts';
 import { assignPetInstanceIds, SURVEY_NPC_ID } from './gameplay.ts';
 import { petFieldError } from './petCatalog.ts';
+import { CATALOG_ID_LIMIT, PET_ELEMENTS, catalogError } from './studioSkills.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations } from './battleAnimation.ts';
@@ -205,6 +206,12 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
 
 export function parseStudioMods(raw: string, legacyStorage = false): StudioModState {
   const value: unknown = JSON.parse(raw);
+  const inRange = (input: unknown, max: number) => isInt(input) && input <= max;
+  const catalog = (input: unknown, check: (entry: Record<string, unknown>) => boolean) =>
+    input === undefined || isRecord(input) && Object.entries(input).every(([id, entry]) =>
+      /^(0|[1-9]\d*)$/.test(id) && Number(id) <= CATALOG_ID_LIMIT && isRecord(entry) &&
+      typeof entry.name === 'string' && Boolean(entry.name.trim()) && entry.name.length <= 100 &&
+      (entry.archived === undefined || typeof entry.archived === 'boolean') && check(entry));
   if (!isRecord(value) ||
       !listOf(value.items, (entry) => isRecord(entry) &&
         fields(entry, ['id', 'price', 'power'], ['name', 'description']) &&
@@ -216,6 +223,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         ['portraitAssetId', 'battleAssetId'].every((key) => entry[key] === undefined || isText(entry[key]) && entry[key].length > 0) &&
         (entry.battleAnimations === undefined || isBattleAnimations(entry.battleAnimations)) &&
         ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
+        (entry.skillGroup === undefined || inRange(entry.skillGroup, 3)) &&
         ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&
           Object.entries(entry[key]).every(([id, amount]) => /^(0|[1-9]\d*)$/.test(id) && isInt(amount)))) &&
         (entry.evolutions === undefined || listOf(entry.evolutions, (branch) => isRecord(branch) &&
@@ -242,7 +250,11 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
             fields(object, ['tileIdx', 'transform'], []) && Number.isSafeInteger(object.x) && Number.isSafeInteger(object.y)))))) ||
       !isRecord(value.editedDialogs) || !Object.values(value.editedDialogs).every((lines) => listOf(lines, isText)) ||
       !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText) ||
-      (value.skillArtwork !== undefined && !isSkillArtworkCatalog(value.skillArtwork))) {
+      (value.skillArtwork !== undefined && !isSkillArtworkCatalog(value.skillArtwork)) ||
+      !catalog(value.elements, () => true) ||
+      !catalog(value.skills, (skill) => inRange(skill.element, CATALOG_ID_LIMIT) &&
+        inRange(skill.templateId, 69) && inRange(skill.power, 1000) && inRange(skill.tier, 3) &&
+        inRange(skill.uses, 999) && Number(skill.uses) >= 1)) {
     throw new Error('Gói mod không hợp lệ');
   }
   const mods = value as unknown as StudioModState;
@@ -298,6 +310,7 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
     const raw = localStorage.getItem(MOD_STORAGE_KEY);
     if (raw) {
       const mods = normalizeStudioMods(parseStudioMods(raw, true), gameDb);
+      if ((mods.skills || mods.elements) && catalogError(gameDb, mods)) throw new Error('Danh mục hệ và chiêu không hợp lệ.');
       const originals = extractDefaultPets(gameDb);
       const pets = new Map<number, CustomPet>();
       for (const pet of mods.pets) {
@@ -305,7 +318,8 @@ export function loadStudioMods(gameDb: GameDatabase): StudioModState {
         const original = originals[pet.id];
         pets.set(pet.id, { ...pet, isCustom: !original,
           name: pet.name.trim() || original?.name || `Sủng vật #${pet.id}`,
-          element: isInt(pet.element) && pet.element < 7 ? pet.element : original?.element ?? 0,
+          element: isInt(pet.element) && (PET_ELEMENTS[pet.element] !== undefined || mods.elements?.[pet.element])
+            ? pet.element : original?.element ?? 0,
           hp: isInt(pet.hp) && pet.hp > 0 ? pet.hp : original?.hp ?? 1,
           atk: isInt(pet.atk) ? pet.atk : original?.atk ?? 0,
           def: isInt(pet.def) ? pet.def : original?.def ?? 0,

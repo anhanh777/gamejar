@@ -91,6 +91,7 @@ export interface CustomPet {
   battleAssetId?: string;
   battleAnimations?: BattleAnimations;
   starterSkillId?: number;
+  skillGroup?: number;
   skillLevels?: Record<number, number>;
   skillEffects?: Record<number, number>;
   evolutions?: PetEvolution[];
@@ -180,7 +181,11 @@ export interface GameDatabase {
   modInfo: number[][];
   mapIndex: MapSummary[];
   originalPortals: CustomPortal[];
+  hiddenSkills?: ReadonlySet<number>;
 }
+
+export interface StudioElement { name: string; archived?: boolean }
+export interface StudioSkill { name: string; element: number; templateId: number; power: number; uses: number; tier: number; archived?: boolean }
 
 export type ModCurrency = 'gold' | 'medal';
 
@@ -198,6 +203,8 @@ export interface StudioModState {
   editedDialogs: Record<number, string[]>;
   customAssets: Record<string, string>; // key -> dataURL
   skillArtwork?: Record<number, SkillArtwork>;
+  elements?: Record<number, StudioElement>;
+  skills?: Record<number, StudioSkill>;
   itemSchema?: 2;
   nextPetId?: number;
   deletedPetIds?: number[];
