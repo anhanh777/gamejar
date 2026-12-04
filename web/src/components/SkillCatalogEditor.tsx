@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Archive, Plus, RotateCcw, Save } from 'lucide-react';
-import type { GameDatabase, StudioElement, StudioModState, StudioSkill } from '../types/game';
+import type { GameDatabase, PlayerSaveState, StudioElement, StudioModState, StudioSkill } from '../types/game';
 import { speciesStarterSkills } from '../services/petSkillbook';
 import { CATALOG_ID_LIMIT, catalogError, elementName, listElements, PET_ELEMENTS } from '../services/studioSkills';
 import { SkillCatalogCard } from './SkillCatalogCard';
+import { SkillPracticeArena, useSkillPractice } from './SkillPractice';
 
 type Draft = { kind: 'element'; id?: number; entry: StudioElement } | { kind: 'skill'; id?: number; entry: StudioSkill };
 
-export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
-  original: GameDatabase; db: GameDatabase; mods: StudioModState;
+export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onOpen }: {
+  original: GameDatabase; db: GameDatabase; mods: StudioModState; playerSave: PlayerSaveState;
   onSave: (next: StudioModState) => void; onOpen: (id: number) => void;
 }) {
   const [filter, setFilter] = useState(0);
@@ -17,10 +18,12 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
   const [message, setMessage] = useState('');
   const [playback, setPlayback] = useState<{ id: number }>();
   const [artworkId, setArtworkId] = useState<number>();
+  const practice = useSkillPractice(playerSave);
   const editingArtwork = artworkId !== undefined;
   const elements = listElements(mods, true);
   const archived = mods.elements?.[filter]?.archived;
-  const species = mods.pets.filter((pet) => !pet.archived && pet.element === filter);
+  const activePets = mods.pets.filter((pet) => !pet.archived);
+  const species = activePets.filter((pet) => pet.element === filter);
   const skills = db.db[1].flatMap((row, id) => row[0] === filter ? [{ row, id, name: db.chs[row[1]] }] : []);
   const matching = skills.filter(({ id, name }) => (name + ' #' + id).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')));
 
@@ -150,12 +153,14 @@ export function SkillCatalogEditor({ original, db, mods, onSave, onOpen }: {
         {!matching.length && <p className="muted">Chưa có chiêu phù hợp.</p>}
         <div className="skill-catalog-grid">{matching.map(({ row, id, name }) => <SkillCatalogCard key={id}
           id={id} row={row} name={name} hidden={Boolean(db.hiddenSkills?.has(id))} archived={Boolean(archived)}
-          artworkLocked={editingArtwork} mods={mods} onSave={onSave}
+          artworkLocked={editingArtwork} mods={mods} pets={activePets} onSave={onSave}
           playback={playback?.id === id ? playback : undefined} onPlay={() => setPlayback({ id })}
           onOpen={() => onOpen(id)} onEdit={() => editSkill(id, row)} onArchive={() => archiveSkill(id, row)}
-          onArtworkEdit={(open) => setArtworkId(open ? id : undefined)} />)}</div>
+          onArtworkEdit={(open) => setArtworkId(open ? id : undefined)}
+          onPractice={(caster, opponent, next) => practice.start(id, caster, opponent, next)} />)}</div>
       </>}
       {message && <p role="status">{message}</p>}
     </section>
+    <SkillPracticeArena gameDb={db} session={practice} />
   </div>;
 }

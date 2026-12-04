@@ -31,7 +31,7 @@ import type { createStartingSave } from '../services/gameData';
 import { missingOwnedSpecies } from '../services/petCatalog';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, experienceToNextLevel, findSpawn,
   hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
-import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesSkills, speciesStarterSkills } from '../services/petSkillbook';
+import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
 import { imageSource, petPortraitSource } from '../services/studioArtwork';
@@ -47,7 +47,7 @@ import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
 import { skillEffectVisualId, skillVideoLength } from '../services/skillArtwork';
 import { drawSkillVideo, loadedSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
 import { advanceCombatant, blocksBattleAction, findStatus, getPetCombatant, previewSkillDamage,
-  resolveBattleSkill, statusName, type BattleStatus, type Combatant } from '../services/battleRules';
+  resolveBattleSkill, statusName, type BattleSkill, type BattleStatus, type Combatant } from '../services/battleRules';
 
 interface GamePlayerProps {
   gameDb: GameDatabase;
@@ -56,6 +56,7 @@ interface GamePlayerProps {
   testing?: boolean;
   embeddedTest?: boolean;
   studioEncounter?: { petId: number; level: number };
+  studioSkillId?: number;
   getStartingSave?: () => ReturnType<typeof createStartingSave>;
   onUpdateSave: (save: PlayerSaveState) => false | void;
 }
@@ -132,6 +133,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   testing = false,
   embeddedTest = false,
   studioEncounter,
+  studioSkillId,
   getStartingSave,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -875,7 +877,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     hp: opponent.enemyHp, maxHp: opponent.enemyMaxHp, exp: 0,
   }, opponent.enemyStatuses);
 
-  const resolveMove = (actor: Combatant, target: Combatant, skill: ReturnType<typeof speciesSkills>[number] | undefined,
+  const resolveMove = (actor: Combatant, target: Combatant, skill: (BattleSkill & { name: string }) | undefined,
     log: string[], enemyCast: boolean): BattleHit => {
     const perform = (bonus: boolean) => {
       const result = resolveBattleSkill(actor, target, gameDb.db, skill, Math.random, !bonus);
@@ -958,11 +960,18 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     commitTurn(save, opponent, log.join(' '), waitForPlayback);
   };
 
+  const practiceSkillRow = testing && studioSkillId !== undefined && activePet?.learnedSkillIds?.includes(studioSkillId)
+    ? gameDb.db[1][studioSkillId] : undefined;
+  const battleSkills = !battle || !activePet ? [] : practiceSkillRow && studioSkillId !== undefined ? [{
+    id: studioSkillId, row: practiceSkillRow, name: gameDb.chs[practiceSkillRow[1]] ?? 'Kỹ năng',
+    remaining: Math.max(0, practiceSkillRow[5] - (activePet.skillUses?.[studioSkillId] ?? 0)),
+  }] : learnedPetSkills(gameDb, activePetInfo, activePet);
+
   const handleUseSkill = (skillId?: number) => {
     if (!battle || battleEffect || battleAction.current || !activePet?.hp) return;
     const ally = makeCombatant(activePet, battle.allyStatuses);
     const enemy = enemyCombatant(battle);
-    const usable = learnedPetSkills(gameDb, activePetInfo, activePet).filter(({ remaining }) => remaining > 0);
+    const usable = battleSkills.filter(({ remaining }) => remaining > 0);
     const chosen = skillId === undefined ? undefined : usable.find((entry) => entry.id === skillId);
     if (skillId !== undefined && !chosen) return;
     const allyFirst = ally.gear?.[1] === 8 || ally.agility >= enemy.agility;
@@ -1120,7 +1129,6 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     reader.readAsText(file);
   };
 
-  const battleSkills = battle && activePet ? learnedPetSkills(gameDb, activePetInfo, activePet) : [];
   const allyPreview = battle && activePet && makeCombatant(activePet, battle.allyStatuses);
   const enemyPreview = battle && enemyCombatant(battle);
   const battleMoves: BattleMove[] = allyPreview && enemyPreview ? [

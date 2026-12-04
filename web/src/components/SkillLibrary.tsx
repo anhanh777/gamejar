@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pencil, Play, Search } from 'lucide-react';
 import type { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { getPetCombatant } from '../services/battleRules';
@@ -9,7 +9,7 @@ import { imageSource } from '../services/studioArtwork';
 import { useSkillArtworkDraft } from './useSkillArtworkDraft';
 import { SkillArtworkControls } from './SkillArtworkControls';
 import { SkillThumbnail } from './BattleMoveBar';
-import { GamePlayer } from './GamePlayer';
+import { SkillPracticeArena, useSkillPractice } from './SkillPractice';
 import { PetProfileMedia } from './PetProfileMedia';
 import { SkillCatalogEditor } from './SkillCatalogEditor';
 
@@ -23,8 +23,6 @@ interface Props {
   onSave: (mods: StudioModState) => void;
 }
 
-type Practice = { id: number; save: PlayerSaveState; mods: StudioModState; encounter: { petId: number; level: number } };
-
 export function SkillLibrary(props: Props) {
   const [catalog, setCatalog] = useState(false);
   return <div className="pet-profile-stack">
@@ -33,6 +31,7 @@ export function SkillLibrary(props: Props) {
       <button className="btn btn-secondary" type="button" aria-pressed={catalog} onClick={() => setCatalog(true)}>Quản lý hệ và chiêu</button>
     </div>
     {catalog ? <SkillCatalogEditor original={props.originalDb} db={props.gameDb} mods={props.mods} onSave={props.onSave}
+      playerSave={props.playerSave}
       onOpen={(id) => { props.onSelect(id); setCatalog(false); }} />
       : <SkillDetails {...props} selectedId={props.gameDb.db[1][props.selectedId] ? props.selectedId : 0} />}
   </div>;
@@ -45,10 +44,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
   const [casterId, setCasterId] = useState<number>();
   const [learnLevel, setLearnLevel] = useState<string>();
   const [replay, setReplay] = useState(0);
-  const [practice, setPractice] = useState<Practice>();
-  const runNumber = useRef(0);
-  const arena = useRef<HTMLElement>(null);
-  useEffect(() => { if (practice) arena.current?.scrollIntoView({ block: 'nearest' }); }, [practice?.id]);
+  const practice = useSkillPractice(playerSave);
 
   const row = gameDb.db[1][selectedId] ?? gameDb.db[1][0];
   const name = gameDb.chs[row[1]] ?? 'Kỹ năng';
@@ -76,15 +72,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
 
   function testSkill() {
     if (!caster || !target || busy) return;
-    const next = editor.previewMods();
-    const skillEffects = { ...caster.skillEffects };
-    delete skillEffects[selectedId];
-    const trialMods = { ...next, pets: next.pets.map((pet) => pet.id === caster.id ? { ...pet, skillEffects } : pet) };
-    const clone = structuredClone(playerSave);
-    const id = ++runNumber.current;
-    setPractice({ id, mods: trialMods, encounter: { petId: target.id, level },
-      save: { ...clone, party: [{ instanceId: 'skill-test-' + id, petId: caster.id, level,
-        hp: Math.max(100, caster.hp), maxHp: Math.max(100, caster.hp), exp: 0, learnedSkillIds: [selectedId] }] } });
+    practice.start(selectedId, caster, target, editor.previewMods());
   }
 
   function assign(mode: 'level' | 'starter' | 'disabled' | 'default') {
@@ -123,7 +111,7 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
       <div className="editor-results">
         {!filtered.length && <p className="muted">Không tìm thấy kỹ năng.</p>}
         {filtered.map(({ id, label, entry }) => <button type="button" key={id} className="pet-catalog-row" disabled={Boolean(draft)}
-          aria-pressed={selectedId === id} onClick={() => { onSelect(id); editor.cancel(); setLearnLevel(undefined); setMessage(''); setPractice(undefined); }}>
+          aria-pressed={selectedId === id} onClick={() => { onSelect(id); editor.cancel(); setLearnLevel(undefined); setMessage(''); practice.close(); }}>
           <SkillThumbnail id={entry[10] ?? id} imageUrl={imageSource(mods.customAssets, mods.skillArtwork?.[id]?.iconAssetId)} />
           <span><strong>{label}</strong><small>#{id} · {elementName(mods, entry[0])}{gameDb.hiddenSkills?.has(id) ? ' · Đã ẩn' : ''}</small></span>
         </button>)}
@@ -170,16 +158,10 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
         <button type="button" className="btn btn-secondary" onClick={() => assign('default')}>Theo nhóm học</button>
       </div>}
       {draft && <SkillArtworkControls editor={editor} onReplay={replayEffect}
-        onSave={() => editor.commit(onSave)} onCancel={() => { editor.cancel(); setPractice(undefined); }} />}
+        onSave={() => editor.commit(onSave)} onCancel={() => { editor.cancel(); practice.close(); }} />}
       {editor.message && <p role="status">{editor.message}</p>}
       {message && <p role="status">{message}</p>}
     </section>
-    {practice && <section className="panel studio-pet-playtest" ref={arena} aria-label="Trận thử kỹ năng">
-      <header className="studio-toolbar"><div><h2>Trận thử kỹ năng</h2><p className="muted">Thử chiêu bằng hình ảnh của Kho Kỹ năng.</p></div>
-        <button type="button" className="btn btn-secondary" onClick={() => setPractice(undefined)}>Đóng trận thử</button></header>
-      <GamePlayer key={practice.id} gameDb={gameDb} mods={practice.mods} testing embeddedTest
-        studioEncounter={practice.encounter} playerSave={practice.save}
-        onUpdateSave={(save) => setPractice((current) => current?.id === practice.id ? { ...current, save } : current)} />
-    </section>}
+    <SkillPracticeArena gameDb={gameDb} session={practice} />
   </div>;
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Image, Play, Save } from 'lucide-react';
 import type { SkillEffectPlacement } from '../types/game';
 import { MAX_FRAME_MS, MIN_FRAME_MS } from '../services/battleAnimation';
@@ -7,7 +7,7 @@ import { imageSource } from '../services/studioArtwork';
 import { BattleVideoImport } from './BattleVideoImport';
 import type { useSkillArtworkDraft } from './useSkillArtworkDraft';
 
-export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, onCancel, onReplay, onTest }: {
+export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, onCancel, onReplay, onTest, renderPractice }: {
   editor: ReturnType<typeof useSkillArtworkDraft>;
   initialVideo?: File;
   focusIcon?: boolean;
@@ -15,6 +15,7 @@ export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, 
   onCancel: () => void;
   onReplay: () => void;
   onTest?: () => void;
+  renderPractice?: (disabled: boolean) => ReactNode;
 }) {
   const [videoPending, setVideoPending] = useState(Boolean(initialVideo));
   const { draft, images, busy, changeArt, uploadIcon, uploadVideo } = editor;
@@ -63,6 +64,7 @@ export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, 
       </button>
       <button type="button" className="btn btn-secondary" onClick={onCancel}>Hủy bản nháp</button>
     </div>
+    {renderPractice?.(busy || videoPending)}
     {busy && <p role="status">Đang xử lý hình ảnh…</p>}
   </div>;
 }

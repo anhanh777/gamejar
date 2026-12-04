@@ -351,6 +351,8 @@ summary { cursor: pointer; }
 .skill-catalog-grid .file-button:has(input:disabled) { opacity: .52; cursor: default; }
 .skill-catalog-grid .skill-artwork-controls .editor-fields { grid-template-columns: minmax(0, 1fr); }
 .skill-catalog-grid .skill-artwork-controls .battle-video-fields { grid-template-columns: minmax(0, 1fr); }
+.skill-practice-picker, .skill-practice-picker label { display: grid; gap: 8px; min-width: 0; }
+.skill-practice-picker select { min-width: 0; }
 .skill-effect-preview {
   position: relative;
   display: grid;
