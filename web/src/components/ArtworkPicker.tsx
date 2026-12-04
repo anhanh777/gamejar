@@ -97,7 +97,7 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
     try {
       const data = await cleanArtworkBackground(source, background);
       if (!active.current) return;
-      if (data) pick({ fileName: assetId + '-nen-trong.png', data });
+      if (data) pick({ fileName: assetId + '-nen-trong.' + (data.startsWith('data:image/webp;') ? 'webp' : 'png'), data });
       else setError(background === 'magenta'
         ? 'Cần ảnh có nền hồng trơn #FF00FF quanh viền và sủng vật nổi rõ trên nền.'
         : 'Không nhận diện được nền caro đều để tách an toàn.');

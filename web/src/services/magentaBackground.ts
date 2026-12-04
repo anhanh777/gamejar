@@ -11,21 +11,28 @@ export function removeMagentaBackground(
   // Estimate the matte from the border to tolerate small shifts in exported colors.
   const key = [0, 0, 0];
   let samples = 0;
+  let longestSideFraction = 0;
   function sampleBorder(x: number, y: number) {
     const i = (y * width + x) * 4;
-    if (data[i + 3] < OPAQUE || Math.max(255 - data[i], data[i + 1], 255 - data[i + 2]) > KEY_RANGE) return;
+    if (data[i + 3] < OPAQUE || Math.max(255 - data[i], data[i + 1], 255 - data[i + 2]) > KEY_RANGE) return false;
     for (let channel = 0; channel < 3; channel++) key[channel] += data[i + channel];
     samples++;
+    return true;
   }
-  for (let x = 0; x < width; x++) {
-    sampleBorder(x, 0);
-    sampleBorder(x, height - 1);
+  function scanSide(x: number, y: number, dx: number, dy: number, length: number) {
+    let run = 0;
+    for (let offset = 0; offset < length; offset++) {
+      run = sampleBorder(x + offset * dx, y + offset * dy) ? run + 1 : 0;
+      longestSideFraction = Math.max(longestSideFraction, run / length);
+    }
   }
-  for (let y = 1; y < height - 1; y++) {
-    sampleBorder(0, y);
-    sampleBorder(width - 1, y);
-  }
-  if (samples < (2 * (width + height) - 4) * .65) return false;
+  scanSide(0, 0, 1, 0, width);
+  scanSide(0, height - 1, 1, 0, width);
+  scanSide(0, 1, 0, 1, height - 2);
+  scanSide(width - 1, 1, 0, 1, height - 2);
+  const borderCoverage = samples / (2 * (width + height) - 4);
+  // Close-up artwork can cover whole edges. Require a continuous matte segment on another edge.
+  if (borderCoverage < .65 && (borderCoverage < .15 || longestSideFraction < .45)) return false;
   for (let channel = 0; channel < 3; channel++) key[channel] /= samples;
 
   const distance = (i: number) => Math.max(

@@ -50,8 +50,24 @@ test('unmattes softened edges without changing the adjacent opaque artwork', () 
   assert.ok(edge.slice(0, 3).every((channel, index) => Math.abs(channel - ivory[index]) < 4));
 });
 
+test('accepts a tight portrait with artwork covering most of the border', () => {
+  const image = frame([252, 1, 253, 255]);
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 4; x < image.width; x++) image.set(x, y, ivory);
+  }
+  image.set(9, 6, key);
+
+  assert.equal(removeMagentaBackground(image), true);
+  assert.equal(image.get(0, 0)[3], 0);
+  assert.equal(image.get(9, 6)[3], 0);
+  assert.deepEqual(image.get(13, 0), ivory);
+  assert.deepEqual(image.get(5, 6), ivory);
+});
+
 test('leaves images without a supported matte or visible subject untouched', () => {
-  for (const image of [frame(), frame(ivory), frame([0, 0, 0, 0])]) {
+  const pinkAccent = frame(ivory);
+  for (let x = 3; x < 7; x++) pinkAccent.set(x, 0, key);
+  for (const image of [frame(), frame(ivory), frame([0, 0, 0, 0]), pinkAccent]) {
     const original = image.data.slice();
     assert.equal(removeMagentaBackground(image), false);
     assert.deepEqual(image.data, original);

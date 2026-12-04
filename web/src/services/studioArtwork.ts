@@ -92,7 +92,14 @@ export async function cleanArtworkBackground(url: string, background: 'checkerbo
   if (background === 'magenta') {
     if (!removeMagentaBackground(frame)) return;
     ctx.putImageData(frame, 0, 0);
-    return canvas.toDataURL('image/png');
+    const png = canvas.toDataURL('image/png');
+    // Preserve the canvas dimensions while leaving room for other artwork in browser storage.
+    const imageBudget = 2 * 1024 * 1024;
+    if (png.length <= imageBudget) return png;
+    const fullQualityWebp = canvas.toDataURL('image/webp', 1);
+    if (fullQualityWebp.length <= imageBudget) return fullQualityWebp;
+    const compactWebp = canvas.toDataURL('image/webp', .97);
+    return compactWebp.length < png.length ? compactWebp : png;
   }
   const cleaned = removeCheckerboard(frame);
   if (!cleaned) return;
