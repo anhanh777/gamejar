@@ -38,6 +38,9 @@ export function App() {
   const [playerSave, setPlayerSave] = useState(loadPlayerSave);
   const [hasSave, setHasSave] = useState(hasPlayerSave);
   const [saveWarning, setSaveWarning] = useState('');
+  const [studioWarning, setStudioWarning] = useState('');
+  const studioWrites = useRef(Promise.resolve());
+  const studioCommitPending = useRef(false);
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
   const [studioTab, setStudioTab] = useState<StudioTab>('items');
@@ -54,18 +57,40 @@ export function App() {
   }, [npcPractice?.id]);
 
   useEffect(() => {
-    loadGameDatabase().then((db) => {
-      const loadedMods = loadStudioMods(db);
+    loadGameDatabase().then(async (db) => {
+      const loadedMods = await loadStudioMods(db);
       setPlayerSave((save) => initializePetSkillbooks(save, withStudioSkills(db, loadedMods), loadedMods));
       setGameDb(db);
       setMods(loadedMods);
     }).catch(() => setLoadFailed(true));
   }, []);
 
-  const handleUpdateMods = (next: StudioModState) => {
-    saveStudioMods(next);
-    setMods(next);
-    if (originalDb) setPlayerSave((save) => initializePetSkillbooks(save, withStudioSkills(originalDb, next), next));
+  const handleUpdateMods = async (next: StudioModState, autosave = false) => {
+    if (studioCommitPending.current) {
+      setStudioWarning('Studio đang lưu một thay đổi. Hãy đợi một chút rồi thử lại.');
+      return false;
+    }
+    if (autosave) setMods(next);
+    else studioCommitPending.current = true;
+
+    const write = studioWrites.current.then(() => saveStudioMods(next));
+    studioWrites.current = write.catch(() => {});
+    try {
+      await write;
+      if (!autosave) {
+        setMods(next);
+        if (originalDb) setPlayerSave((save) => initializePetSkillbooks(save, withStudioSkills(originalDb, next), next));
+      }
+      setStudioWarning('');
+      return true;
+    } catch (error) {
+      setStudioWarning(error instanceof DOMException && error.name === 'QuotaExceededError'
+        ? 'Bộ nhớ Studio đã đầy. Hãy giải phóng dung lượng thiết bị rồi thử lưu lại.'
+        : 'Trình duyệt chưa lưu được thay đổi của Studio. Hãy thử lưu lại trước khi đóng trang.');
+      return false;
+    } finally {
+      if (!autosave) studioCommitPending.current = false;
+    }
   };
 
   const handleUpdateSave = (next: PlayerSaveState): false | void => {
@@ -193,6 +218,7 @@ export function App() {
         <main className="studio-shell">
           <div className="studio-content">
             <header className="studio-heading"><h1>{currentTab && ('title' in currentTab ? currentTab.title : currentTab.label)}</h1><span><i /> Lưu trên trình duyệt</span></header>
+            {studioWarning && <p className="panel play-save-warning" role="alert">{studioWarning}</p>}
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
@@ -204,8 +230,7 @@ export function App() {
             {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave}
               onSaveStarting={(changes) => {
                 const next = { ...mods, newGameChanges: changes.length ? changes : undefined };
-                saveStudioMods(next);
-                setMods(next);
+                return handleUpdateMods(next);
               }} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}

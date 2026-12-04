@@ -20,7 +20,7 @@ interface Props {
   playerSave: PlayerSaveState;
   selectedId: number;
   onSelect: (id: number) => void;
-  onSave: (mods: StudioModState) => void;
+  onSave: (mods: StudioModState) => Promise<boolean>;
 }
 
 export function SkillLibrary(props: Props) {
@@ -59,9 +59,9 @@ function SkillDetails({ gameDb, mods, playerSave, selectedId, onSelect, onSave }
   const required = caster && speciesSkills(gameDb, caster).find((skill) => skill.id === selectedId)?.requiredLevel;
   const level = PRACTICE_LEVEL;
 
-  function save(next: StudioModState, success: string) {
+  async function save(next: StudioModState, success: string) {
     try {
-      onSave(next);
+      if (!await onSave(next)) return false;
       setMessage(success);
       return true;
     } catch (error) {

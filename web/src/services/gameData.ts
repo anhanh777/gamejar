@@ -15,6 +15,7 @@ import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations, isBattleFacing } from './battleAnimation.ts';
 import { validBattleDetail, validBattleHeight } from './battleSpriteSheet.ts';
+import { readStudioSnapshot, writeStudioSnapshot } from './studioStorage.ts';
 import { applySaveModChanges, STARTING_CURRENCY_MAX } from './studioSaveMod.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
@@ -46,7 +47,6 @@ export const GAMES_CATALOG: GameEntry[] = [
   },
 ];
 
-const MOD_STORAGE_KEY = 'vqsv_studio_mods_v1';
 const SAVE_STORAGE_KEY = 'vqsv_player_save_v1';
 const SAVE_RECOVERY_KEY = 'vqsv_player_save_recovery_v1';
 
@@ -309,9 +309,12 @@ export function normalizeStudioMods(mods: StudioModState, gameDb: GameDatabase):
   };
 }
 
-export function loadStudioMods(gameDb: GameDatabase): StudioModState {
+export async function loadStudioMods(gameDb: GameDatabase): Promise<StudioModState> {
+  return restoreStudioMods(gameDb, await readStudioSnapshot());
+}
+
+export function restoreStudioMods(gameDb: GameDatabase, raw: string | null): StudioModState {
   try {
-    const raw = localStorage.getItem(MOD_STORAGE_KEY);
     if (raw) {
       const mods = normalizeStudioMods(parseStudioMods(raw, true), gameDb);
       if ((mods.skills || mods.elements) && catalogError(gameDb, mods)) throw new Error('Danh mục hệ và chiêu không hợp lệ.');
@@ -377,8 +380,8 @@ export function addStudioQuestExample(mods: StudioModState): StudioModState {
   };
 }
 
-export function saveStudioMods(state: StudioModState): void {
-  localStorage.setItem(MOD_STORAGE_KEY, JSON.stringify(state));
+export async function saveStudioMods(state: StudioModState): Promise<void> {
+  await writeStudioSnapshot(JSON.stringify(state));
 }
 
 export function createPlayerSave(): PlayerSaveState {

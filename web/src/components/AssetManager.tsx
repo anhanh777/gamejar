@@ -5,7 +5,7 @@ import { artworkKey, imageReferences, readArtwork } from '../services/studioArtw
 
 interface AssetManagerProps {
   mods: StudioModState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState) => Promise<boolean>;
 }
 
 export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
@@ -34,7 +34,7 @@ export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
       const data = await readArtwork(file);
       if (!mounted.current) return;
       const key = artworkKey(file.name, mods.customAssets);
-      onUpdateMods({ ...mods, customAssets: { ...mods.customAssets, [key]: data } });
+      if (!await onUpdateMods({ ...mods, customAssets: { ...mods.customAssets, [key]: data } })) return;
       setView('custom');
       setFilter('');
       setMessage('Đã lưu ' + key + '.');
@@ -82,10 +82,10 @@ export function AssetManager({ mods, onUpdateMods }: AssetManagerProps) {
         <figcaption>{item.name}</figcaption>
         {references.length > 0 && <small className="muted">Đang dùng: {references.join(', ')}</small>}
         {item.kind === 'custom' && <button className="btn btn-quiet" aria-label={'Xóa ' + item.name}
-          disabled={uploading || references.length > 0} onClick={() => {
+          disabled={uploading || references.length > 0} onClick={async () => {
           const next = { ...mods.customAssets };
           delete next[item.name];
-          onUpdateMods({ ...mods, customAssets: next });
+          if (!await onUpdateMods({ ...mods, customAssets: next })) return;
           setMessage('Đã xóa ' + item.name + '.');
         }}><Trash2 size={16} /> Xóa</button>}
       </figure>;

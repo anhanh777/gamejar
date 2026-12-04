@@ -10,7 +10,7 @@ type Draft = { kind: 'element'; id?: number; entry: StudioElement } | { kind: 's
 
 export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onOpen }: {
   original: GameDatabase; db: GameDatabase; mods: StudioModState; playerSave: PlayerSaveState;
-  onSave: (next: StudioModState) => void; onOpen: (id: number) => void;
+  onSave: (next: StudioModState) => Promise<boolean>; onOpen: (id: number) => void;
 }) {
   const [filter, setFilter] = useState(0);
   const [search, setSearch] = useState('');
@@ -27,11 +27,11 @@ export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onO
   const skills = db.db[1].flatMap((row, id) => row[0] === filter ? [{ row, id, name: db.chs[row[1]] }] : []);
   const matching = skills.filter(({ id, name }) => (name + ' #' + id).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')));
 
-  function save(next: StudioModState, success: string) {
+  async function save(next: StudioModState, success: string) {
     try {
       const issue = catalogError(original, next);
       if (issue) throw new Error(issue);
-      onSave(next);
+      if (!await onSave(next)) return false;
       setMessage(success);
       setDraft(undefined);
       return true;
@@ -68,7 +68,7 @@ export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onO
       isHidden ? 'Đã khôi phục chiêu.' : 'Đã ẩn chiêu khỏi danh sách học mới.');
   }
 
-  function submit() {
+  async function submit() {
     if (!draft) return;
     const name = draft.entry.name.trim();
     if (!name || name.length > 100) {
@@ -78,7 +78,7 @@ export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onO
     if (draft.kind === 'element') {
       const id = draft.id ?? 1 + Math.max(PET_ELEMENTS.length - 1, ...elements.map((entry) => entry.id));
       if (id > CATALOG_ID_LIMIT) return setMessage('Đã hết mã hệ.');
-      if (save({ ...mods, elements: { ...mods.elements, [id]: { ...draft.entry, name } } }, 'Đã lưu hệ.')) setFilter(id);
+      if (await save({ ...mods, elements: { ...mods.elements, [id]: { ...draft.entry, name } } }, 'Đã lưu hệ.')) setFilter(id);
       return;
     }
     const entry = draft.entry;
@@ -89,7 +89,7 @@ export function SkillCatalogEditor({ original, db, mods, playerSave, onSave, onO
       setMessage('Sức mạnh phải từ 0 đến 1000%. Số lượt dùng phải từ 1 đến 999.');
       return;
     }
-    if (save({ ...mods, skills: { ...mods.skills, [id]: { ...entry, name } } }, 'Đã lưu chiêu.')) setFilter(entry.element);
+    if (await save({ ...mods, skills: { ...mods.skills, [id]: { ...entry, name } } }, 'Đã lưu chiêu.')) setFilter(entry.element);
   }
 
   return <div className="editor-layout">

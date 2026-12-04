@@ -10,7 +10,7 @@ import type { StudioImages } from '../services/studioArtwork';
 interface ScriptEditorProps {
   gameDb: GameDatabase;
   mods: StudioModState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState, autosave?: boolean) => Promise<boolean>;
   onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
 }
 
@@ -63,7 +63,7 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc }: ScriptEd
           {current.lines.map((line, index) => <label className="settings-field" key={index}>Dòng {index + 1}
             <textarea rows={2} value={line} onChange={(event) => {
               const lines = current.lines.map((text, lineIndex) => lineIndex === index ? event.target.value : text);
-              onUpdateMods({ ...mods, editedDialogs: { ...mods.editedDialogs, [current.idx]: lines } });
+              onUpdateMods({ ...mods, editedDialogs: { ...mods.editedDialogs, [current.idx]: lines } }, true);
             }} />
           </label>)}
           <h3>Hiển thị trong game</h3>

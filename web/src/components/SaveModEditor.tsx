@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
 import type { GameDatabase, ModCurrency, PlayerSaveState, SaveModChange, StudioModState } from '../types/game';
 import { LEVEL_LIMIT, PARTY_LIMIT, STORAGE_LIMIT } from '../services/gameplay';
@@ -16,7 +16,7 @@ interface Props {
   mods: StudioModState;
   playerSave: PlayerSaveState;
   onSave: (save: PlayerSaveState) => false | void;
-  onSaveStarting: (changes: SaveModChange[]) => void;
+  onSaveStarting: (changes: SaveModChange[]) => Promise<boolean>;
 }
 
 const CURRENCY_LABELS: Record<ModCurrency, string> = { gold: 'Vàng', medal: 'Huy chương' };
@@ -73,11 +73,11 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
     setMessage('Đã cập nhật bản nháp.');
   }
 
-  function commit() {
+  async function commit() {
     if (!dirty || 'error' in draft) return;
     try {
       if (starting) {
-        onSaveStarting(changes);
+        if (!await onSaveStarting(changes)) return;
         setStartingDraft(undefined);
       } else {
         if (onSave(draft.save) === false) return setMessage('Trình duyệt chưa lưu được thay đổi vào tiến trình.');

@@ -109,9 +109,9 @@ export function useSkillArtworkDraft(mods: StudioModState, skillId: number, supp
   useLayoutEffect(() => { latestPreview.current = buildPreviewMods; }, [buildPreviewMods]);
   const previewMods = useCallback(() => latestPreview.current(), []);
 
-  function commit(onSave: (next: StudioModState) => void) {
+  async function commit(onSave: (next: StudioModState) => Promise<boolean>) {
     try {
-      onSave(previewMods());
+      if (!await onSave(previewMods())) return false;
       setDraft(undefined);
       setMessage('Đã lưu hình ảnh kỹ năng.');
       return true;

@@ -13,7 +13,7 @@ export function SkillCatalogCard({ id, name, row, hidden, archived, artworkLocke
   mods, pets, onSave, onPlay, onOpen, onEdit, onArchive, onArtworkEdit, onPractice }: {
   id: number; name: string; row: number[]; hidden: boolean; archived: boolean;
   artworkLocked: boolean; playback?: object; mods: StudioModState; pets: CustomPet[];
-  onSave: (next: StudioModState) => void;
+  onSave: (next: StudioModState) => Promise<boolean>;
   onPlay: () => void; onOpen: () => void; onEdit: () => void; onArchive: () => void;
   onArtworkEdit: (open: boolean) => void;
   onPractice: (settings: SkillPracticeSettings, readMods: () => StudioModState) => boolean;
@@ -73,7 +73,7 @@ export function SkillCatalogCard({ id, name, row, hidden, archived, artworkLocke
       </div>
     </div>
     {draft ? <SkillArtworkControls editor={editor} initialVideo={initialVideo} focusIcon={!initialVideo}
-      onSave={() => { if (editor.commit(onSave)) close(); }}
+      onSave={async () => { if (await editor.commit(onSave)) close(); }}
       onCancel={() => { editor.cancel(); close(); }} onReplay={onPlay}
       onTest={() => { preview.current?.scrollIntoView({ block: 'nearest' }); onPlay(); }}
       renderPractice={practiceControls} /> : <>

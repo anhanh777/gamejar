@@ -13,7 +13,7 @@ interface DataManagerProps {
   mods: StudioModState;
   gameDb: GameDatabase;
   playerSave: PlayerSaveState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState) => Promise<boolean>;
 }
 
 export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataManagerProps) {
@@ -86,7 +86,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
       if (request.signal.aborted) return;
       const broken = uploaded.filter((_, index) => !decoded[index]);
       if (broken.length) throw new Error('Không mở được ảnh trong gói mod: ' + broken.join(', '));
-      onUpdateMods(checked);
+      if (!await onUpdateMods(checked)) return;
       setMessage('Đã nạp và lưu gói mod.');
     } catch (error) {
       if (!request.signal.aborted) setMessage(error instanceof Error ? error.message : 'Không thể nạp gói mod.');
@@ -95,12 +95,12 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     }
   }
 
-  function restoreMods() {
+  async function restoreMods() {
     try {
       const checked = replacePetCatalog(mods, createStudioMods(gameDb), playerSave, gameDb.db[0].length);
       protectOwnedSkills(gameDb, checked);
       if (!window.confirm('Khôi phục dữ liệu gốc cho tất cả tab Studio?')) return;
-      onUpdateMods(checked);
+      if (!await onUpdateMods(checked)) return;
       setMessage('Đã khôi phục dữ liệu gốc.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Không thể khôi phục gói mod.');
@@ -151,7 +151,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
             if (issue) throw new Error(issue);
             const checked = replacePetCatalog(mods, next, playerSave, gameDb.db[0].length);
             protectOwnedSkills(withStudioSkills(gameDb, next), checked);
-            onUpdateMods(checked);
+            if (!await onUpdateMods(checked)) return;
             setMessage('Đã tải dữ liệu mới nhất từ Supabase!');
           } catch (e) {
             setMessage(e instanceof Error ? e.message : 'Lỗi tải dữ liệu từ Supabase.');

@@ -34,7 +34,7 @@ interface PetEditorProps {
   mods: StudioModState;
   originals: CustomPet[];
   playerSave: PlayerSaveState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState) => Promise<boolean>;
   onUpdateSave: (next: PlayerSaveState) => void;
   gameDb: GameDatabase;
   onOpenSkill: (id: number) => void;
@@ -218,15 +218,10 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     setMessage('');
   }
 
-  function commitMods(next: StudioModState, success: string) {
-    try {
-      onUpdateMods(next);
-      setMessage(success);
-      return true;
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Không thể lưu thay đổi.');
-      return false;
-    }
+  async function commitMods(next: StudioModState, success: string) {
+    const saved = await onUpdateMods(next);
+    setMessage(saved ? success : 'Chưa lưu được thay đổi. Hãy thử lại.');
+    return saved;
   }
 
   async function applyProfile(practiceMode: boolean, skillId?: number, targetId?: number) {
@@ -269,7 +264,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
         if (!save) return setMessage('Không thể chạy thử điều kiện tiến hóa.');
         setPractice({ id: ++runCount.current, mods: profileMods, encounter: { petId: opponent.id, level: testLevel }, save });
         setMessage(branch ? 'Đã cấp điều kiện thử và mở trận với dạng đích.' : 'Đang chơi thử ảnh chụp của hồ sơ hiện tại.');
-      } else if (draft && commitMods({ ...profileMods, ...(draft.creating ? { nextPetId: profile.id + 1 } : {}) }, 'Đã lưu hồ sơ sủng vật.')) {
+      } else if (draft && await commitMods({ ...profileMods, ...(draft.creating ? { nextPetId: profile.id + 1 } : {}) }, 'Đã lưu hồ sơ sủng vật.')) {
         setSelectedId(profile.id);
         setSearch('');
         setElementFilter('all');
@@ -309,11 +304,11 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     commitMods({ ...mods, pets }, pet.archived ? 'Đã hiện lại loài.' : 'Đã ẩn loài. Cá thể và NPC đang dùng vẫn giữ liên kết.');
   }
 
-  function deleteSpecies(pet: CustomPet) {
+  async function deleteSpecies(pet: CustomPet) {
     if (!canDelete || !window.confirm('Xóa vĩnh viễn loài ' + pet.name + ' #' + pet.id + '?')) return;
     const next = { ...mods, pets: mods.pets.filter((entry) => entry.id !== pet.id),
       deletedPetIds: [...(mods.deletedPetIds ?? []), pet.id], nextPetId: nextSpeciesId(mods, playerSave, originals.length) };
-    if (commitMods(next, 'Đã xóa loài.')) setSelectedId(undefined);
+    if (await commitMods(next, 'Đã xóa loài.')) setSelectedId(undefined);
   }
 
   function restoreSpecies(pet: CustomPet) {

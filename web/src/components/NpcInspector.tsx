@@ -9,7 +9,7 @@ interface NpcInspectorProps {
   initial: CustomNpc;
   gameDb: GameDatabase;
   mods: StudioModState;
-  onSave: (npc: CustomNpc, images: StudioImages) => void;
+  onSave: (npc: CustomNpc, images: StudioImages) => Promise<boolean>;
   onTest: (npc: CustomNpc, images: StudioImages) => Promise<void>;
   exists: boolean;
 }
@@ -62,7 +62,7 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists }: 
         await onTest(next, selectedImages);
       }
       else {
-        onSave(next, selectedImages);
+        if (!await onSave(next, selectedImages)) return;
         setImages({});
         setStatus('Đã lưu NPC.');
       }

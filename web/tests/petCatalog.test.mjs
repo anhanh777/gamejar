@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { addStudioQuestExample, createPlayerSave, createStudioMods, hasPlayerSave, loadPlayerSave, loadStudioMods, parsePlayerSave,
-  parseStudioMods, readSaveRecovery, savePlayerSave, saveStudioMods } from '../src/services/gameData.ts';
+import { addStudioQuestExample, createPlayerSave, createStudioMods, hasPlayerSave, loadPlayerSave, restoreStudioMods, parsePlayerSave,
+  parseStudioMods, readSaveRecovery, savePlayerSave } from '../src/services/gameData.ts';
 import { receivePet } from '../src/services/gameplay.ts';
 import { missingOwnedSpecies, nextSpeciesId, petReferences, replacePetCatalog } from '../src/services/petCatalog.ts';
 import { initializePetSkillbooks, learnedPetSkills } from '../src/services/petSkillbook.ts';
@@ -37,8 +37,7 @@ test('keeps the example quest and its portals out of defaults and preserves opt-
   assert.equal(example.portals.length, 2);
   example.npcs[0] = { ...example.npcs[0], dialog: 'Hội thoại đã chỉnh' };
   assert.deepEqual(addStudioQuestExample(example), example);
-  saveStudioMods(example);
-  const loaded = loadStudioMods(db);
+  const loaded = restoreStudioMods(db, JSON.stringify(example));
   assert.deepEqual(loaded.npcs, example.npcs);
   assert.deepEqual(loaded.portals, example.portals);
 }));
@@ -74,8 +73,7 @@ test('rejects new invalid grants and keeps a recovery copy if an unreadable save
 
 test('validates imported catalogs and repairs legacy zero species HP without discarding local mods', () => withStorage(() => {
   const oldMods = { ...mods, pets: [{ ...defaults.pets[0], hp: 0 }, { ...species, hp: 0 }] };
-  saveStudioMods(oldMods);
-  const loaded = loadStudioMods(db);
+  const loaded = restoreStudioMods(db, JSON.stringify(oldMods));
   assert.equal(loaded.pets.length, originalCount + 1);
   assert.equal(loaded.pets[0].hp, defaults.pets[0].hp);
   assert.equal(loaded.pets.find((pet) => pet.id === species.id).hp, 1);

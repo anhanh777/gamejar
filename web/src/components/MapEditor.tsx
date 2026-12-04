@@ -19,7 +19,7 @@ const LAYERS = [
 interface MapEditorProps {
   gameDb: GameDatabase;
   mods: StudioModState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState) => Promise<boolean>;
   selectedMapId: number;
   onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
   onSelectMap: (id: number) => void;
@@ -87,20 +87,21 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
     }
   }, [map, available, grid, layer, cell, mods.portals, mods.npcs]);
 
-  function paint() {
+  async function paint() {
     if (!map || !cell || !available) return;
     const layerIndex = layer === 'collision' ? 0 : map.layers.findIndex((entry) => entry?.type === 1 && entry.grid);
     const value = layer === 'collision' ? terrain : selectedTile;
     if (!map.layers[layerIndex]?.grid || (layer === 'image' && !available.tiles[value])) return;
     const next = structuredClone(map);
     next.layers[layerIndex].grid![cell.y][cell.x] = value;
-    onUpdateMods({ ...mods, editedMaps: { ...mods.editedMaps, [map.id]: next } });
+    if (!await onUpdateMods({ ...mods, editedMaps: { ...mods.editedMaps, [map.id]: next } })) return;
     setStatus('Đã cập nhật ô (' + cell.x + ', ' + cell.y + ').');
   }
 
-  function saveNpc(next: CustomNpc, images: StudioImages) {
-    onUpdateMods(withNpcDraft(mods, next, images));
+  async function saveNpc(next: CustomNpc, images: StudioImages) {
+    if (!await onUpdateMods(withNpcDraft(mods, next, images))) return false;
     setStatus(next.id ? 'Đã lưu NPC.' : 'Đã đặt NPC.');
+    return true;
   }
 
   async function testMap() {
@@ -174,13 +175,13 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
       </>}
       {map && cell && layer === 'portals' && (portal || (!npc && canEnterTile(map, cell.x, cell.y)) ? (
         <PortalInspector key={portal?.id ?? selectedMapId + ':' + cell.x + ':' + cell.y} portal={portal} maps={gameDb.mapIndex}
-          onSave={(target) => {
+          onSave={async (target) => {
             const entry = { ...target, id: portal?.id ?? 'p-' + Date.now(), fromMapId: selectedMapId, ...cell };
-            onUpdateMods({ ...mods, portals: portal ? mods.portals.map((item) => item.id === portal.id ? entry : item) : [...mods.portals, entry] });
+            if (!await onUpdateMods({ ...mods, portals: portal ? mods.portals.map((item) => item.id === portal.id ? entry : item) : [...mods.portals, entry] })) return;
             setStatus('Đã lưu cổng.');
           }}
-          onDelete={portal ? () => {
-            onUpdateMods({ ...mods, portals: mods.portals.filter((item) => item.id !== portal.id) });
+          onDelete={portal ? async () => {
+            if (!await onUpdateMods({ ...mods, portals: mods.portals.filter((item) => item.id !== portal.id) })) return;
             setStatus('Đã xóa cổng.');
           } : undefined} />
       ) : <p className="muted">Cần một ô trống có thể đi qua để đặt cổng.</p>)}
@@ -189,8 +190,8 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
           <NpcInspector key={npc?.id ?? selectedMapId + ':' + cell.x + ':' + cell.y}
             initial={npc ?? { id: '', mapId: selectedMapId, ...cell, spriteId: 1, name: '', dialog: 'Xin chào!' }}
             exists={Boolean(npc)} gameDb={gameDb} mods={mods} onSave={saveNpc} onTest={onTestNpc} />
-          {npc && <button className="btn btn-danger" onClick={() => {
-            onUpdateMods({ ...mods, npcs: mods.npcs.filter((entry) => entry.id !== npc.id) });
+          {npc && <button className="btn btn-danger" onClick={async () => {
+            if (!await onUpdateMods({ ...mods, npcs: mods.npcs.filter((entry) => entry.id !== npc.id) })) return;
             setStatus('Đã xóa NPC.');
           }}>Xóa NPC</button>}
         </>

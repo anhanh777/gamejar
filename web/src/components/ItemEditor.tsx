@@ -6,7 +6,7 @@ import { ItemIcon } from './ItemIcon';
 interface ItemEditorProps {
   mods: StudioModState;
   playerSave: PlayerSaveState;
-  onUpdateMods: (next: StudioModState) => void;
+  onUpdateMods: (next: StudioModState, autosave?: boolean) => Promise<boolean>;
   onUpdateSave: (next: PlayerSaveState) => void;
 }
 
@@ -57,10 +57,10 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
     const nextItems = mods.items.map((item) =>
       item.id === selected.id ? { ...item, [field]: value } : item
     );
-    onUpdateMods({ ...mods, items: nextItems });
+    onUpdateMods({ ...mods, items: nextItems }, true);
   };
 
-  const handleAddNew = () => {
+  const handleAddNew = async () => {
     const maxId = mods.items.reduce((m, i) => Math.max(m, i.id), 0);
     const newItem: CustomItem = {
       id: maxId + 1,
@@ -72,17 +72,17 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
       iconIdx: 32,
       isCustom: true,
     };
-    onUpdateMods({ ...mods, items: [newItem, ...mods.items] });
+    if (!await onUpdateMods({ ...mods, items: [newItem, ...mods.items] })) return;
     setSelectedId(newItem.id);
     notify('Đã tạo vật phẩm mới!');
   };
 
-  const handleDelete = (id: number) => {
+  const handleDelete = async (id: number) => {
     if (mods.pets.some((pet) => pet.evolutions?.some((branch) => branch.itemId === id))) {
       notify('Vật phẩm đang là nguyên liệu tiến hóa trong hồ sơ sủng vật.');
       return;
     }
-    onUpdateMods({ ...mods, items: mods.items.filter((i) => i.id !== id) });
+    if (!await onUpdateMods({ ...mods, items: mods.items.filter((i) => i.id !== id) })) return;
     notify('Đã xóa vật phẩm.');
   };
 
@@ -282,7 +282,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({
                           ? { ...item, iconIdx: idx, iconId: undefined }
                           : item
                       );
-                      onUpdateMods({ ...mods, items: nextItems });
+                      onUpdateMods({ ...mods, items: nextItems }, true);
                     }}
                     style={{
                       padding: 0,
