@@ -12,9 +12,16 @@ export function removeMagentaBackground(
   const key = [0, 0, 0];
   let samples = 0;
   let longestSideFraction = 0;
+  let softPink = false;
   function sampleBorder(x: number, y: number) {
     const i = (y * width + x) * 4;
-    if (data[i + 3] < OPAQUE || Math.max(255 - data[i], data[i + 1], 255 - data[i + 2]) > KEY_RANGE) return false;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (data[i + 3] < OPAQUE) return false;
+    // Some generators export muted pink with uneven lighting instead of pure magenta.
+    const matches = softPink
+      ? r - g >= 80 && b - g >= 65 && r - b >= -16 && r - b <= 70
+      : Math.max(255 - r, g, 255 - b) <= KEY_RANGE;
+    if (!matches) return false;
     for (let channel = 0; channel < 3; channel++) key[channel] += data[i + channel];
     samples++;
     return true;
@@ -26,23 +33,33 @@ export function removeMagentaBackground(
       longestSideFraction = Math.max(longestSideFraction, run / length);
     }
   }
-  scanSide(0, 0, 1, 0, width);
-  scanSide(0, height - 1, 1, 0, width);
-  scanSide(0, 1, 0, 1, height - 2);
-  scanSide(width - 1, 1, 0, 1, height - 2);
-  const borderCoverage = samples / (2 * (width + height) - 4);
+  function scanBorder() {
+    samples = 0;
+    longestSideFraction = 0;
+    key.fill(0);
+    scanSide(0, 0, 1, 0, width);
+    scanSide(0, height - 1, 1, 0, width);
+    scanSide(0, 1, 0, 1, height - 2);
+    scanSide(width - 1, 1, 0, 1, height - 2);
+    return samples / (2 * (width + height) - 4);
+  }
+  const borderCoverage = scanBorder();
   // Close-up artwork can cover whole edges. Require a continuous matte segment on another edge.
-  if (borderCoverage < .65 && (borderCoverage < .15 || longestSideFraction < .45)) return false;
+  if (borderCoverage < .65 && (borderCoverage < .15 || longestSideFraction < .45)) {
+    softPink = true;
+    if (scanBorder() < .40 || longestSideFraction < .50) return false;
+  }
   for (let channel = 0; channel < 3; channel++) key[channel] /= samples;
 
   const distance = (i: number) => Math.max(
     Math.abs(data[i] - key[0]), Math.abs(data[i + 1] - key[1]), Math.abs(data[i + 2] - key[2]),
   );
+  const backgroundRange = softPink ? 24 : BACKGROUND_RANGE;
   const removed = new Uint8Array(width * height);
   let hasSubject = false;
   for (let pixel = 0; pixel < removed.length; pixel++) {
     const i = pixel * 4;
-    if (data[i + 3] >= OPAQUE && distance(i) <= BACKGROUND_RANGE) removed[pixel] = 1;
+    if (data[i + 3] >= OPAQUE && distance(i) <= backgroundRange) removed[pixel] = 1;
     else if (data[i + 3] >= 128 && distance(i) >= EDGE_RANGE) hasSubject = true;
   }
   if (!hasSubject) return false;

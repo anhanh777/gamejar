@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
 import { cleanArtworkBackground, imageSource, readArtwork } from '../services/studioArtwork';
-import type { StudioImages } from '../services/studioArtwork';
+import type { ArtworkBackground, StudioImages } from '../services/studioArtwork';
 import { SpritePreview } from './SpritePreview';
 
 export type ArtworkChoice =
@@ -25,6 +25,11 @@ interface Props {
 }
 
 const PAGE_SIZE = 16;
+const backgroundErrors = {
+  checkerboard: 'Không nhận diện được nền caro đều để tách an toàn.',
+  magenta: 'Không tìm thấy nền hồng đủ rõ ở mép ảnh. Nền hồng nên khác màu trên sủng vật.',
+  white: 'Không tìm thấy nền trắng nối với mép ảnh. Nền trắng và sủng vật cần có đường viền phân biệt.',
+};
 
 export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel, cleanBackground }: Props) {
   const [open, setOpen] = useState(false);
@@ -89,7 +94,7 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
     }
   }
 
-  async function cleanCurrentBackground(background: 'checkerboard' | 'magenta') {
+  async function cleanCurrentBackground(background: ArtworkBackground) {
     const source = imageSource(images, assetId);
     if (!source) return;
     setBusy(true);
@@ -98,9 +103,7 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
       const data = await cleanArtworkBackground(source, background);
       if (!active.current) return;
       if (data) pick({ fileName: assetId + '-nen-trong.' + (data.startsWith('data:image/webp;') ? 'webp' : 'png'), data });
-      else setError(background === 'magenta'
-        ? 'Cần ảnh có nền hồng trơn #FF00FF quanh viền và sủng vật nổi rõ trên nền.'
-        : 'Không nhận diện được nền caro đều để tách an toàn.');
+      else setError(backgroundErrors[background]);
     } catch (error) {
       if (active.current) setError(error instanceof Error ? error.message : 'Không tách được nền.');
     } finally {
@@ -129,8 +132,10 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
       {cleanBackground && imageSource(images, assetId) && <>
         <button type="button" className="btn btn-secondary"
           disabled={busy} onClick={() => void cleanCurrentBackground('checkerboard')}>Tách nền caro</button>
-        <button type="button" className="btn btn-secondary" title="Nền hồng trơn #FF00FF"
+        <button type="button" className="btn btn-secondary" title="Nền hồng, ưu tiên #FF00FF"
           disabled={busy} onClick={() => void cleanCurrentBackground('magenta')}>Tách nền hồng</button>
+        <button type="button" className="btn btn-secondary" title="Nền trắng nối với mép ảnh"
+          disabled={busy} onClick={() => void cleanCurrentBackground('white')}>Tách nền trắng</button>
       </>}
       {assetId && onDelete && <button type="button" className="btn btn-danger" aria-label={'Xóa ảnh · ' + label}
         disabled={busy} onClick={() => onDelete(assetId)}><Trash2 size={16} /> Xóa ảnh</button>}

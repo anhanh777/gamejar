@@ -64,6 +64,24 @@ test('accepts a tight portrait with artwork covering most of the border', () => 
   assert.deepEqual(image.get(5, 6), ivory);
 });
 
+test('samples a muted pink matte with small color variations and preserves dark purple artwork', () => {
+  const image = frame([204, 73, 182, 255]);
+  const purple = [107, 45, 155, 255];
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width / 2; x++) image.set(x, y, [198, 68, 176, 255]);
+  }
+  for (let y = 3; y < 11; y++) {
+    for (let x = 3; x < 11; x++) image.set(x, y, purple);
+  }
+  image.set(6, 6, [206, 77, 187, 255]);
+
+  assert.equal(removeMagentaBackground(image), true);
+  assert.equal(image.get(0, 0)[3], 0);
+  assert.equal(image.get(13, 13)[3], 0);
+  assert.equal(image.get(6, 6)[3], 0);
+  assert.deepEqual(image.get(7, 7), purple);
+});
+
 test('leaves images without a supported matte or visible subject untouched', () => {
   const pinkAccent = frame(ivory);
   for (let x = 3; x < 7; x++) pinkAccent.set(x, 0, key);

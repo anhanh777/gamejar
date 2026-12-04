@@ -3,8 +3,10 @@ import { battleFrameIds } from './battleAnimation.ts';
 import { skillArtworkIds } from './skillArtwork.ts';
 import { removeCheckerboard } from './checkerboard.ts';
 import { removeMagentaBackground } from './magentaBackground.ts';
+import { removeWhiteBackground } from './whiteBackground.ts';
 
 export type StudioImages = StudioModState['customAssets'];
+export type ArtworkBackground = 'checkerboard' | 'magenta' | 'white';
 export type PetArtworkSlot = 'portrait' | 'battle' | { pose: BattlePose; index: number };
 
 export function unlinkPetArtwork(pet: CustomPet, id: string, slot: PetArtworkSlot | undefined): CustomPet {
@@ -79,7 +81,7 @@ export async function decodeArtwork(url: string): Promise<HTMLImageElement | nul
   }
 }
 
-export async function cleanArtworkBackground(url: string, background: 'checkerboard' | 'magenta'): Promise<string | undefined> {
+export async function cleanArtworkBackground(url: string, background: ArtworkBackground): Promise<string | undefined> {
   const image = await decodeArtwork(url);
   if (!image) throw new Error('Không mở được ảnh.');
   const canvas = document.createElement('canvas');
@@ -89,8 +91,9 @@ export async function cleanArtworkBackground(url: string, background: 'checkerbo
   if (!ctx) throw new Error('Trình duyệt không đọc được pixel ảnh.');
   ctx.drawImage(image, 0, 0);
   const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  if (background === 'magenta') {
-    if (!removeMagentaBackground(frame)) return;
+  if (background !== 'checkerboard') {
+    const cleaned = background === 'magenta' ? removeMagentaBackground(frame) : removeWhiteBackground(frame);
+    if (!cleaned) return;
     ctx.putImageData(frame, 0, 0);
     const png = canvas.toDataURL('image/png');
     // Preserve the canvas dimensions while leaving room for other artwork in browser storage.
