@@ -19,7 +19,7 @@ import type { ArtworkChoice } from './ArtworkPicker';
 import { artworkKey, decodeArtwork, draftArtwork, imageReferences, imageSource, omitArtwork, petPortraitSource, readArtwork, unlinkPetArtwork } from '../services/studioArtwork';
 import type { PetArtworkSlot, StudioImages } from '../services/studioArtwork';
 import { BattleAnimationEditor } from './BattleAnimationEditor';
-import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS } from '../services/battleAnimation';
+import { BATTLE_POSES, battleFrameIds, DEFAULT_FRAME_MS, isBattleFacing } from '../services/battleAnimation';
 import { extractVideoFrames } from '../services/videoFrames';
 import type { VideoFrameOptions } from '../services/videoFrames';
 import { BATTLE_HEIGHT } from '../services/battleSpriteSheet';
@@ -147,7 +147,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
     setDraft((current) => {
       if (!current) return current;
       const battleAnimations = { ...current.base.battleAnimations };
-      if (frames.length) battleAnimations[pose] = { frames, frameMs };
+      if (frames.length) battleAnimations[pose] = { ...battleAnimations[pose], frames, frameMs };
       else delete battleAnimations[pose];
       return { ...current, base: { ...current.base, battleAnimations } };
     });
@@ -176,7 +176,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
           names[id] = upload.data;
           frames.push(id);
         }
-        battleAnimations[pose] = { frames, frameMs: frameMs ?? previous?.frameMs ?? DEFAULT_FRAME_MS };
+        battleAnimations[pose] = { ...previous, frames, frameMs: frameMs ?? previous?.frameMs ?? DEFAULT_FRAME_MS };
         return { ...current, images, base: { ...current.base, battleAnimations } };
       });
       setStaticPreviewId(undefined);
@@ -423,11 +423,12 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                   <SpritePreview spriteId={previewId} imageUrl={portraitUrl} size={104} />}</div>
                 <PetProfileMedia spriteId={profile.spriteId} imageUrl={imageSource(profileMods.customAssets, profile.battleAssetId)}
                   animations={profile.battleAnimations} images={profileMods.customAssets}
-                  battleHeight={profile.battleHeight} staticOnly={staticPreview} jarPreview={jarPreview}
+                  battleHeight={profile.battleHeight} battleFacing={profile.battleFacing}
+                  staticOnly={staticPreview} jarPreview={jarPreview}
                   targetSpriteId={jarPreview ? opponent?.spriteId : undefined}
                   targetImageUrl={jarPreview ? imageSource(profileMods.customAssets, opponent?.battleAssetId) : undefined}
                   targetAnimations={jarPreview ? opponent?.battleAnimations : undefined}
-                  targetBattleHeight={opponent?.battleHeight}
+                  targetBattleHeight={opponent?.battleHeight} targetBattleFacing={opponent?.battleFacing}
                   motion={staticPreview ? 'idle' : motion} replay={replay} />
               </div>
               <div className="sheet-actions" role="group" aria-label="Trạng thái chuyển động">
@@ -441,12 +442,26 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                 <button type="button" className="btn btn-secondary" aria-pressed={jarPreview}
                   onClick={() => setJarPreview(!jarPreview)}>Xem trước JAR</button>
               </div>
-              {(profile.battleAssetId || battleFrameIds(profile.battleAnimations).length > 0) && <div className="editor-fields">
-                <label>Kích cỡ trong trận · {profile.battleHeight ?? BATTLE_HEIGHT.default} px
-                  <input type="range" min={BATTLE_HEIGHT.min} max={BATTLE_HEIGHT.max} step={1}
-                    aria-label="Kích cỡ trong trận" value={profile.battleHeight ?? BATTLE_HEIGHT.default} disabled={!draft}
-                    onChange={(event) => changeProfile({ battleHeight: Number(event.target.value) })} />
-                </label>
+              {(profile.battleAssetId || battleFrameIds(profile.battleAnimations).length > 0) && <div className="pet-frame-editor">
+                <h3>Kích cỡ và hướng chiến đấu</h3>
+                <div className="editor-fields">
+                  <label>Kích cỡ trong trận · {profile.battleHeight ?? BATTLE_HEIGHT.default} px
+                    <input type="range" min={BATTLE_HEIGHT.min} max={BATTLE_HEIGHT.max} step={1}
+                      aria-label="Kích cỡ trong trận" value={profile.battleHeight ?? BATTLE_HEIGHT.default} disabled={!draft}
+                      onChange={(event) => changeProfile({ battleHeight: Number(event.target.value) })} />
+                  </label>
+                  <label>Hướng ảnh gốc
+                    <select value={profile.battleFacing ?? 'left'} disabled={!draft || Boolean(loadingFrames)}
+                      onChange={(event) => {
+                        const facing = event.target.value;
+                        if (isBattleFacing(facing)) changeProfile({ battleFacing: facing });
+                      }}>
+                      <option value="left">Nhìn sang trái ←</option>
+                      <option value="right">Nhìn sang phải →</option>
+                    </select>
+                  </label>
+                </div>
+                <small className="muted">Chọn theo hướng đầu sủng vật trong ảnh hoặc video gốc. Khi vào trận, hai bên sẽ quay mặt vào nhau.</small>
                 {jarPreview && <small className="muted">Khung JAR 240 × 320 · Theo chiều cao tư thế Đứng</small>}
               </div>}
               {draft ? <>
@@ -458,6 +473,13 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onUpdateS
                   onChange={(choice) => chooseArtwork('battle', choice)} onDelete={(id) => deleteArtwork(id, 'battle')} />
                 <BattleAnimationEditor key={motion} pose={motion} sequence={profile.battleAnimations?.[motion]}
                   images={availableImages} pending={Boolean(loadingFrames)} onChange={(frames, frameMs) => changeSequence(motion, frames, frameMs)}
+                  onFramingChange={(framing) => {
+                    const sequence = profile.battleAnimations?.[motion];
+                    if (sequence) {
+                      changeProfile({ battleAnimations: { ...profile.battleAnimations, [motion]: { ...sequence, framing } } });
+                      setStaticPreviewId(undefined);
+                    }
+                  }}
                   onDeleteFrameImage={(id, index) => deleteArtwork(id, { pose: motion, index })}
                   onUpload={(files) => void loadFrames(motion, async () => ({
                     uploads: await Promise.all(files.map(async (file) => ({ name: file.name, data: await readArtwork(file) }))),

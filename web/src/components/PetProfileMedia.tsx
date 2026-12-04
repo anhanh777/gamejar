@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
 import { drawBattleArtwork, loadBattleArtwork } from '../services/battleArtwork';
-import type { BattleAnimations, BattlePose, SkillVideoEffect } from '../types/game';
+import type { BattleAnimations, BattleFacing, BattlePose, SkillVideoEffect } from '../types/game';
 import type { StudioImages } from '../services/studioArtwork';
 import { drawSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
 
@@ -14,6 +14,8 @@ interface PetProfileMediaProps {
   targetAnimations?: BattleAnimations;
   battleHeight?: number;
   targetBattleHeight?: number;
+  battleFacing?: BattleFacing;
+  targetBattleFacing?: BattleFacing;
   staticOnly?: boolean;
   jarPreview?: boolean;
   images?: StudioImages;
@@ -25,7 +27,8 @@ interface PetProfileMediaProps {
 }
 
 export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images,
-  battleHeight, targetBattleHeight, staticOnly, jarPreview, effectId, videoEffect, support, motion, replay }: PetProfileMediaProps) {
+  battleHeight, targetBattleHeight, battleFacing, targetBattleFacing, staticOnly, jarPreview,
+  effectId, videoEffect, support, motion, replay }: PetProfileMediaProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const width = jarPreview ? 240 : 320;
   const height = jarPreview ? 320 : 128;
@@ -36,8 +39,8 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
     if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
     void Promise.all([
-      loadBattleArtwork(spriteId, imageUrl, animations, images, battleHeight),
-      targetSpriteId === undefined ? null : loadBattleArtwork(targetSpriteId, targetImageUrl, targetAnimations, images, targetBattleHeight),
+      loadBattleArtwork(spriteId, imageUrl, animations, images, battleHeight, battleFacing),
+      targetSpriteId === undefined ? null : loadBattleArtwork(targetSpriteId, targetImageUrl, targetAnimations, images, targetBattleHeight, targetBattleFacing),
       effectId === undefined ? null : loadSkillArt(Math.floor(effectId / 10)),
       videoEffect && images ? loadSkillVideo(videoEffect, images) : null,
     ]).then(([sprite, target, , video]) => {
@@ -68,7 +71,7 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
         }
         if (target) drawBattleArtwork(ctx, target, 'idle', elapsed, elapsed, tick % 4, enemyX, enemyY);
         drawBattleArtwork(ctx, sprite, elapsed < poseDuration ? motion : 'idle', elapsed, elapsed, tick % 4,
-          x + lunge + shake, allyY, Boolean(target), staticOnly);
+          x + lunge + shake, allyY, true, staticOnly);
         if (videoEffect && video) {
           drawSkillVideo(ctx, videoEffect, video, elapsed, { x, y: 98 }, { x: 246, y: 92 });
         } else if (effectId !== undefined && progress < 1) {
@@ -80,7 +83,7 @@ export function PetProfileMedia({ spriteId, imageUrl, targetSpriteId, targetImag
     });
     return () => { cancelled = true; cancelAnimationFrame(frame); };
   }, [spriteId, imageUrl, targetSpriteId, targetImageUrl, animations, targetAnimations, images, battleHeight,
-    targetBattleHeight, staticOnly, jarPreview, width, height, effectId, videoEffect, support, motion, replay]);
+    targetBattleHeight, battleFacing, targetBattleFacing, staticOnly, jarPreview, width, height, effectId, videoEffect, support, motion, replay]);
 
   return <canvas ref={canvas} className={'pet-profile-preview pixel-canvas' + (jarPreview ? ' pet-jar-preview' : '')}
     width={width} height={height} role="img" aria-label={jarPreview ? 'Xem trước JAR 240 × 320' :

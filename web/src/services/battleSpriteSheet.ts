@@ -1,4 +1,5 @@
 import { subjectBounds } from './battleFraming.ts';
+import type { BattleFacing, BattlePoseFraming } from '../types/game.ts';
 
 export const BATTLE_HEIGHT = { min: 32, max: 72, default: 48 };
 
@@ -29,6 +30,9 @@ export function prepareBattleSprites(
   height: number,
   boundsOf: typeof subjectBounds,
   placePose: typeof placeBattlePose = placeBattlePose,
+  framing: Record<string, BattlePoseFraming | undefined> = {},
+  facing: BattleFacing = 'left',
+  targetFacing: BattleFacing = 'left',
 ) {
   const makeCanvas = (width: number, height: number) => {
     const canvas = document.createElement('canvas');
@@ -76,8 +80,10 @@ export function prepareBattleSprites(
   }
   const samples = new Map<HTMLImageElement, ReturnType<typeof sample>>();
   const placements: { name: string; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number;
-    bounds: Bounds }[] = [];
+    bounds: Bounds; mirror: boolean }[] = [];
   for (const [name, images] of Object.entries(groups)) {
+    // Normalize to the renderer's default side before it applies the in-battle flip.
+    const mirror = (framing[name]?.facing ?? facing) !== targetFacing;
     const frames = images.map((image) => {
       if (!samples.has(image)) samples.set(image, sample(image));
       return samples.get(image);
@@ -85,12 +91,13 @@ export function prepareBattleSprites(
     if (!frames.length || frames.some((frame) => !frame)) continue;
     const sequence = frames as NonNullable<ReturnType<typeof sample>>[];
     const positions = placePose(sequence.map(({ bounds }) => bounds), height);
-    sequence.forEach((frame, index) => placements.push({ name, ...frame, ...positions[index] }));
+    sequence.forEach((frame, index) => placements.push({ name, ...frame, ...positions[index], mirror }));
   }
   let left = 0, top = 0, right = 0, bottom = 0;
   for (const frame of placements) {
-    left = Math.min(left, frame.x); top = Math.min(top, frame.y);
-    right = Math.max(right, frame.x + frame.width); bottom = Math.max(bottom, frame.y + frame.height);
+    left = Math.min(left, frame.mirror ? -frame.x - frame.width : frame.x);
+    right = Math.max(right, frame.mirror ? -frame.x : frame.x + frame.width);
+    top = Math.min(top, frame.y); bottom = Math.max(bottom, frame.y + frame.height);
   }
   // Limit the sheet footprint without applying a different reduction to any pose.
   const fit = Math.min(1, 124 / Math.max(1, right - left, bottom - top));
@@ -98,7 +105,7 @@ export function prepareBattleSprites(
   const width = Math.max(2, anchorX + Math.ceil(right * fit) + 1);
   const cellHeight = Math.max(2, anchorY + Math.ceil(bottom * fit) + 1);
   const cells: Record<string, HTMLCanvasElement[]> = {};
-  for (const { name, canvas, bounds, x, y, width: w, height: h } of placements) {
+  for (const { name, canvas, bounds, x, y, width: w, height: h, mirror } of placements) {
     const cell = makeCanvas(width, cellHeight);
     const ctx = cell.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
@@ -106,8 +113,10 @@ export function prepareBattleSprites(
     const bottomOffset = Math.round((y + h) * fit);
     const rasterBottom = anchorY + bottomOffset;
     const baseline = Math.abs(bottomOffset) <= 1 ? anchorY : rasterBottom;
+    ctx.setTransform(mirror ? -1 : 1, 0, 0, 1, anchorX, 0);
     ctx.drawImage(canvas, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-      anchorX + Math.round(x * fit), top, Math.max(1, Math.round(w * fit)), Math.max(1, rasterBottom - top));
+      Math.round(x * fit), top, Math.max(1, Math.round(w * fit)), Math.max(1, rasterBottom - top));
+    ctx.resetTransform();
     // Snap the resampled, visible foot to the intended row without erasing movement between frames.
     const pixels = ctx.getImageData(0, 0, width, cellHeight);
     const visible = boundsOf(pixels, 128);

@@ -431,18 +431,20 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const allyImage = imageSource(mods.customAssets, visualPetInfo?.battleAssetId);
   const enemyHeight = enemyPetInfo?.battleHeight;
   const allyHeight = visualPetInfo?.battleHeight;
+  const enemyFacing = enemyPetInfo?.battleFacing;
+  const allyFacing = visualPetInfo?.battleFacing;
   useEffect(() => {
     if (enemySpriteId === undefined) return;
     let active = true;
-    void loadBattleArtwork(enemySpriteId, enemyImage, enemyAnimation, mods.customAssets, enemyHeight).then((sprite) => { if (active) setEnemySprite(sprite); });
+    void loadBattleArtwork(enemySpriteId, enemyImage, enemyAnimation, mods.customAssets, enemyHeight, enemyFacing).then((sprite) => { if (active) setEnemySprite(sprite); });
     return () => { active = false; };
-  }, [enemySpriteId, enemyImage, enemyAnimation, enemyHeight, mods.customAssets]);
+  }, [enemySpriteId, enemyImage, enemyAnimation, enemyHeight, enemyFacing, mods.customAssets]);
   useEffect(() => {
     if (allySpriteId === undefined) return;
     let active = true;
-    void loadBattleArtwork(allySpriteId, allyImage, allyAnimation, mods.customAssets, allyHeight).then((sprite) => { if (active) setMyPetSprite(sprite); });
+    void loadBattleArtwork(allySpriteId, allyImage, allyAnimation, mods.customAssets, allyHeight, allyFacing).then((sprite) => { if (active) setMyPetSprite(sprite); });
     return () => { active = false; };
-  }, [allySpriteId, allyImage, allyAnimation, allyHeight, mods.customAssets]);
+  }, [allySpriteId, allyImage, allyAnimation, allyHeight, allyFacing, mods.customAssets]);
 
   // The canvas backing size controls the amount of map shown at the current zoom.
   useEffect(() => {

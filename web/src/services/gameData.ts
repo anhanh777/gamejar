@@ -13,7 +13,7 @@ import { petFieldError } from './petCatalog.ts';
 import { CATALOG_ID_LIMIT, PET_ELEMENTS, catalogError } from './studioSkills.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
-import { isBattleAnimations } from './battleAnimation.ts';
+import { isBattleAnimations, isBattleFacing } from './battleAnimation.ts';
 import { validBattleHeight } from './battleSpriteSheet.ts';
 import { applySaveModChanges, STARTING_CURRENCY_MAX } from './studioSaveMod.ts';
 
@@ -224,6 +224,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         ['portraitAssetId', 'battleAssetId'].every((key) => entry[key] === undefined || isText(entry[key]) && entry[key].length > 0) &&
         (entry.battleAnimations === undefined || isBattleAnimations(entry.battleAnimations)) &&
         (entry.battleHeight === undefined || validBattleHeight(entry.battleHeight)) &&
+        (entry.battleFacing === undefined || isBattleFacing(entry.battleFacing)) &&
         ['portraitSpriteId', 'starterSkillId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
         (entry.skillGroup === undefined || inRange(entry.skillGroup, 3)) &&
         ['skillLevels', 'skillEffects'].every((key) => entry[key] === undefined || (isRecord(entry[key]) &&

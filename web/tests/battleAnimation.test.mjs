@@ -31,13 +31,17 @@ test('combat uses distinct attacker and hit poses, and leaves a dodging target i
 });
 
 test('frame IDs are recorded as artwork references and checked when importing a mod', () => {
-  const pet = { ...mods.pets[0], battleAnimations: sequences };
+  const battleAnimations = { ...sequences, hit: { ...sequences.hit, framing: { facing: 'left' } } };
+  const pet = { ...mods.pets[0], battleFacing: 'right', battleAnimations };
   const customAssets = Object.fromEntries(battleFrameIds(sequences).map((id) => [id, 'data:image/png;base64,AA==']));
   const updated = { ...mods, pets: [pet, ...mods.pets.slice(1)], customAssets };
   assert.equal(isBattleAnimations(sequences), true);
   assert.equal(isBattleAnimations({ attack: { frames: [], frameMs: 110 } }), false);
   assert.equal(isBattleAnimations({ hit: { frames: ['a'], frameMs: 0 } }), false);
-  assert.deepEqual(parseStudioMods(JSON.stringify(updated)).pets[0].battleAnimations, sequences);
+  assert.equal(isBattleAnimations({ hit: { ...sequences.hit, framing: { facing: 'up' } } }), false);
+  const imported = parseStudioMods(JSON.stringify(updated)).pets[0];
+  assert.equal(imported.battleFacing, 'right');
+  assert.deepEqual(imported.battleAnimations, battleAnimations);
   assert.deepEqual(referencedArtwork(updated), ['a', 'b', 'c', 'd', 'e']);
   assert.deepEqual(imageReferences(updated, 'c'), [pet.name]);
   assert.throws(() => parseStudioMods(JSON.stringify({ ...updated, customAssets: { ...customAssets, e: '' } })), /thiếu ảnh/);

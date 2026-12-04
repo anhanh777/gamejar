@@ -1,7 +1,7 @@
-import type { BattleAnimations, BattlePose } from '../types/game';
+import type { BattleAnimations, BattleFacing, BattlePose } from '../types/game';
 import { BATTLE_POSES, battleFrameIds, frameIndex } from './battleAnimation';
 import { subjectBounds } from './battleFraming';
-import { BATTLE_HEIGHT, prepareBattleSprites } from './battleSpriteSheet';
+import { BATTLE_HEIGHT, placeBattlePose, prepareBattleSprites } from './battleSpriteSheet';
 import { decodeArtwork, imageSource } from './studioArtwork';
 import type { StudioImages } from './studioArtwork';
 import { drawEntitySprite, loadEntitySprite } from './spriteRenderer';
@@ -21,7 +21,7 @@ export interface BattleArtwork {
 }
 
 export async function loadBattleArtwork(spriteId: number, url?: string, animations?: BattleAnimations,
-  images?: StudioImages, battleHeight = BATTLE_HEIGHT.default): Promise<BattleArtwork> {
+  images?: StudioImages, battleHeight = BATTLE_HEIGHT.default, facing?: BattleFacing): Promise<BattleArtwork> {
   const ids = [...new Set(battleFrameIds(animations))];
   const [fallback, loaded] = await Promise.all([
     loadEntitySprite(spriteId, url),
@@ -39,7 +39,8 @@ export async function loadBattleArtwork(spriteId: number, url?: string, animatio
   }
   const poses: BattleArtwork['poses'] = {};
   if (!Object.keys(groups).length) return { fallback, poses, anchorX: 0, anchorY: 0 };
-  const { cells, anchorX, anchorY } = prepareBattleSprites(undefined, groups, battleHeight, subjectBounds);
+  const framing = Object.fromEntries(BATTLE_POSES.map(([pose]) => [pose, animations?.[pose]?.framing]));
+  const { cells, anchorX, anchorY } = prepareBattleSprites(undefined, groups, battleHeight, subjectBounds, placeBattlePose, framing, facing);
   for (const [pose] of BATTLE_POSES) {
     const sequence = animations?.[pose];
     if (sequence && cells[pose]) poses[pose] = { frames: cells[pose], frameMs: sequence.frameMs };

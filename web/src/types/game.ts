@@ -91,6 +91,7 @@ export interface CustomPet {
   battleAssetId?: string;
   battleAnimations?: BattleAnimations;
   battleHeight?: number;
+  battleFacing?: BattleFacing;
   starterSkillId?: number;
   skillGroup?: number;
   skillLevels?: Record<number, number>;
@@ -103,7 +104,9 @@ export interface CustomPet {
 }
 
 export type BattlePose = 'idle' | 'attack' | 'hit';
-export type BattleAnimations = Partial<Record<BattlePose, { frames: string[]; frameMs: number }>>;
+export type BattleFacing = 'left' | 'right';
+export interface BattlePoseFraming { facing?: BattleFacing }
+export type BattleAnimations = Partial<Record<BattlePose, { frames: string[]; frameMs: number; framing?: BattlePoseFraming }>>;
 
 export interface PetEvolution {
   targetId: number;

@@ -1,4 +1,4 @@
-import type { BattleAnimations, BattlePose } from '../types/game.ts';
+import type { BattleAnimations, BattleFacing, BattlePose, BattlePoseFraming } from '../types/game.ts';
 
 export const BATTLE_POSES = [
   ['idle', 'Đứng'], ['attack', 'Ra đòn'], ['hit', 'Trúng đòn'],
@@ -8,10 +8,21 @@ export const MIN_FRAME_MS = 40;
 export const MAX_FRAME_MS = 1000;
 export const HIT_START_STEP = 3;
 
+export function isBattleFacing(value: unknown): value is BattleFacing {
+  return value === 'left' || value === 'right';
+}
+
+export function validPoseFraming(value: unknown): value is BattlePoseFraming {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { facing } = value as BattlePoseFraming;
+  return facing === undefined || isBattleFacing(facing);
+}
+
 export function isBattleAnimations(value: unknown): value is BattleAnimations {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([key, entry]) =>
     BATTLE_POSES.some(([pose]) => pose === key) && entry && typeof entry === 'object' &&
     Number.isSafeInteger(entry.frameMs) && entry.frameMs >= MIN_FRAME_MS && entry.frameMs <= MAX_FRAME_MS &&
+    (entry.framing === undefined || validPoseFraming(entry.framing)) &&
     Array.isArray(entry.frames) && entry.frames.length > 0 && entry.frames.every((id: unknown) => typeof id === 'string' && id.length > 0)));
 }
 
