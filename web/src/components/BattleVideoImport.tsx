@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
 import { MAX_VIDEO_FRAMES, videoDuration, videoFramePlan } from '../services/videoFrames';
-import type { VideoFrameOptions } from '../services/videoFrames';
+import type { VideoBackground, VideoFrameOptions } from '../services/videoFrames';
 
 interface Props {
   label: string;
@@ -20,7 +20,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
   const [start, setStart] = useState('0');
   const [end, setEnd] = useState('');
   const [count, setCount] = useState('12');
-  const [removeDarkBackground, setRemoveDarkBackground] = useState(false);
+  const [background, setBackground] = useState<VideoBackground>('none');
   const [error, setError] = useState('');
   const videoProbe = useRef<AbortController>();
 
@@ -59,7 +59,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
   async function extract() {
     if (!file || duration === undefined || pending) return;
     const options = { start: Number(start), end: Number(end), count: Number(count),
-      loop, removeDarkBackground };
+      loop, background };
     try {
       videoFramePlan(duration, options);
       setError('');
@@ -92,8 +92,13 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
         <label>Số khung<input type="number" min={2} max={MAX_VIDEO_FRAMES} step={1} disabled={pending}
           value={count} onChange={(event) => setCount(event.target.value)} /></label>
       </div>}
-      <label className="battle-video-check"><input type="checkbox" checked={removeDarkBackground} disabled={pending}
-        onChange={(event) => setRemoveDarkBackground(event.target.checked)} /> Tách nền tối đồng nhất</label>
+      <label className="battle-video-check">Tách nền video
+        <select value={background} disabled={pending} onChange={(event) => setBackground(event.target.value as VideoBackground)}>
+          <option value="none">Giữ nền gốc</option>
+          <option value="white">Nền trắng trơn</option>
+          <option value="dark">Nền tối đồng nhất</option>
+        </select>
+      </label>
       {error && <p role="alert">{error}</p>}
       <div className="sheet-actions">
         <button type="button" className="btn btn-primary"

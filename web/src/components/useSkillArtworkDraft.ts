@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SkillArtwork, StudioModState } from '../types/game';
 import { skillArtworkIds } from '../services/skillArtwork';
-import { artworkKey, draftArtwork, readArtwork, type StudioImages } from '../services/studioArtwork';
+import { artworkKey, cleanArtworkBackground, draftArtwork, imageSource, readArtwork, type StudioImages } from '../services/studioArtwork';
 import { extractVideoFrames, type VideoFrameOptions } from '../services/videoFrames';
 
 type Draft = { art: SkillArtwork; images: StudioImages };
@@ -54,13 +54,28 @@ export function useSkillArtworkDraft(mods: StudioModState, skillId: number, supp
     }
   }
 
-  function uploadIcon(file: File) {
+  function updateIcon(name: string, read: () => Promise<string>) {
     return prepare(async () => {
-      const data = await readArtwork(file);
+      const data = await read();
       return (current) => {
-        const id = artworkKey(file.name, { ...mods.customAssets, ...current.images });
+        const id = artworkKey(name, { ...mods.customAssets, ...current.images });
         return { art: { ...current.art, iconAssetId: id }, images: { ...current.images, [id]: data } };
       };
+    });
+  }
+
+  function uploadIcon(file: File) {
+    return updateIcon(file.name, () => readArtwork(file));
+  }
+
+  function cleanIconBackground() {
+    const id = draft?.art.iconAssetId;
+    const source = imageSource(images, id);
+    if (!source) return;
+    return updateIcon(id + '-nen-trong.png', async () => {
+      const data = await cleanArtworkBackground(source, 'white');
+      if (!data) throw new Error('Không tìm thấy nền trắng nối với mép biểu tượng.');
+      return data;
     });
   }
 
@@ -106,5 +121,5 @@ export function useSkillArtworkDraft(mods: StudioModState, skillId: number, supp
     }
   }
 
-  return { draft, art, images, busy, message, start, cancel, changeArt, uploadIcon, uploadVideo, previewMods, commit };
+  return { draft, art, images, busy, message, start, cancel, changeArt, uploadIcon, cleanIconBackground, uploadVideo, previewMods, commit };
 }

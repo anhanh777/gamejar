@@ -1,5 +1,6 @@
 export function removeWhiteBackground(
   { data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>,
+  allowEmpty = false,
 ): boolean {
   if (width < 3 || height < 3) return false;
 
@@ -36,7 +37,7 @@ export function removeWhiteBackground(
     const i = pixel * 4;
     return !removed && data[i + 3] >= 128 && Math.min(data[i], data[i + 1], data[i + 2]) < 230;
   });
-  if (!hasSubject) return false;
+  if (!hasSubject && !(allowEmpty && count === seen.length)) return false;
   for (let index = 0; index < count; index++) data[queue[index] * 4 + 3] = 0;
   return true;
 }

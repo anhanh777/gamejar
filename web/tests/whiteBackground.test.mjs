@@ -41,3 +41,9 @@ test('rejects a plain white canvas and an image with only a small white accent o
     assert.deepEqual(image.data, original);
   }
 });
+
+test('allows a blank white video frame at the start or end of an effect', () => {
+  const blank = frame(white);
+  assert.equal(removeWhiteBackground(blank, true), true);
+  assert.equal(blank.data.every((value, index) => index % 4 !== 3 || value === 0), true);
+});

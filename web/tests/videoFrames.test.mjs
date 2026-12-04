@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { videoFramePlan, videoSubjectCrop, MAX_VIDEO_FRAMES } from '../src/services/videoFrames.ts';
 
-const options = { start: 1.13, end: 4.97, count: 16, loop: true, removeDarkBackground: false };
+const options = { start: 1.13, end: 4.97, count: 16, loop: true, background: 'none' };
 
 test('plans a looping clip without duplicating the final position', () => {
   const { times, frameMs } = videoFramePlan(10.026, options);

@@ -1,16 +1,19 @@
 import { MAX_FRAME_MS, MIN_FRAME_MS } from './battleAnimation.ts';
 import { subjectBounds } from './battleFraming.ts';
+import { removeWhiteBackground } from './whiteBackground.ts';
 
 export const MAX_VIDEO_FRAMES = 32;
 const OUTPUT_SIZE = 128;
 const DECODE_SIZE = 384;
+
+export type VideoBackground = 'none' | 'dark' | 'white';
 
 export interface VideoFrameOptions {
   start: number;
   end: number;
   count: number;
   loop: boolean;
-  removeDarkBackground: boolean;
+  background: VideoBackground;
   cropToSubject?: boolean;
 }
 
@@ -71,8 +74,7 @@ function drawingSurface(width: number, height: number) {
 
 type Bounds = { left: number; top: number; right: number; bottom: number };
 
-function removeDarkBackground(frame: ImageData, bounds?: Bounds) {
-  const { data, width } = frame;
+function removeDarkBackground({ data }: ImageData) {
   for (let index = 0; index < data.length; index += 4) {
     const r = data[index], g = data[index + 1], b = data[index + 2];
     const bright = Math.max(r, g, b);
@@ -82,14 +84,18 @@ function removeDarkBackground(frame: ImageData, bounds?: Bounds) {
       for (let channel = 0; channel < 3; channel++) data[index + channel] = (data[index + channel] - 23 * (1 - alpha)) / alpha;
     }
     data[index + 3] = Math.round(alpha * 255);
-    if (bounds && alpha >= .5) {
-      const pixel = index / 4;
-      const x = pixel % width, y = Math.floor(pixel / width);
-      bounds.left = Math.min(bounds.left, x);
-      bounds.top = Math.min(bounds.top, y);
-      bounds.right = Math.max(bounds.right, x + 1);
-      bounds.bottom = Math.max(bounds.bottom, y + 1);
-    }
+  }
+}
+
+function includeAlphaBounds({ data, width }: ImageData, bounds: Bounds) {
+  for (let index = 3; index < data.length; index += 4) {
+    if (data[index] < 128) continue;
+    const pixel = (index - 3) / 4;
+    const x = pixel % width, y = Math.floor(pixel / width);
+    bounds.left = Math.min(bounds.left, x);
+    bounds.top = Math.min(bounds.top, y);
+    bounds.right = Math.max(bounds.right, x + 1);
+    bounds.bottom = Math.max(bounds.bottom, y + 1);
   }
 }
 
@@ -130,7 +136,8 @@ export async function extractVideoFrames(file: File, options: VideoFrameOptions,
     const { canvas, ctx } = drawingSurface(width, height);
     const output = drawingSurface(OUTPUT_SIZE, OUTPUT_SIZE);
     output.ctx.imageSmoothingQuality = 'high';
-    let bounds: Bounds = options.removeDarkBackground
+    const keyed = options.background !== 'none';
+    let bounds: Bounds = keyed
       ? { left: width, top: height, right: 0, bottom: 0 }
       : { left: 0, top: 0, right: width, bottom: height };
     const frames: ImageData[] = [];
@@ -142,15 +149,19 @@ export async function extractVideoFrames(file: File, options: VideoFrameOptions,
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(video, 0, 0, width, height);
       const frame = ctx.getImageData(0, 0, width, height);
-      if (options.removeDarkBackground) removeDarkBackground(frame, options.cropToSubject ? undefined : bounds);
+      if (options.background === 'dark') removeDarkBackground(frame);
+      if (options.background === 'white' && !removeWhiteBackground(frame, true)) {
+        throw new Error('Không tìm thấy nền trắng đều nối với mép video. Hãy chọn đoạn có nền trắng trơn hoặc đổi chế độ tách nền.');
+      }
+      if (keyed && !options.cropToSubject) includeAlphaBounds(frame, bounds);
       frames.push(frame);
     }
-    if (options.removeDarkBackground && options.cropToSubject) {
+    if (keyed && options.cropToSubject) {
       bounds = videoSubjectCrop(frames) ?? bounds;
     }
     const cropWidth = bounds.right - bounds.left;
     const cropHeight = bounds.bottom - bounds.top;
-    if (cropWidth <= 0 || cropHeight <= 0) throw new Error('Không thấy nhân vật sau khi tách nền. Hãy bỏ chọn tách nền tối.');
+    if (cropWidth <= 0 || cropHeight <= 0) throw new Error('Không thấy hình sau khi tách nền. Hãy kiểm tra màu nền và đoạn video đã chọn.');
     const fit = (OUTPUT_SIZE - 8) / Math.max(cropWidth, cropHeight);
     const targetWidth = Math.round(cropWidth * fit), targetHeight = Math.round(cropHeight * fit);
     const base = file.name.replace(/\.[^.]+$/, '').trim() || 'video';

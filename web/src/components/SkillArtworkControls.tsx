@@ -18,7 +18,7 @@ export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, 
   renderPractice?: (disabled: boolean) => ReactNode;
 }) {
   const [videoPending, setVideoPending] = useState(Boolean(initialVideo));
-  const { draft, images, busy, changeArt, uploadIcon, uploadVideo } = editor;
+  const { draft, images, busy, changeArt, uploadIcon, cleanIconBackground, uploadVideo } = editor;
   if (!draft) return null;
   const { effect, iconAssetId } = draft.art;
 
@@ -33,6 +33,8 @@ export function SkillArtworkControls({ editor, initialVideo, focusIcon, onSave, 
             if (file) void uploadIcon(file);
           }} />
       </label>
+      {imageSource(images, iconAssetId) && <button type="button" className="btn btn-secondary" disabled={busy}
+        onClick={() => void cleanIconBackground()}>Tách nền trắng</button>}
       <select aria-label="Chọn biểu tượng trong kho" autoFocus={focusIcon} value={iconAssetId ?? ''} disabled={busy}
         onChange={(event) => changeArt({ iconAssetId: event.target.value || undefined })}>
         <option value="">Biểu tượng gốc</option>
