@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { packJar } from './repack_jar.mjs';
+import { encodeBattleSprite } from './jar_custom_starter.mjs';
 import { createStudioMods } from '../web/src/services/gameData.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
 
@@ -14,6 +15,35 @@ const base = fileURLToPath(new URL('../vqsv-6.jar', import.meta.url));
 const asset = (name) => JSON.parse(readFileSync(new URL('../web/public/assets/' + name + '.json', import.meta.url)));
 const defaults = () => JSON.parse(JSON.stringify(createStudioMods({ db: asset('script/db'), chs: asset('script/chs') })));
 const hash = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+test('native sprite keeps separate standing, attack and hit frames at the same foot anchor', () => {
+  const sheet = { columns: 4, strideX: 80, strideY: 64, width: 78, height: 51, anchorX: 39, anchorY: 49 };
+  const animations = {
+    idle: { frames: ['idle'], frameMs: 132 },
+    attack: { frames: ['attack'], frameMs: 132 },
+    hit: { frames: ['hit-1', 'hit-2', 'hit-1'], frameMs: 132 },
+  };
+  const indices = { idle: new Map([['idle', 2]]), attack: new Map([['attack', 3]]), hit: new Map([['hit-1', 4], ['hit-2', 5]]) };
+  const sprite = encodeBattleSprite(sheet, animations, indices, 6);
+  let offset = 0;
+  const next = () => { const value = sprite.readInt16BE(offset); offset += 2; return value; };
+  const count = next();
+  const partWidth = next();
+  assert.equal(count, 6);
+  assert.equal(partWidth, 5);
+  assert.deepEqual(Array.from({ length: count }, () => Array.from({ length: partWidth }, next)).slice(4), [
+    [0, 0, 64, 78, 51], [0, 80, 64, 78, 51],
+  ]);
+  assert.equal(next(), count);
+  assert.equal(next(), 4);
+  const frames = Array.from({ length: count }, () => Array.from({ length: 5 }, next));
+  assert.deepEqual(frames.slice(1).map((row) => row.slice(2)), Array.from({ length: 5 }, () => [-39, -49, 0]));
+  assert.equal(next(), 5);
+  assert.equal(next(), 2);
+  const poses = Array.from({ length: 5 }, () => Array.from({ length: next() * 2 }, next));
+  assert.deepEqual(poses.slice(0, 3), [[2, 2], [2, 3], [2, 4, 2, 5, 2, 4]]);
+  assert.deepEqual(poses.slice(3), [[2, 2], [2, 2]]);
+});
 
 function temporary(run) {
   const folder = mkdtempSync(join(tmpdir(), 'vqsv-repack-test-'));

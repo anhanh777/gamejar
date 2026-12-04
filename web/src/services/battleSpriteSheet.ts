@@ -102,8 +102,20 @@ export function prepareBattleSprites(
     const cell = makeCanvas(width, cellHeight);
     const ctx = cell.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
+    const top = anchorY + Math.round(y * fit);
+    const bottomOffset = Math.round((y + h) * fit);
+    const rasterBottom = anchorY + bottomOffset;
+    const baseline = Math.abs(bottomOffset) <= 1 ? anchorY : rasterBottom;
     ctx.drawImage(canvas, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-      anchorX + Math.round(x * fit), anchorY + Math.round(y * fit), Math.max(1, Math.round(w * fit)), Math.max(1, Math.round(h * fit)));
+      anchorX + Math.round(x * fit), top, Math.max(1, Math.round(w * fit)), Math.max(1, rasterBottom - top));
+    // Snap the resampled, visible foot to the intended row without erasing movement between frames.
+    const pixels = ctx.getImageData(0, 0, width, cellHeight);
+    const visible = boundsOf(pixels, 128);
+    if (visible && visible.bottom !== baseline) {
+      const shift = Math.max(-visible.top, Math.min(cellHeight - visible.bottom, baseline - visible.bottom));
+      ctx.clearRect(0, 0, width, cellHeight);
+      ctx.putImageData(pixels, 0, shift);
+    }
     (cells[name] ??= []).push(cell);
   }
   // The native portrait is frame zero and has its own scale.

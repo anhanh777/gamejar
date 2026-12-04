@@ -92,8 +92,12 @@ function spriteFor(pet, assets, temporary) {
   const height = pet.battleHeight ?? BATTLE_HEIGHT.default;
   check(validBattleHeight(height), 'Kích cỡ trong trận phải từ 32 đến 72 px.');
   const sheet = createBattleAtlas(frames.map((id) => assets[id]), groups, height, temporary);
+  return { sprite: encodeBattleSprite(sheet, pet.battleAnimations, indices, frameCount), atlas: sheet.atlas };
+}
+
+export function encodeBattleSprite(sheet, animations, indices, frameCount) {
   const pose = (name) => {
-    const animation = pet.battleAnimations?.[name];
+    const animation = animations?.[name];
     if (!animation) return [1, 2, 1];
     // an.B() returns the MIDlet's 66 ms update interval. Carry rounding across the sequence.
     return [animation.frames.length, ...animation.frames.flatMap((id, index) => [
@@ -101,7 +105,7 @@ function spriteFor(pet, assets, temporary) {
       indices[name].get(id),
     ])];
   };
-  const sprite = shorts([
+  return shorts([
     frameCount, 5, ...Array.from({ length: frameCount }, (_, index) => [
       0, index % sheet.columns * sheet.strideX, Math.floor(index / sheet.columns) * sheet.strideY,
       index ? sheet.width : 64, index ? sheet.height : 64,
@@ -111,7 +115,6 @@ function spriteFor(pet, assets, temporary) {
     5, 2, ...pose('idle'), ...pose('attack'), ...pose('hit'), ...pose('idle'), ...pose('idle'),
     0, 0, 0, 0,
   ]);
-  return { sprite, atlas: sheet.atlas };
 }
 
 export function addCustomStarter({ pet, starter, assets, db, textReference, read, tables, encodeDb, patches, temporary, applySkillProfile }) {

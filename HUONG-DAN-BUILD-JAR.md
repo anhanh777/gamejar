@@ -49,7 +49,7 @@ node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\
 2. Nếu gói có chỉnh hệ, chiêu hoặc cấp học, mở **Vuong Quoc Sung Vat - Studio Skills** và chọn **Chơi mới**. Gói chỉ thêm Diepanan dùng tên **Vuong Quoc Sung Vat - Studio Mod**. Hai bản dùng vùng lưu riêng và giữ save bản gốc.
 3. Đi tới đoạn chọn sủng vật ở **Thủy Mộc Thôn** và chọn một con theo cốt truyện. Mở đội hình để kiểm tra **Diepanan cấp 5** ở vị trí đầu và con bạn vừa chọn ở vị trí thứ hai.
 4. Với JSON đã dùng cho bản `vqsv-diepanan-studio.jar`, số dư khởi đầu là **1.000.999 vàng** (gồm 1.000 vàng gốc) và **999.999 huy chương**.
-5. Vào một trận để kiểm tra ảnh đứng và ảnh ra đòn, rồi lưu và mở lại để kiểm tra đội hình.
+5. Vào trận với đối thủ sống đủ lâu để đánh trả. So sánh vị trí chân của Diepanan khi **Đứng**, **Ra đòn** và **Trúng đòn**, rồi lưu và mở lại để kiểm tra đội hình. Nếu chưa gán bộ Trúng đòn, JAR dùng ảnh tĩnh đã căn.
 
 ## Bản thử hệ và chiêu của Diepanan
 
@@ -58,6 +58,13 @@ node .\tools\repack_jar.mjs .\vqsv-studio-mods.json .\vqsv-diepanan-lan-2.jar .\
 - Chiêu mới dùng tác dụng của mẫu JAR đã chọn. Nếu có ảnh riêng, JAR hiện biểu tượng trong danh sách chiêu khi đánh và học chiêu. Nếu có video riêng, JAR phát các khung từ JSON theo tốc độ và vị trí đã lưu. Hệ mới được tính trung tính trong chiến đấu và dùng nhóm tra cứu của hệ Phong trong sổ gốc.
 - Công cụ hiện hỗ trợ một loài mới làm sủng vật khởi đầu, thuộc hệ Phong hoặc hệ tự tạo. Bảng JAR có tối đa 58 mã chiêu thêm, kể cả các chiêu đã ẩn. Mỗi hiệu ứng có tối đa 32 khung, mỗi khung từ 40 đến 1.000 ms.
 - Khi build lại cùng danh mục Diepanan có hệ và chiêu riêng, bản mới vẫn dùng vùng lưu **Studio Skills**. JAR đóng gói các ảnh cần dùng trong trận. Giữ file JSON để sửa và build lại.
+
+Có thể tạo bộ **Trúng đòn** thử từ khung **Đứng** đầu tiên đã có nền trong suốt. Chạy trên PowerShell 7 rồi dùng JSON đầu ra để build. Đổi tên đầu ra nếu đã có file cùng tên.
+
+```powershell
+.\tools\Tao-khung-trung-don.ps1 -InputJson .\vqsv-studio-mods.json -OutputJson .\vqsv-diepanan-trung-don.json -PetId 101
+node .\tools\repack_jar.mjs .\vqsv-diepanan-trung-don.json .\vqsv-diepanan-ba-tu-the.jar .\vqsv-6.jar
+```
 
 ## Nếu build bị lỗi
 

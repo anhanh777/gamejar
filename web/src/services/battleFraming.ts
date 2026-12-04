@@ -1,8 +1,9 @@
 interface Bounds { left: number; top: number; right: number; bottom: number }
 interface Component extends Bounds { pixels: number }
 
-export function subjectBounds({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>): Bounds | undefined {
-  const remaining = Uint8Array.from({ length: width * height }, (_, pixel) => Number(data[pixel * 4 + 3] >= 96));
+export function subjectBounds({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>,
+  minAlpha = 96): Bounds | undefined {
+  const remaining = Uint8Array.from({ length: width * height }, (_, pixel) => Number(data[pixel * 4 + 3] >= minAlpha));
   const stack = new Int32Array(remaining.length);
   const groups: Component[] = [];
   let largest = 0;
