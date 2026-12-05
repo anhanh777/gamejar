@@ -1,5 +1,8 @@
-import { readOriginalScene, sceneDialogueIds } from '../web/src/services/originalData.ts';
+import { readOriginalScene, readOriginalTable, sceneDialogueIds } from '../web/src/services/originalData.ts';
 import { editableStoryPet, parseStoryPetKey, storyPetLevelLimit } from '../web/src/services/nativeStoryPets.ts';
+import { editableNpcAppearance, fallbackNpcDialogId, nativeNpcDependencies, nativeNpcPositionError, npcEventLines, npcFieldKey,
+  parseNativeNpcKey } from '../web/src/services/nativeNpcs.ts';
+import { readStoryPath } from '../web/src/services/storyPath.ts';
 
 const scenePath = (scene) => 'data/event/scene_' + scene + '.mid';
 const ORIGINAL_SCENES = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
@@ -77,7 +80,94 @@ function encodeScene(rooms) {
   return data;
 }
 
-export function patchSceneEdits(path, source, edits, resolvePet) {
+export function createNativeNpcContext(read, loadMap, mods) {
+  return {
+    story: readStoryPath({ files: [...ORIGINAL_SCENES.map(scenePath), 'data/script/mTask.mid', 'data/script/bTask.mid', 'data/script/bqTask.mid']
+      .map((path) => ({ path })), read: (path) => bufferOf(read(path)) }),
+    loadMap,
+    mods,
+    spriteIds: new Set(readOriginalTableSprites(read('data/script/sprite.mid'))),
+    fallbackDialogs: [],
+    positions: new Map(),
+    originalDialogs: readOriginalTable('data/script/npcDialog.mid', bufferOf(read('data/script/npcDialog.mid')))[0],
+  };
+}
+
+function readOriginalTableSprites(bytes) {
+  const table = readOriginalTable('data/script/sprite.mid', bufferOf(bytes))[0];
+  return table.flatMap((entry, id) => entry.length >= 2 ? [id] : []);
+}
+
+function applyNativeNpcEdit({ context, location, room, key, edits, markChanged }) {
+  const original = location?.room.actors[key.actor];
+  const actor = room?.actors[key.actor];
+  if (!original || original.type !== 0 || !actor) throw new Error('Không tìm thấy NPC gốc của bản sửa.');
+  if (key.kind === 'talk') {
+    const dialogId = fallbackNpcDialogId(original);
+    if (dialogId === undefined || !context.originalDialogs[dialogId]?.length) throw new Error('NPC dùng lời thoại riêng của JAR.');
+    markChanged(room);
+    actor.args[2] = integer(context.originalDialogs.length + context.fallbackDialogs.length, 0, LIMIT - 1, 'Số lời thoại NPC');
+    context.fallbackDialogs.push([edits[key.raw]]);
+    return;
+  }
+  if (key.kind === 'line') {
+    const line = npcEventLines(location, key.actor).find(({ event, command }) => event === key.event && command === key.command);
+    const action = room.events[key.event]?.commands[key.command];
+    if (!line || action?.opcode !== 4 || action.textIds.length < 2) throw new Error('Hội thoại không thuộc NPC gốc được chọn.');
+    const value = edits[key.raw];
+    if (room.strings[action.textIds[1]] === value) return;
+    markChanged(room);
+    action.textIds[1] = integer(room.strings.length, 0, LIMIT - 1, 'Số mục hội thoại NPC');
+    room.strings.push(value);
+    return;
+  }
+
+  const value = edits[key.raw];
+  const field = key.field === 'sprite' ? 'spriteId' : key.field;
+  if (!editableNpcAppearance(original)) throw new Error('Vai trò này dùng sprite hoặc chế độ riêng của JAR.');
+  if (field === 'spriteId') {
+    if (value > 85 || value === 17 || value === 68 || !context.spriteIds.has(value)) throw new Error('Sprite NPC gốc không hợp lệ.');
+    if (actor.spriteId === value || edits[npcFieldKey(key.room, key.actor, 'hidden')] === 1) return;
+    markChanged(room);
+    actor.spriteId = value;
+    return;
+  }
+  if ((field === 'hidden' && !value) || (field !== 'hidden' && original[field] === value)) return;
+  if (nativeNpcDependencies(context.story, location, original).protectedPosition) {
+    throw new Error('NPC #' + original.id + ' đang liên kết với nhiệm vụ, sự kiện hoặc lối vào. Giữ vị trí và trạng thái hiển thị gốc.');
+  }
+  if (field === 'hidden') {
+    markChanged(room);
+    // The original room loader skips sprite 324 but still reserves its actor index.
+    actor.spriteId = 324;
+    return;
+  }
+  const map = context.loadMap(room.mapId);
+  const size = map.tileSize || 16;
+  const point = (x, y) => ({ x: x * size, y: y * size });
+  const occupied = [
+    ...location.room.actors.filter(({ id }) => id !== key.actor).map((other) => ({
+      x: edits[npcFieldKey(key.room, other.id, 'x')] ?? other.x,
+      y: edits[npcFieldKey(key.room, other.id, 'y')] ?? other.y,
+    })),
+    ...(context.mods.npcs ?? []).filter(({ mapId }) => mapId === room.mapId).map(({ x, y }) => point(x, y)),
+    ...(context.mods.portals ?? []).flatMap((portal) => [
+      ...(portal.fromMapId === room.mapId ? [point(portal.x, portal.y)] : []),
+      ...(portal.toMapId === room.mapId ? [point(portal.toX, portal.toY)] : []),
+    ]),
+  ];
+  const error = nativeNpcPositionError(map, edits[npcFieldKey(key.room, key.actor, 'x')] ?? original.x,
+    edits[npcFieldKey(key.room, key.actor, 'y')] ?? original.y, occupied);
+  if (error) throw new Error('NPC #' + original.id + ': ' + error);
+  markChanged(room);
+  actor[field] = value;
+  if (edits[npcFieldKey(key.room, key.actor, 'hidden')] !== 1) {
+    context.positions.set(location.key + ':' + key.actor, [location.scene, key.room, key.actor,
+      edits[npcFieldKey(key.room, key.actor, 'x')] ?? original.x, edits[npcFieldKey(key.room, key.actor, 'y')] ?? original.y]);
+  }
+}
+
+export function patchSceneEdits(path, source, edits, resolvePet, npcContext) {
   const rooms = readOriginalScene(bufferOf(source));
   const raw = rawRooms(source, rooms);
   const changed = new Set();
@@ -90,6 +180,13 @@ export function patchSceneEdits(path, source, edits, resolvePet) {
     changed.add(room.id);
   };
   for (const [key, value] of Object.entries(edits)) {
+    const npcKey = parseNativeNpcKey(key);
+    if (npcKey) {
+      const scene = Number(path.slice('data/event/scene_'.length, -4));
+      const location = npcContext.story.rooms.get(scene + ':' + npcKey.room);
+      applyNativeNpcEdit({ context: npcContext, location, room: rooms[npcKey.room], key: { ...npcKey, raw: key }, edits, markChanged });
+      continue;
+    }
     const petKey = parseStoryPetKey(key);
     if (petKey) {
       const { room: roomId, event: eventId, command: commandId, slot, field } = petKey;

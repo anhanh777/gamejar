@@ -271,6 +271,46 @@ test('original story pets can be replaced in single fights and boss teams withou
   assert.throws(() => packJar({ nativeEdits: { [team]: { 'pet:3:7:38:0:level': 57 } } }, base, join(folder, 'invalid.jar')), /Cấp sủng vật/);
 }));
 
+test('original NPC edits preserve room indexes, quest commands, shared dialogue and the original save namespace', () => temporary((folder) => {
+  const scenePath = 'data/event/scene_1.mid';
+  const dialoguePath = 'data/script/npcDialog.mid';
+  const output = join(folder, 'npc-original.jar');
+  const edits = {
+    'npc:0:33:sprite': 66, 'npc:0:33:x': 143, 'npcTalk:0:33': 'Lời thoại riêng của Hart.',
+    'npc:0:34:hidden': 1, 'npcLine:0:35:7:1': 'Lời thoại riêng trong nhiệm vụ của Dodo.',
+  };
+  packJar({ nativeEdits: { [scenePath]: edits } }, base, output);
+  const source = join(folder, 'original'), updated = join(folder, 'updated');
+  const originalFiles = unpack(base, source), updatedFiles = unpack(output, updated);
+  const readScene = (folder) => {
+    const bytes = readFileSync(join(folder, scenePath));
+    return readOriginalScene(Uint8Array.from(bytes).buffer);
+  };
+  const before = readScene(source), after = readScene(updated);
+  assert.deepEqual(after.slice(1), before.slice(1));
+  const old = before[0], room = after[0];
+  assert.deepEqual(room.actors.map(({ id }) => id), old.actors.map(({ id }) => id));
+  assert.deepEqual([room.actors[33].spriteId, room.actors[33].x, room.actors[34].spriteId], [66, 143, 324]);
+  assert.deepEqual(room.actors[35], old.actors[35]);
+  assert.deepEqual(room.strings.slice(0, old.strings.length), old.strings);
+  assert.deepEqual(room.events.map(({ commands }) => commands.map(({ opcode, args }) => [opcode, args])),
+    old.events.map(({ commands }) => commands.map(({ opcode, args }) => [opcode, args])));
+  const dialogue = table(updated, dialoguePath)[0];
+  const originalDialogue = table(source, dialoguePath)[0];
+  assert.deepEqual(dialogue.slice(0, originalDialogue.length), originalDialogue);
+  assert.equal(dialogue[room.actors[33].args[2]][0], edits['npcTalk:0:33']);
+  assert.equal(room.strings[room.events[7].commands[1].textIds[1]], edits['npcLine:0:35:7:1']);
+  assert.equal(originalFiles['META-INF/MANIFEST.MF'], updatedFiles['META-INF/MANIFEST.MF']);
+  const loader = readFileSync(join(updated, 'game/k.class'));
+  assert.ok(loader.includes(Buffer.from('PK6_RMS_ACTOR')));
+  assert.ok(loader.includes(Buffer.from('game/StudioNpcPositions')));
+  const positionTable = readFileSync(join(updated, 'data/studio/npc-positions.mid'));
+  assert.deepEqual(Array.from({ length: 6 }, (_, index) => positionTable.readInt16BE(index * 2)), [1, 1, 0, 33, 143, 79]);
+  for (const invalid of [{ 'npc:0:35:hidden': 1 }, { 'npc:0:35:x': 80 }]) {
+    assert.throws(() => packJar({ nativeEdits: { [scenePath]: invalid } }, base, join(folder, 'rejected.jar')), /liên kết với nhiệm vụ/);
+  }
+}));
+
 test('native records change values in place and protect structural fields', () => temporary((folder) => {
   const scene = 'data/event/scene_1.mid';
   const tasks = 'data/script/mTask.mid';

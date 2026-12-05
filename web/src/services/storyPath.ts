@@ -30,7 +30,7 @@ export const storyChapters = [
   { name: 'Trở về Địa Giới và kết truyện', from: 42, to: 48 },
 ];
 
-type StorySource = Awaited<ReturnType<typeof loadOriginalData>>;
+type StorySource = { files: readonly { path: string }[]; read: (path: string) => ArrayBuffer };
 
 export function readStoryPath(source: StorySource) {
   const rooms = new Map<string, StoryRoom>();

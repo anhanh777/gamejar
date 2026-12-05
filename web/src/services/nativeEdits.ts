@@ -1,4 +1,5 @@
 import { parseStoryPetKey } from './nativeStoryPets.ts';
+import { nativeNpcValueIsValid, parseNativeNpcKey } from './nativeNpcs.ts';
 
 export type NativeEdits = Record<string, Record<string, string | number>>;
 
@@ -59,6 +60,9 @@ export function isNativeEdits(value: unknown): value is NativeEdits {
     data !== null && typeof data === 'object' && !Array.isArray(data);
   return record(value) && Object.entries(value).every(([path, edits]) =>
     nativeEditFormat(path) && record(edits) && Object.entries(edits).every(([key, entry]) => {
+      const npc = isNativeScene(path) && parseNativeNpcKey(key);
+      if (npc) return npc.kind === 'field' ? nativeNpcValueIsValid(npc.field, entry)
+        : typeof entry === 'string' && entry.length <= 32767;
       const pet = isNativeScene(path) && parseStoryPetKey(key);
       if (pet) return typeof entry === 'number' && Number.isInteger(entry) &&
         (pet.field === 'level' ? entry >= 1 && entry <= 127 : entry >= 0 && entry <= 32767);

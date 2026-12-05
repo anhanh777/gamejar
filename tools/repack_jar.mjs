@@ -13,8 +13,10 @@ import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
-import { patchSceneEdits, patchStudioScenes } from './jar_studio_scenes.mjs';
+import { createNativeNpcContext, patchSceneEdits, patchStudioScenes } from './jar_studio_scenes.mjs';
 import { isNativeEdits, isNativeScene, nativeColumnIsEditable, nativeEditFormat } from '../web/src/services/nativeEdits.ts';
+
+import { parseNativeNpcKey } from '../web/src/services/nativeNpcs.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -335,11 +337,15 @@ function planPatches(mods, read, temporary) {
   };
   const nativeEdits = mods.nativeEdits ?? {};
   if (!isNativeEdits(nativeEdits)) fail('Bản sửa dữ liệu JAR không hợp lệ.');
+  const loadEditedMap = (id) => mods.editedMaps?.[id] ??
+    JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8'));
+  const npcContext = Object.values(nativeEdits).some((edits) => Object.keys(edits).some(parseNativeNpcKey))
+    ? createNativeNpcContext(read, loadEditedMap, mods) : undefined;
   for (const [path, edits] of Object.entries(nativeEdits)) {
     if (!Object.keys(edits).length) continue;
     const source = patches.get(path) ?? read(path);
     if (isNativeScene(path)) {
-      const output = patchSceneEdits(path, source, edits, resolvePet);
+      const output = patchSceneEdits(path, source, edits, resolvePet, npcContext);
       if (!output.equals(source)) patches.set(path, output);
       continue;
     }
@@ -359,7 +365,7 @@ function planPatches(mods, read, temporary) {
   }
   const hasScenes = patchStudioScenes({
     mods, read, patches,
-    loadMap: (id) => mods.editedMaps?.[id] ?? JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8')),
+    loadMap: loadEditedMap,
     nativeSpriteIds: mods.npcs?.length ? new Set(tables('data/script/sprite.mid')[0].map(([id]) => id)) : new Set(),
     dialogs: () => tables(dialogPath)[0].map((lines, id) => mods.editedDialogs?.[id] ?? lines),
     resolvePet,
@@ -383,9 +389,27 @@ function planPatches(mods, read, temporary) {
     isolateStudioJar(read, patches, skillCatalog.active, rosterKey);
   }
 
+  if (npcContext?.positions.size) {
+    const folder = join(temporary, 'npc-positions');
+    mkdirSync(folder);
+    const loader = join(folder, 'k.class');
+    writeFileSync(loader, patches.get('game/k.class') ?? read('game/k.class'));
+    const asm = ['asm', 'asm.tree'].flatMap((name) =>
+      ['--add-exports', `java.base/jdk.internal.org.objectweb.${name}=ALL-UNNAMED`]);
+    execFileSync('java', [...asm, join(root, 'tools/PatchStudioNpcPositions.java'), loader]);
+    execFileSync('javac', ['--release', '8', '-Xlint:-options', '-d', folder, join(root, 'tools/StudioNpcPositions.java')]);
+    patches.set('game/k.class', readFileSync(loader));
+    patches.set('game/StudioNpcPositions.class', readFileSync(join(folder, 'game/StudioNpcPositions.class')));
+    const records = new Writer();
+    records.short(integer(npcContext.positions.size, 1, 32767, 'Số vị trí NPC'));
+    for (const record of npcContext.positions.values()) record.forEach((value) => records.short(value));
+    patches.set('data/studio/npc-positions.mid', records.finish());
+  }
+
   const dialogEdits = record(mods.editedDialogs ?? {}, 'Hội thoại');
-  if (Object.keys(dialogEdits).length) {
-    const dialog = tables(dialogPath)[0];
+  if (Object.keys(dialogEdits).length || npcContext?.fallbackDialogs.length) {
+    const source = patches.get(dialogPath) ?? read(dialogPath);
+    const dialog = readOriginalTable(dialogPath, source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength))[0];
     let changed = false;
     for (const [key, lines] of Object.entries(dialogEdits)) {
       const id = integer(Number(key), 0, dialog.length - 1, 'Mã hội thoại');
@@ -398,7 +422,8 @@ function planPatches(mods, read, temporary) {
         changed = true;
       }
     }
-    if (changed) patches.set(dialogPath, encodeStrings(dialog));
+    if (npcContext?.fallbackDialogs.length) dialog.push(...npcContext.fallbackDialogs);
+    if (changed || npcContext?.fallbackDialogs.length) patches.set(dialogPath, encodeStrings(dialog));
   }
 
   for (const [key, map] of Object.entries(record(mods.editedMaps ?? {}, 'Bản đồ'))) {

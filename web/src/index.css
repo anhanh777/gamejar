@@ -629,6 +629,12 @@ summary { cursor: pointer; }
 .mount-toggle { justify-self: start; }
 .native-sections { max-width: 100%; flex-wrap: wrap; }
 .native-sections .mode-button { white-space: nowrap; }
+.native-npc-layout .editor-results { max-height: min(64vh, 620px); overflow: auto; }
+.native-npc-heading, .native-npc-subheading { display: flex; align-items: center; gap: 8px; }
+.native-npc-fields { display: grid; min-width: 0; gap: 12px; border: 0; }
+.native-npc-subheading svg { color: var(--info); }
+.native-npc-dependencies { display: grid; gap: 6px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; }
+.native-npc-dependencies ul { padding-inline-start: 20px; }
 .script-editor, .pet-care { display: grid; gap: 12px; }
 .pet-care .btn { white-space: normal; justify-content: start; }
 .editor-browser { max-height: min(680px, 70svh); grid-template-rows: auto minmax(0,1fr); }
