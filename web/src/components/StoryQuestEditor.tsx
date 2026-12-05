@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Flag, MapPin, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import type { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { addStudioQuestExample, loadMap } from '../services/gameData';
-import { loadStoryPath, type StoryRoom } from '../services/storyPath';
+import type { StoryPath, StoryRoom } from '../services/storyPath';
 import type { StudioImages } from '../services/studioArtwork';
 import { withNpcDraft } from '../services/studioNpc';
 import { NpcInspector } from './NpcInspector';
@@ -10,36 +10,30 @@ import { NpcInspector } from './NpcInspector';
 interface Props {
   gameDb: GameDatabase;
   mods: StudioModState;
+  story: StoryPath;
+  npc?: CustomNpc;
+  initialMap?: number;
   onSave: (next: StudioModState) => Promise<boolean>;
   onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
+  onCreated: (id: string) => void;
 }
 
-export function StoryQuestEditor({ gameDb, mods, onSave, onTestNpc }: Props) {
-  const [rooms, setRooms] = useState<StoryRoom[]>([]);
-  const [selectedId, setSelectedId] = useState(mods.npcs[0]?.id);
-  const [adding, setAdding] = useState(false);
+export function StoryQuestEditor({ gameDb, mods, story, npc, initialMap, onSave, onTestNpc, onCreated }: Props) {
   const [draft, setDraft] = useState<CustomNpc>();
-  const [sourceMap, setSourceMap] = useState(2);
   const [x, setX] = useState('4');
   const [y, setY] = useState('3');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const locations = useMemo(() => {
     const grouped = new Map<number, StoryRoom[]>();
-    for (const room of rooms) grouped.set(room.room.mapId, [...grouped.get(room.room.mapId) ?? [], room]);
+    for (const room of story.rooms.values()) grouped.set(room.room.mapId, [...grouped.get(room.room.mapId) ?? [], room]);
     return grouped;
-  }, [rooms]);
+  }, [story]);
   const eligible = [...locations.entries()]
     .filter(([id, options]) => options.length === 1 && gameDb.mapIndex.some((map) => map.id === id))
     .sort(([a], [b]) => a - b);
+  const [sourceMap, setSourceMap] = useState(() => eligible.some(([id]) => id === initialMap) ? initialMap! : 2);
   const label = (id: number) => locations.get(id)?.map(({ room }) => room.name).join(' / ') || 'Map #' + id;
-
-  useEffect(() => {
-    let active = true;
-    loadStoryPath().then((story) => { if (active) setRooms([...story.rooms.values()]); })
-      .catch(() => { if (active) setError('Không tải được danh sách phòng JAR để đặt NPC.'); });
-    return () => { active = false; };
-  }, []);
 
   async function createDraft() {
     const px = Number(x), py = Number(y);
@@ -70,25 +64,9 @@ export function StoryQuestEditor({ gameDb, mods, onSave, onTestNpc }: Props) {
     }
   }
 
-  const current = adding ? draft : mods.npcs.find(({ id }) => id === selectedId) ?? mods.npcs[0];
-  return <div className="story-layout">
-    <aside className="panel studio-card story-sidebar">
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setAdding(true); setDraft(undefined); setError(''); }}>
-        <Plus size={17} /> Thêm nhiệm vụ
-      </button>
-      {!mods.npcs.length && !adding && <button type="button" className="btn btn-secondary"
-        onClick={() => void onSave(addStudioQuestExample(mods))}>Thêm nhiệm vụ mẫu</button>}
-      <div className="editor-results">
-        {mods.npcs.map((npc) => <button key={npc.id} type="button" className="editor-row" aria-pressed={npc.id === current?.id}
-          disabled={busy} onClick={() => { setSelectedId(npc.id); setAdding(false); setError(''); }}>
-          <strong>{npc.quest?.title || npc.name}</strong><small>{npc.name} · {label(npc.mapId)}</small>
-        </button>)}
-        {!mods.npcs.length && <p className="muted">Chưa có nhiệm vụ tự tạo.</p>}
-      </div>
-    </aside>
-    <section className="panel studio-card story-detail">
-      {adding && !draft ? <>
-        <h2>Đặt NPC giao nhiệm vụ</h2>
+  const current = npc ?? draft;
+  return <div className="story-quest-form">
+      {!current ? <>
         <form className="inspector-form" onSubmit={(event) => { event.preventDefault(); void createDraft(); }}>
           <label>Bản đồ đặt NPC
             <select value={sourceMap} disabled={busy} onChange={(event) => setSourceMap(Number(event.target.value))}>
@@ -101,8 +79,13 @@ export function StoryQuestEditor({ gameDb, mods, onSave, onTestNpc }: Props) {
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy || !eligible.length}>Tiếp tục</button>
         </form>
-      </> : current ? <>
-        <h2>{current.quest?.title || current.name}</h2>
+        {!mods.npcs.length && <button type="button" className="btn btn-secondary" disabled={busy} onClick={async () => {
+          const next = addStudioQuestExample(mods);
+          setBusy(true);
+          try { if (await onSave(next) && next.npcs[0]) onCreated(next.npcs[0].id); }
+          finally { setBusy(false); }
+        }}>Thêm nhiệm vụ mẫu</button>}
+      </> : <>
         <p className="story-place-label"><MapPin size={16} aria-hidden="true" /> {label(current.mapId)} · Ô ({current.x}, {current.y})</p>
         {current.quest && <ol className="story-quest-steps">
           <li>Nhận từ {current.name}</li>
@@ -110,25 +93,18 @@ export function StoryQuestEditor({ gameDb, mods, onSave, onTestNpc }: Props) {
           <li>Quay lại nhận {current.quest.gold} vàng và 1 huy chương</li>
         </ol>}
         <NpcInspector key={current.id || [current.mapId, current.x, current.y].join(':')} initial={current} exists={Boolean(current.id)}
-          gameDb={gameDb} mods={mods} questMaps={rooms.length ? eligible.map(([id, [entry]]) => ({ id, name: entry.room.name })) : undefined}
+          gameDb={gameDb} mods={mods} questMaps={eligible.map(([id, [entry]]) => ({ id, name: entry.room.name }))}
           onTest={onTestNpc} onSave={async (npc, images) => {
             if (npc.quest && locations.size && locations.get(npc.quest.targetMapId)?.length !== 1) {
               throw new Error('Chọn bản đồ đích chỉ tương ứng với một phòng trong JAR.');
             }
             const next = withNpcDraft(mods, npc, images);
             if (!await onSave(next)) return false;
-            if (adding) {
-              setSelectedId(next.npcs[next.npcs.length - 1]?.id);
-              setDraft(undefined);
-              setAdding(false);
-            }
+            const created = next.npcs[next.npcs.length - 1];
+            if (!current.id && created) onCreated(created.id);
             return true;
           }} />
-      </> : <>
-        <h2><Flag size={18} aria-hidden="true" /> Nhiệm vụ tự tạo</h2>
-        <p>Nhiệm vụ đi–về gồm NPC giao việc, bản đồ cần đến và phần thưởng khi quay lại.</p>
       </>}
       {error && <p role="alert">{error}</p>}
-    </section>
   </div>;
 }

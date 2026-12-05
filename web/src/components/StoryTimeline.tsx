@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Flag, MapPin, MessageSquare, Route, Search, Swords } from 'lucide-react';
-import type { StudioModState } from '../types/game';
-import { eventNpc, eventRequirements, loadStoryPath, sceneEventDialogue, storyChapters, storyText, storyTitle,
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, Flag, MapPin, MessageSquare, PanelTop, Plus, Search, Swords, X } from 'lucide-react';
+import type { ReactNode, RefObject } from 'react';
+import type { CustomNpc, GameDatabase, StudioModState } from '../types/game';
+import { buildStoryTree, eventNpc, eventRequirements, flattenStoryBranches, loadStoryPath, sceneEventDialogue, storyText, storyTitle,
   type StoryEntry, type StoryEvent, type StoryPath } from '../services/storyPath';
+import type { StudioImages } from '../services/studioArtwork';
 import { NativeRecordEditor } from './NativeRecordEditor';
+import { StoryQuestEditor } from './StoryQuestEditor';
+import { branchTitle, StoryTreeDiagram } from './StoryTreeDiagram';
 
 interface Props {
-  kind: 'main' | 'side';
+  gameDb: GameDatabase;
   mods: StudioModState;
   onSave: (next: StudioModState) => Promise<boolean>;
   onOpenMap: (id: number) => void;
+  onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
 }
 
 type SaveFile = (path: string, edits: Record<string, string | number>) => Promise<boolean>;
@@ -49,13 +54,46 @@ function JournalEditor({ entry, mods, onSave }: { entry: StoryEntry; mods: Studi
     edited={mods.nativeEdits?.[journal] ?? {}} onSave={(changes) => onSave(journal, changes)} />;
 }
 
-export function StoryTimeline({ kind, mods, onSave, onOpenMap }: Props) {
+function StoryInspector({ title, onClose, dialogRef, children }: {
+  title: string; onClose: () => void; dialogRef: RefObject<HTMLDialogElement>; children: ReactNode;
+}) {
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const narrow = window.matchMedia('(max-width: 960px)');
+    const sync = () => {
+      if (dialog.open) dialog.close();
+      if (narrow.matches) dialog.showModal();
+      else dialog.show();
+    };
+    sync();
+    narrow.addEventListener('change', sync);
+    return () => {
+      narrow.removeEventListener('change', sync);
+      if (dialog.open) dialog.close();
+    };
+  }, [dialogRef]);
+
+  return <dialog ref={dialogRef} className="panel story-inspector" aria-labelledby="story-inspector-title"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <header className="story-inspector-heading">
+      <h2 id="story-inspector-title">{title}</h2>
+      <button type="button" className="btn btn-secondary" aria-label="Đóng chi tiết" onClick={onClose}><X size={17} aria-hidden="true" /></button>
+    </header>
+    <div className="story-inspector-body">{children}</div>
+  </dialog>;
+}
+
+export function StoryTimeline({ gameDb, mods, onSave, onOpenMap, onTestNpc }: Props) {
   const [story, setStory] = useState<StoryPath>();
   const [error, setError] = useState(false);
-  const [chapter, setChapter] = useState(0);
-  const [selectedId, setSelectedId] = useState(0);
+  const [selected, setSelected] = useState('');
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState('');
-  const detailRef = useRef<HTMLElement>(null);
+  const [startMap, setStartMap] = useState<number>();
+  const graphRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pendingJump = useRef('');
   const query = search.trim().toLocaleLowerCase('vi');
   useEffect(() => {
     let active = true;
@@ -63,20 +101,68 @@ export function StoryTimeline({ kind, mods, onSave, onOpenMap }: Props) {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const key = pendingJump.current;
+    if (!key) return;
+    const graph = graphRef.current;
+    const node = [...graph?.querySelectorAll<HTMLElement>('[data-story-node]') ?? []].find((item) => item.dataset.storyNode === key);
+    if (!node || !graph) return;
+    for (let group = node.closest('details'); group; group = group.parentElement?.closest('details') ?? null) {
+      group.open = true;
+    }
+    graph.scrollTop += node.getBoundingClientRect().top - graph.getBoundingClientRect().top - 26;
+    pendingJump.current = '';
+  }, [selected, collapsed, mods.npcs]);
+
   if (error) return <p role="alert">Không đọc được lộ trình từ dữ liệu JAR.</p>;
   if (!story) return <p role="status">Đang đọc nhật ký và các mốc trong JAR…</p>;
 
-  const entries = story[kind];
-  const chapterRange = storyChapters[chapter];
-  const visible = entries.filter((entry) => query
-    ? [storyTitle(entry, mods.nativeEdits), ...entry.instructions, ...entry.starts.map(({ location }) => location.room.name)]
-      .some((text) => text.toLocaleLowerCase('vi').includes(query))
-    : kind === 'side' || entry.id >= chapterRange.from && entry.id <= chapterRange.to);
-  const current = visible.find(({ id }) => id === selectedId) ?? visible[0];
-  const select = (id: number) => {
-    setSelectedId(id);
-    const nextChapter = storyChapters.findIndex(({ from, to }) => id >= from && id <= to);
-    if (kind === 'main' && nextChapter >= 0) setChapter(nextChapter);
+  const tree = buildStoryTree(story, mods.npcs);
+  const branches = flattenStoryBranches([...tree.chapters.flatMap(({ nodes }) => nodes.flatMap((node) => node.branches)), ...tree.independent]);
+  const currentBranch = branches.find(({ key }) => key === selected);
+  const current = currentBranch?.kind === 'side' ? currentBranch.entry : story.main.find(({ id }) => 'main-' + id === selected);
+  const editingNpc = currentBranch?.kind === 'custom' ? currentBranch.npc : undefined;
+  const inspectorOpen = selected === 'new' || Boolean(current || editingNpc);
+  const title = selected === 'new' ? 'Thêm nhiệm vụ' : current ? storyTitle(current, mods.nativeEdits) : editingNpc?.quest?.title || editingNpc?.name || '';
+  const questInstructions = (entry: StoryEntry) => entry.instructions.map((text, index) => storyText(String(
+    mods.nativeEdits?.[entry.journal]?.['0:' + entry.instructionRow + ':' + index] ?? text))).filter(Boolean);
+  const terms = (entry: StoryEntry) => [storyTitle(entry, mods.nativeEdits), ...questInstructions(entry),
+    ...[...entry.starts, ...entry.next].map(({ location }) => location.room.name)];
+  const entries = [...tree.chapters.flatMap(({ nodes }) => nodes.flatMap(({ entry, branches }) => [
+    { key: 'main-' + entry.id, label: storyTitle(entry, mods.nativeEdits), terms: terms(entry) },
+    ...flattenStoryBranches(branches).map(branchEntry),
+  ])), ...flattenStoryBranches(tree.independent).map(branchEntry)];
+  function branchEntry(branch: typeof branches[number]) {
+    const label = branchTitle(branch, mods.nativeEdits);
+    const locationNames = branch.kind === 'custom' ? [...story!.rooms.values()]
+      .filter(({ room }) => room.mapId === branch.npc.mapId || room.mapId === branch.npc.quest?.targetMapId)
+      .map(({ room }) => room.name) : [];
+    return { key: branch.key, label, terms: branch.kind === 'side' ? terms(branch.entry) : [label, branch.npc.name, ...locationNames] };
+  }
+  const results = query ? entries.filter((entry) => entry.terms.some((text) => text.toLocaleLowerCase('vi').includes(query))) : [];
+  const matches = new Set(results.map(({ key }) => key));
+  function toggleChapter(id: number) {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  const jumpTo = (key: string) => {
+    pendingJump.current = key;
+    const chapter = tree.chapters.find(({ nodes }) =>
+      nodes.some(({ entry, branches }) => 'main-' + entry.id === key || flattenStoryBranches(branches).some((branch) => branch.key === key)));
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (chapter) next.delete(chapter.id);
+      return next;
+    });
+    setSelected(key);
+  };
+  const close = () => {
+    if (dialogRef.current?.open) dialogRef.current.close();
+    setSelected('');
   };
   const saveFile: SaveFile = (path, edits) => {
     const next = { ...mods.nativeEdits };
@@ -84,69 +170,75 @@ export function StoryTimeline({ kind, mods, onSave, onOpenMap }: Props) {
     else delete next[path];
     return onSave({ ...mods, nativeEdits: Object.keys(next).length ? next : undefined });
   };
-  const instructions = current?.instructions.map((text, index) => storyText(String(
-    mods.nativeEdits?.[current.journal]?.['0:' + current.instructionRow + ':' + index] ?? text))).filter(Boolean);
-  const move = (id: number) => { setSearch(''); select(id); };
-  const selectMilestone = (id: number) => {
-    select(id);
-    if (window.matchMedia('(max-width: 740px)').matches) detailRef.current?.scrollIntoView({ block: 'start' });
-  };
+  const instructions = current ? questInstructions(current) : [];
 
   return <div className="story-workspace">
-    {kind === 'main' && <nav className="story-chapters" aria-label="Chặng cốt truyện">
-      {storyChapters.map(({ name, from }, index) => <button key={name} type="button" className="story-chapter"
-        aria-pressed={!query && index === chapter} onClick={() => move(from)}><Route size={16} aria-hidden="true" /> {name}</button>)}
-    </nav>}
-    <div className="story-layout">
-      <aside className="panel studio-card story-sidebar">
-        <h2>{kind === 'main' ? 'Các mốc chính' : 'Nhiệm vụ bảng tin'}</h2>
+    <section className="panel story-controls" aria-label="Điều hướng sơ đồ">
+      <form className="story-search" onSubmit={(event) => { event.preventDefault(); if (results[0]) jumpTo(results[0].key); }}>
         <label className="search-field"><Search size={17} aria-hidden="true" />
-          <input type="search" aria-label="Tìm mốc hoặc bản đồ" placeholder="Tìm mốc hoặc bản đồ" value={search}
+          <input type="search" aria-label="Tìm mốc hoặc nhiệm vụ" placeholder="Tìm mốc, nhiệm vụ, bản đồ" value={search}
             onChange={(event) => setSearch(event.target.value)} />
         </label>
-        {query && <p className="muted">{visible.length} kết quả trong {kind === 'main' ? 'tuyến chính' : 'nhiệm vụ phụ'}</p>}
-        <ol className="story-milestones">
-          {visible.map((entry) => <li key={entry.id}><button type="button" aria-current={entry.id === current?.id ? 'step' : undefined}
-            onClick={() => selectMilestone(entry.id)}><span className="story-marker">{entry.id + 1}</span>
-            <span><strong>{storyTitle(entry, mods.nativeEdits)}</strong>
-              <small>{entry.starts[0]?.location.room.name ?? 'Nhật ký JAR'}</small></span>
-          </button></li>)}
-        </ol>
-        {!visible.length && <p className="muted">Không tìm thấy mốc.</p>}
-      </aside>
-      <section className="panel studio-card story-detail" ref={detailRef} aria-label="Chi tiết mốc">
-        {current ? <>
-          <div className="story-heading">
-            <div><p className="muted">{kind === 'main' ? 'Tuyến chính' : 'Nhiệm vụ bảng tin'} · {current.id + 1}/{entries.length}</p>
-              <h2>{storyTitle(current, mods.nativeEdits)}</h2></div>
-            {kind === 'main' && <div className="story-step-buttons">
-              <button type="button" className="btn btn-secondary" aria-label="Mốc trước" title="Mốc trước"
-                disabled={current.id === 0} onClick={() => move(current.id - 1)}><ArrowLeft size={17} /></button>
-              <button type="button" className="btn btn-secondary" aria-label="Mốc tiếp theo" title="Mốc tiếp theo"
-                disabled={current.id === entries.length - 1} onClick={() => move(current.id + 1)}><ArrowRight size={17} /></button>
-            </div>}
-          </div>
+      </form>
+      <select aria-label="Đến chặng" value="" onChange={(event) => {
+        const id = Number(event.target.value);
+        if (!event.target.value) return;
+        const graph = graphRef.current;
+        const target = graph?.querySelector<HTMLElement>('[data-story-chapter="' + id + '"]');
+        if (graph && target) graph.scrollTop += target.getBoundingClientRect().top - graph.getBoundingClientRect().top - 10;
+      }}>
+        <option value="">Đến chặng</option>
+        {tree.chapters.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+      <button type="button" className="btn btn-secondary"
+        onClick={() => setCollapsed(collapsed.size === tree.chapters.length ? new Set() : new Set(tree.chapters.map(({ id }) => id)))}>
+        <PanelTop size={16} aria-hidden="true" /> {collapsed.size === tree.chapters.length ? 'Mở các chặng' : 'Thu các chặng'}
+      </button>
+      <button type="button" className="btn btn-primary" onClick={() => {
+        setStartMap(editingNpc?.mapId ?? current?.starts[0]?.location.room.mapId);
+        setSelected('new');
+      }}><Plus size={17} aria-hidden="true" /> Thêm nhiệm vụ</button>
+      {query && (results.length > 0
+        ? <select className="story-search-results" aria-label="Kết quả tìm kiếm" value="" onChange={(event) => {
+          if (event.target.value) jumpTo(event.target.value);
+        }}><option value="">{results.length} kết quả</option>
+          {results.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        : <small className="story-search-results" role="status">Không tìm thấy mốc hoặc nhiệm vụ.</small>)}
+    </section>
+    <div className={'story-diagram-layout' + (inspectorOpen ? ' has-inspector' : '')}>
+      <div className="panel story-tree-scroll" ref={graphRef} tabIndex={0} role="region" aria-label="Sơ đồ có thể cuộn">
+        <StoryTreeDiagram tree={tree} edits={mods.nativeEdits} matches={matches} selected={selected}
+          collapsed={collapsed} onToggle={toggleChapter} onSelect={(key) => {
+            if (!inspectorOpen && window.matchMedia('(min-width: 961px)').matches) pendingJump.current = key;
+            setSelected(key);
+          }} />
+      </div>
+      {inspectorOpen && <StoryInspector title={title} dialogRef={dialogRef} onClose={close}>
+        {current ? <div className="story-inspector-content" key={selected}>
+          <p className="muted">{currentBranch?.kind === 'side' ? 'Nhiệm vụ bảng tin' : 'Tuyến chính · Mốc ' + (current.id + 1)}</p>
           <div className="story-objective">
             <h3><Flag size={17} aria-hidden="true" /> Cần làm gì</h3>
-            {instructions?.length ? instructions.map((text, index) => <p key={index}>{text}</p>)
+            {instructions.length ? instructions.map((text, index) => <p key={index}>{text}</p>)
               : <p className="muted">Nhật ký chưa có hướng dẫn.</p>}
           </div>
-          <details className="story-expander" key={kind + ':' + current.id}>
+          <details className="story-expander">
             <summary><MessageSquare size={16} aria-hidden="true" /> Sửa tên và hướng dẫn nhiệm vụ</summary>
             <JournalEditor entry={current} mods={mods} onSave={saveFile} />
           </details>
-          <div className={'story-route' + (current.starts.length === 1 && current.next.length === 1 ? ' story-route-pair' : '')}
-            key={'route:' + kind + ':' + current.id}>
+          <div className="story-route">
             {current.starts.map((reference) => <StoryEventCard key={'start:' + reference.location.key + ':' + reference.event.id}
-              reference={reference} label={kind === 'main' ? 'Bắt đầu mốc' : 'Nơi nhận nhiệm vụ'}
+              reference={reference} label={currentBranch?.kind === 'side' ? 'Nơi nhận nhiệm vụ' : 'Bắt đầu mốc'}
               story={story} mods={mods} onSave={saveFile} onOpenMap={onOpenMap} />)}
             {current.starts.length > 0 && current.next.length > 0 && <ArrowDown className="story-route-arrow" size={19} aria-hidden="true" />}
             {current.next.map((reference) => <StoryEventCard key={'next:' + reference.location.key + ':' + reference.event.id}
-              reference={reference} label={kind === 'main' ? 'Nơi mở mốc tiếp theo' : 'Nơi trả nhiệm vụ'}
+              reference={reference} label={currentBranch?.kind === 'side' ? 'Nơi trả nhiệm vụ' : 'Nơi mở mốc tiếp theo'}
               story={story} mods={mods} onSave={saveFile} onOpenMap={onOpenMap} />)}
           </div>
-        </> : <p className="muted">Chọn một mốc để xem yêu cầu và bản đồ.</p>}
-      </section>
+        </div> : <StoryQuestEditor key={selected} gameDb={gameDb} mods={mods} story={story} npc={editingNpc}
+          initialMap={startMap} onSave={onSave} onTestNpc={async (npc, images) => { await onTestNpc(npc, images); close(); }}
+          onCreated={(id) => { pendingJump.current = 'custom-' + id; setSelected('custom-' + id); setCollapsed(new Set()); }} />}
+      </StoryInspector>}
     </div>
   </div>;
 }

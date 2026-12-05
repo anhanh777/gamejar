@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { BookOpen, Database, Flag, MessageSquare, Route, Search } from 'lucide-react';
+import { Database, GitBranch, MessageSquare, Search } from 'lucide-react';
 import { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { OriginalDataBrowser } from './OriginalDataBrowser';
-import { StoryQuestEditor } from './StoryQuestEditor';
 import { StoryTimeline } from './StoryTimeline';
 import type { StudioImages } from '../services/studioArtwork';
 
@@ -15,7 +14,7 @@ interface ScriptEditorProps {
 }
 
 export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc, onOpenMap }: ScriptEditorProps) {
-  const [view, setView] = useState<'main' | 'side' | 'custom' | 'dialog' | 'original'>('main');
+  const [view, setView] = useState<'tree' | 'dialog' | 'original'>('tree');
   const [search, setSearch] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const query = search.trim().toLocaleLowerCase('vi');
@@ -26,14 +25,11 @@ export function ScriptEditor({ gameDb, mods, onUpdateMods, onTestNpc, onOpenMap 
 
   return <div className="script-editor">
     <nav className="mode-switch sheet-tabs story-tabs" aria-label="Nội dung cốt truyện">
-      <button type="button" className="mode-button" aria-pressed={view === 'main'} onClick={() => setView('main')}><Route size={16} /> Lộ trình chính</button>
-      <button type="button" className="mode-button" aria-pressed={view === 'side'} onClick={() => setView('side')}><BookOpen size={16} /> Nhiệm vụ phụ</button>
-      <button type="button" className="mode-button" aria-pressed={view === 'custom'} onClick={() => setView('custom')}><Flag size={16} /> Nhiệm vụ tự tạo</button>
+      <button type="button" className="mode-button" aria-pressed={view === 'tree'} onClick={() => setView('tree')}><GitBranch size={16} /> Sơ đồ cốt truyện</button>
       <button type="button" className="mode-button" aria-pressed={view === 'dialog'} onClick={() => { setView('dialog'); setSearch(''); }}><MessageSquare size={16} /> Kho hội thoại</button>
       <button type="button" className="mode-button" aria-pressed={view === 'original'} onClick={() => setView('original')}><Database size={16} /> Dữ liệu gốc</button>
     </nav>
-    {(view === 'main' || view === 'side') && <StoryTimeline key={view} kind={view} mods={mods} onSave={onUpdateMods} onOpenMap={onOpenMap} />}
-    {view === 'custom' && <StoryQuestEditor gameDb={gameDb} mods={mods} onSave={onUpdateMods} onTestNpc={onTestNpc} />}
+    {view === 'tree' && <StoryTimeline gameDb={gameDb} mods={mods} onSave={onUpdateMods} onOpenMap={onOpenMap} onTestNpc={onTestNpc} />}
     {view === 'original' && <OriginalDataBrowser edits={mods.nativeEdits} />}
     {view === 'dialog' && <div className="editor-layout">
       <aside className="studio-card panel editor-browser">

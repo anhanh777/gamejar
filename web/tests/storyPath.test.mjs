@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { eventNpc, readStoryPath, sceneEventDialogue, storyChapters, storyText, storyTitle } from '../src/services/storyPath.ts';
+import { buildStoryTree, eventNpc, flattenStoryBranches, readStoryPath, sceneEventDialogue, storyChapters, storyText, storyTitle } from '../src/services/storyPath.ts';
 
 const folder = new URL('../public/assets/original/', import.meta.url);
 const index = JSON.parse(readFileSync(new URL('index.json', folder), 'utf8'));
@@ -43,4 +43,40 @@ test('board quests resolve giver and return events from the native quest table',
   const writable = sceneEventDialogue(event);
   assert.ok(writable.length);
   assert.ok(writable.every((id) => !event.event.commands.some(({ opcode, textIds }) => opcode !== 4 && textIds.includes(id))));
+});
+
+test('the complete tree shows each quest once and attaches confirmed relationships', () => {
+  const npcs = [{ id: 'thuy-moc', mapId: 2 }, { id: 'shared-map', mapId: 4 }];
+  const { chapters, independent } = buildStoryTree(story, npcs);
+  const nodes = chapters.flatMap(({ nodes }) => nodes);
+  assert.deepEqual(nodes.map(({ entry }) => entry.id), story.main.map(({ id }) => id));
+  assert.ok(nodes[0].branches.some(({ key, relation }) => key === 'custom-thuy-moc' && relation === 'location'));
+  assert.ok(independent.some(({ key, relation }) => key === 'custom-shared-map' && relation === 'independent'));
+  const branches = flattenStoryBranches([...nodes.flatMap((node) => node.branches), ...independent]);
+  assert.equal(new Set(branches.map(({ key }) => key)).size, branches.length);
+  assert.equal(branches.filter(({ kind }) => kind === 'side').length, story.side.length);
+  assert.ok(nodes.some(({ branches }) => branches.some(({ relation }) => relation === 'prerequisite')));
+  assert.ok(branches.some(({ children }) => children.length > 0));
+  for (const branch of branches) {
+    if (branch.kind !== 'side') continue;
+    for (const child of branch.children) {
+      assert.equal(child.kind, 'side');
+      assert.equal(child.relation, 'prerequisite');
+      const [scene, room, event] = child.entry.starts[0].event.commands[0].args.slice(5, 8);
+      assert.ok([...branch.entry.starts, ...branch.entry.next].some((ref) =>
+        ref.location.scene === scene && ref.location.room.id === room && ref.event.id === event));
+    }
+  }
+  for (const { entry, branches } of nodes) {
+    for (const branch of branches) {
+      if (branch.kind !== 'side') continue;
+      const start = branch.entry.starts[0];
+      if (branch.relation === 'prerequisite') {
+        const [scene, room, event] = start.event.commands[0].args.slice(5, 8);
+        assert.ok(entry.starts.some((ref) => ref.location.scene === scene && ref.location.room.id === room && ref.event.id === event));
+      } else {
+        assert.ok(entry.starts.some(({ location }) => location.key === start.location.key));
+      }
+    }
+  }
 });

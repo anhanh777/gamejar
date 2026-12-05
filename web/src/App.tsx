@@ -28,7 +28,7 @@ const WORKSPACE_TABS = [
   { id: 'skills', label: 'Kho Kỹ năng', icon: BookOpen },
   { id: 'mod', label: 'Mod', icon: SlidersHorizontal },
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
-  { id: 'scripts', label: 'Cốt truyện', title: 'Lộ trình cốt truyện', icon: MessageSquare },
+  { id: 'scripts', label: 'Cốt truyện', title: 'Cây cốt truyện', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
   { id: 'native', label: 'Dữ liệu JAR', icon: FileStack },
   { id: 'data', label: 'Nhập & Xuất', title: 'Gói mod', icon: Database },

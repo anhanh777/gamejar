@@ -1,5 +1,6 @@
 import { isNativeScene, type NativeEdits } from './nativeEdits.ts';
 import { loadOriginalData, readOriginalScene, readOriginalTable, sceneDialogueIds } from './originalData.ts';
+import type { CustomNpc } from '../types/game.ts';
 
 export const mainJournalPath = 'data/script/mTask.mid';
 export const sideJournalPath = 'data/script/bTask.mid';
@@ -79,6 +80,87 @@ export function readStoryPath(source: StorySource) {
 
 export const loadStoryPath = async () => readStoryPath(await loadOriginalData());
 export type StoryPath = ReturnType<typeof readStoryPath>;
+
+export type StoryBranch = {
+  key: string;
+  relation: 'prerequisite' | 'location' | 'independent';
+  children: StoryBranch[];
+} & ({ kind: 'side'; entry: StoryEntry } | { kind: 'custom'; npc: CustomNpc });
+
+export function flattenStoryBranches(branches: StoryBranch[]): StoryBranch[] {
+  return branches.flatMap((branch) => [branch, ...flattenStoryBranches(branch.children)]);
+}
+
+export function buildStoryTree(story: StoryPath, npcs: CustomNpc[]) {
+  const milestoneByEvent = new Map<string, number>();
+  const milestoneByRoom = new Map<string, number>();
+  const roomsByMap = new Map<number, StoryRoom[]>();
+  for (const location of story.rooms.values()) {
+    const mapId = location.room.mapId;
+    roomsByMap.set(mapId, [...roomsByMap.get(mapId) ?? [], location]);
+  }
+  for (const entry of story.main) {
+    for (const { location, event } of entry.starts) {
+      const eventKey = location.key + ':' + event.id;
+      if (!milestoneByEvent.has(eventKey)) milestoneByEvent.set(eventKey, entry.id);
+      if (!milestoneByRoom.has(location.key)) milestoneByRoom.set(location.key, entry.id);
+    }
+  }
+  const branches = new Map<number, StoryBranch[]>();
+  const independent: StoryBranch[] = [];
+  const append = (parent: number | undefined, branch: StoryBranch) => {
+    if (parent === undefined) independent.push(branch);
+    else branches.set(parent, [...branches.get(parent) ?? [], branch]);
+  };
+  const sideByEvent = new Map<string, number>();
+  const sideBranches = new Map<number, StoryBranch>();
+  const sideParent = new Map<number, number>();
+  for (const entry of story.side) {
+    sideBranches.set(entry.id, { kind: 'side', key: 'side-' + entry.id, entry, relation: 'independent', children: [] });
+    for (const { location, event } of entry.next) sideByEvent.set(location.key + ':' + event.id, entry.id);
+  }
+  for (const entry of story.side) {
+    for (const { location, event } of entry.starts) {
+      const key = location.key + ':' + event.id;
+      if (!sideByEvent.has(key)) sideByEvent.set(key, entry.id);
+    }
+  }
+  for (const entry of story.side) {
+    const start = entry.starts[0];
+    const trigger = start?.event.commands[0];
+    const triggerKey = trigger && (trigger.opcode === 43 || trigger.opcode === 44) && trigger.args[7] >= 0
+      ? trigger.args.slice(5, 8).join(':') : '';
+    const prerequisite = milestoneByEvent.get(triggerKey);
+    const predecessor = sideByEvent.get(triggerKey);
+    const branch = sideBranches.get(entry.id)!;
+    if (prerequisite === undefined && predecessor !== undefined) {
+      let ancestor: number | undefined = predecessor;
+      while (ancestor !== undefined && ancestor !== entry.id) ancestor = sideParent.get(ancestor);
+      const parentBranch = sideBranches.get(predecessor);
+      if (ancestor === undefined && parentBranch) {
+        sideParent.set(entry.id, predecessor);
+        branch.relation = 'prerequisite';
+        parentBranch.children.push(branch);
+        continue;
+      }
+    }
+    const sameRoom = start && milestoneByRoom.get(start.location.key);
+    const parent = prerequisite ?? sameRoom;
+    branch.relation = prerequisite !== undefined ? 'prerequisite' : sameRoom !== undefined ? 'location' : 'independent';
+    append(parent, branch);
+  }
+  for (const npc of npcs) {
+    const locations = roomsByMap.get(npc.mapId);
+    const parent = locations?.length === 1 ? milestoneByRoom.get(locations[0].key) : undefined;
+    append(parent, { kind: 'custom', key: 'custom-' + npc.id, npc,
+      relation: parent === undefined ? 'independent' : 'location', children: [] });
+  }
+  const chapters = storyChapters.map(({ name, from, to }) => ({
+    name, id: from,
+    nodes: story.main.filter(({ id }) => id >= from && id <= to).map((entry) => ({ entry, branches: branches.get(entry.id) ?? [] })),
+  }));
+  return { chapters, independent };
+}
 
 export const storyText = (text: string) => text.replace(/#\d/g, '').trim();
 
