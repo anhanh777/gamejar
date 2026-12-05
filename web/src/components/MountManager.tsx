@@ -3,12 +3,10 @@ import { RotateCcw, Save } from 'lucide-react';
 import type { StudioModState } from '../types/game';
 import { loadOriginalData, readOriginalScene, readOriginalTable } from '../services/originalData';
 import { isNativeScene } from '../services/nativeEdits';
-import { originalMounts } from '../services/mountProfiles';
+import { mountRoomOffsets, originalMounts } from '../services/mountProfiles';
 import { MountProfiles } from './MountProfiles';
 
 const ridePath = 'data/script/petRide.mid';
-// game.k.U reads petRide using l[scene] + room. Only scenes covered by l have room labels here.
-const roomOffsets = [0, 2, 9, 17, 25, 38, 45, 47, 60, 67, 75, 90];
 
 async function loadMountData() {
   const source = await loadOriginalData();
@@ -16,7 +14,7 @@ async function loadMountData() {
   if (!table) throw new Error('Không đọc được bảng thú cưỡi.');
   const rooms = source.files.filter(({ path }) => isNativeScene(path)).flatMap(({ path }) => {
     const scene = Number(path.slice('data/event/scene_'.length, -4));
-    const offset = roomOffsets[scene];
+    const offset = mountRoomOffsets[scene];
     if (offset === undefined) return [];
     return readOriginalScene(source.read(path)).flatMap((room) => {
       const row = offset + room.id;

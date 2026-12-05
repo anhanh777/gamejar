@@ -3,9 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readOriginalTable } from '../web/src/services/originalData.ts';
+import { readOriginalScene, readOriginalTable } from '../web/src/services/originalData.ts';
 import { MAX_CUSTOM_JAR_MOUNTS, MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS,
-  mountFrameIds, mountSequence, originalMounts } from '../web/src/services/mountProfiles.ts';
+  mountFrameIds, mountRoomKey, mountRoomOffsets, mountSequence, originalMounts } from '../web/src/services/mountProfiles.ts';
 
 const spriteTablePath = 'data/script/sprite.mid';
 const columns = 4;
@@ -42,6 +42,35 @@ export function addMountArtwork(mods, read, encodeDb, patches, temporary) {
   const custom = (mods.mountProfiles ?? []).filter((profile) => profile.acquisition);
   if (custom.length > MAX_CUSTOM_JAR_MOUNTS) throw new Error('Gói JAR có quá nhiều thú cưỡi tự tạo.');
   if (!groups.length && !custom.length) return false;
+  if (custom.some((profile) => profile.rideRooms !== undefined)) {
+    const ridePath = 'data/script/petRide.mid';
+    const [permissions] = readOriginalTable(ridePath, Uint8Array.from(read(ridePath)).buffer);
+    const scenes = new Set(custom.flatMap(({ rideRooms }) => (rideRooms ?? []).map(({ scene }) => scene)));
+    const roomKeys = new Set();
+    for (const scene of scenes) {
+      let source;
+      try {
+        source = read('data/event/scene_' + scene + '.mid');
+      } catch (error) {
+        if (error.code === 'ENOENT') throw new Error('JAR gốc không có cảnh #' + scene + ' cho quyền cưỡi.');
+        throw error;
+      }
+      for (const { id } of readOriginalScene(Uint8Array.from(source).buffer)) {
+        if (permissions[mountRoomOffsets[scene] + id] !== undefined) roomKeys.add(mountRoomKey({ scene, room: id }));
+      }
+    }
+    const rules = custom.map(({ name, rideRooms }) => {
+      if (!rideRooms) return [-1];
+      return rideRooms.map((entry) => {
+        const key = mountRoomKey(entry);
+        if (!roomKeys.has(key)) throw new Error('Phòng JAR không tồn tại cho thú cưỡi ' + name + ': ' + entry.scene + '/' + entry.room);
+        return key;
+      });
+    });
+    patches.set('data/studio/mount-rooms.mid', Buffer.concat([
+      Buffer.from([rules.length]), ...rules.map((keys) => shorts([keys.length, ...keys])),
+    ]));
+  }
   const authored = custom.map((profile, index) => {
     const frameIds = [...new Set(mountFrameIds(profile.animations))];
     if (!frameIds.length) throw new Error('Thú cưỡi ' + profile.name + ' cần ít nhất một bộ khung chuyển động.');

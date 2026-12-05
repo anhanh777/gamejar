@@ -77,7 +77,12 @@ public final class PatchStudioMounts implements Opcodes {
         allowed.instructions.add(new FieldInsnNode(GETFIELD, "game/g", "Q", "[B"));
         allowed.instructions.add(new VarInsnNode(ILOAD, 1));
         allowed.instructions.add(story());
-        allowed.instructions.add(helper("canRide", "([BII)Z"));
+        allowed.instructions.add(new MethodInsnNode(INVOKESTATIC, "game/k", "a", "()Lgame/k;", false));
+        allowed.instructions.add(new InsnNode(DUP));
+        allowed.instructions.add(new FieldInsnNode(GETFIELD, "game/k", "f", "I"));
+        allowed.instructions.add(new InsnNode(SWAP));
+        allowed.instructions.add(new FieldInsnNode(GETFIELD, "game/k", "g", "I"));
+        allowed.instructions.add(helper("canRide", "([BIIII)Z"));
         allowed.instructions.add(new InsnNode(IRETURN));
         MethodNode mount = method(model, "h", "(I)V");
         for (AbstractInsnNode node : mount.instructions.toArray()) {

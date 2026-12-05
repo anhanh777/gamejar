@@ -7,14 +7,15 @@ import java.io.InputStream;
 
 public final class StudioMounts {
     private static final int STOCK = 4;
-    private static final short[][] data = load();
+    private static final short[][] data = load("/data/studio/mounts.mid");
+    private static final short[][] roomRules = load("/data/studio/mount-rooms.mid");
     private static int page;
     private static boolean reopen;
 
     private StudioMounts() {}
 
-    private static short[][] load() {
-        InputStream resource = new StudioMounts().getClass().getResourceAsStream("/data/studio/mounts.mid");
+    private static short[][] load(String path) {
+        InputStream resource = new StudioMounts().getClass().getResourceAsStream(path);
         if (resource == null) return new short[0][];
         DataInputStream input = new DataInputStream(resource);
         try {
@@ -62,11 +63,19 @@ public final class StudioMounts {
         return slot < STOCK ? slot : 0;
     }
 
-    public static boolean canRide(byte[] rules, int slot, int milestone) {
+    public static boolean canRide(byte[] rules, int slot, int milestone, int scene, int room) {
         if (slot < 0) return false;
         if (slot < STOCK) return rules[slot] != 1;
         int index = slot - STOCK;
-        return rules[0] != 1 && index < data.length && milestone >= data[index][2];
+        if (index >= data.length || milestone < data[index][2]) return false;
+        if (index >= roomRules.length) return rules[0] != 1;
+        short[] allowed = roomRules[index];
+        if (allowed.length == 1 && allowed[0] == -1) return rules[0] != 1;
+        int key = (scene << 8) | room;
+        for (int position = 0; position < allowed.length; position++) {
+            if (allowed[position] == key) return true;
+        }
+        return false;
     }
 
     public static int sprite(int slot) {

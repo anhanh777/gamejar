@@ -12,6 +12,23 @@ export type MountDirection = typeof MOUNT_DIRECTIONS[number];
 export type MountSequence = { frames: string[]; frameMs: number };
 export type MountAnimations = Partial<Record<MountAction, Partial<Record<MountDirection, MountSequence>>>>;
 export type MountAcquisition = { mode: 'start' } | { mode: 'story'; milestone: number };
+export type MountRoom = { scene: number; room: number };
+// game.k.U indexes petRide.mid with the scene's starting row plus its room number.
+export const mountRoomOffsets = [0, 2, 9, 17, 25, 38, 45, 47, 60, 67, 75, 90] as const;
+export const mountRoomKey = ({ scene, room }: MountRoom) => (scene << 8) | room;
+
+function isMountRoomList(value: unknown): value is MountRoom[] {
+  if (!Array.isArray(value)) return false;
+  const seen = new Set<number>();
+  return value.every((entry) => {
+    if (!entry || !Number.isInteger(entry.scene) || entry.scene < 0 || entry.scene >= mountRoomOffsets.length ||
+        !Number.isInteger(entry.room) || entry.room < 0 || entry.room > 255) return false;
+    const key = mountRoomKey(entry);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export const mountFrameIds = (animation?: MountAnimations) => MOUNT_POSES.flatMap((pose) =>
   MOUNT_DIRECTIONS.flatMap((direction) => animation?.[pose]?.[direction]?.frames ?? []));
@@ -64,6 +81,7 @@ export function isMountProfiles(value: unknown): value is MountProfile[] {
       (profile.assetId !== undefined && (typeof profile.assetId !== 'string' || !profile.assetId)) ||
       (profile.animations !== undefined && !isMountAnimations(profile.animations)) ||
       (profile.acquisition !== undefined && (!profile.id.startsWith('mount-') || !isMountAcquisition(profile.acquisition))) ||
+      (profile.rideRooms !== undefined && (!profile.id.startsWith('mount-') || !isMountRoomList(profile.rideRooms))) ||
       (profile.hidden !== undefined && (typeof profile.hidden !== 'boolean' || !profile.id.startsWith('jar-')))) return false;
     ids.add(profile.id);
     return true;
