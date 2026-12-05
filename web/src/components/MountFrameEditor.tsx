@@ -1,25 +1,33 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers, Upload, X } from 'lucide-react';
 import type { MountProfile } from '../types/game';
 import { MOUNT_DIRECTIONS, MOUNT_MAX_FRAMES, MOUNT_MAX_TICKS, MOUNT_POSES, MOUNT_TICK_MS,
-  type MountAction, type MountDirection, type MountSequence } from '../services/mountProfiles';
+  type MountAction, type MountComposition, type MountDirection, type MountSequence } from '../services/mountProfiles';
 import { imageSource, type StudioImages } from '../services/studioArtwork';
 import { MountRideFrame } from './MountAnimationPreview';
+import { MountFrameComposer } from './MountFrameComposer';
+import type { ArtworkChoice } from './ArtworkPicker';
 
 const actionLabels = { idle: 'Đứng', move: 'Di chuyển' };
 const directionLabels = { down: 'Xuống', right: 'Phải', up: 'Lên' };
 const emptyFrames: string[] = [];
 
-export function MountFrameEditor({ profile, images, pending, onUpload, onChange }: {
+export function MountFrameEditor({ profile, images, pending, onUpload, onChange, onCompositionChange, onCompositionPick,
+  onCompositionPending, onCompose }: {
   profile: MountProfile;
   images: StudioImages;
   pending: boolean;
   onUpload: (action: MountAction, direction: MountDirection, files: File[]) => void;
   onChange: (action: MountAction, direction: MountDirection, sequence?: MountSequence) => void;
+  onCompositionChange: (direction: MountDirection, settings: MountComposition) => void;
+  onCompositionPick: (direction: MountDirection, settings: MountComposition, choice: ArtworkChoice) => void;
+  onCompositionPending: (pending: boolean) => void;
+  onCompose: (direction: MountDirection, frames: Record<MountAction, string[]>) => void;
 }) {
   const [action, setAction] = useState<MountAction>('idle');
   const [direction, setDirection] = useState<MountDirection>('down');
   const [flip, setFlip] = useState(false);
+  const [composing, setComposing] = useState(false);
   const sequence = profile.animations?.[action]?.[direction];
   const frames = sequence?.frames ?? emptyFrames;
   const frameMs = sequence?.frameMs ?? MOUNT_TICK_MS * 2;
@@ -37,7 +45,7 @@ export function MountFrameEditor({ profile, images, pending, onUpload, onChange 
 
   return <section className="pet-frame-editor" aria-label="Chuyển động khi cưỡi">
     <h3>Chuyển động khi cưỡi</h3>
-    <p className="muted">Tải PNG/WebP có cả nhân vật và thú cưỡi trên nền trong suốt. Dùng cùng kích thước khung và giữ điểm chạm đất cố định. Hướng Trái tự lật từ hướng Phải.</p>
+    <p className="muted">Ghép nhân vật gốc lên ảnh thú hoặc tải khung PNG/WebP đã ghép. Hướng Trái tự lật từ hướng Phải.</p>
     <div className="manager-filters">
       <label className="settings-field">Hành động<select value={action} disabled={pending}
         onChange={(event) => setAction(event.target.value as MountAction)}>
@@ -54,6 +62,8 @@ export function MountFrameEditor({ profile, images, pending, onUpload, onChange 
         onClick={() => setFlip(!flip)}>{flip ? 'Xem hướng Phải' : 'Xem hướng Trái'}</button>}
     </div>
     <div className="sheet-actions">
+      <button type="button" className="btn btn-secondary" aria-expanded={composing} disabled={pending}
+        onClick={() => setComposing(!composing)}><Layers size={16} /> {composing ? 'Đóng bộ ghép' : 'Ghép nhân vật lên thú'}</button>
       <label className="btn btn-primary file-button"><Upload size={16} /> Tải khung hình
         <input type="file" multiple accept="image/png,image/webp" aria-label="Tải khung hình thú cưỡi"
           disabled={pending || frames.length >= MOUNT_MAX_FRAMES} onChange={(event) => {
@@ -64,6 +74,11 @@ export function MountFrameEditor({ profile, images, pending, onUpload, onChange 
       </label>
       <small>{frames.length}/{MOUNT_MAX_FRAMES} khung</small>
     </div>
+    {composing && <MountFrameComposer profile={profile} images={images} direction={direction} action={action}
+      flip={direction === 'right' && flip} frameMs={frameMs} pending={pending}
+      onChange={(settings) => onCompositionChange(direction, settings)}
+      onPick={(settings, choice) => onCompositionPick(direction, settings, choice)}
+      onPending={onCompositionPending} onUse={(result) => onCompose(direction, result)} />}
     {!!frames.length && <>
       <label className="pet-frame-speed">Thời gian mỗi khung · {frameMs} ms
         <input type="range" min={MOUNT_TICK_MS} max={MOUNT_TICK_MS * MOUNT_MAX_TICKS}

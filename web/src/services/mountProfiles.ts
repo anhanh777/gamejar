@@ -13,6 +13,17 @@ export type MountSequence = { frames: string[]; frameMs: number };
 export type MountAnimations = Partial<Record<MountAction, Partial<Record<MountDirection, MountSequence>>>>;
 export type MountAcquisition = { mode: 'start' } | { mode: 'story'; milestone: number };
 export type MountRoom = { scene: number; room: number };
+export type MountArtSource = { assetId: string } | { spriteId: number };
+export type MountComposition = {
+  rider: number;
+  source?: MountArtSource;
+  seatX: number;
+  seatY: number;
+  mountSize: number;
+};
+export type MountCompositions = Partial<Record<MountDirection, MountComposition>>;
+export const MOUNT_SEAT = { minX: 12, maxX: 68, minY: 30, maxY: 76, minSize: 24, maxSize: 76 };
+export const defaultMountComposition: MountComposition = { rider: 1, seatX: 40, seatY: 52, mountSize: 56 };
 // game.k.U indexes petRide.mid with the scene's starting row plus its room number.
 export const mountRoomOffsets = [0, 2, 9, 17, 25, 38, 45, 47, 60, 67, 75, 90] as const;
 export const mountRoomKey = ({ scene, room }: MountRoom) => (scene << 8) | room;
@@ -32,6 +43,26 @@ function isMountRoomList(value: unknown): value is MountRoom[] {
 
 export const mountFrameIds = (animation?: MountAnimations) => MOUNT_POSES.flatMap((pose) =>
   MOUNT_DIRECTIONS.flatMap((direction) => animation?.[pose]?.[direction]?.frames ?? []));
+
+export function mountSourceIds(compositions?: MountCompositions) {
+  return Object.values(compositions ?? {}).flatMap(({ source }) => source && 'assetId' in source ? [source.assetId] : []);
+}
+
+function validCompositions(value: unknown): value is MountCompositions {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const inRange = (number: unknown, min: number, max: number) =>
+    typeof number === 'number' && Number.isInteger(number) && number >= min && number <= max;
+  return Object.entries(value).every(([direction, item]) => {
+    if (!MOUNT_DIRECTIONS.some((key) => key === direction) || !item || typeof item !== 'object') return false;
+    const { rider, seatX, seatY, mountSize, source } = item as Partial<MountComposition>;
+    if (!inRange(rider, 1, 4) || !inRange(seatX, MOUNT_SEAT.minX, MOUNT_SEAT.maxX) ||
+        !inRange(seatY, MOUNT_SEAT.minY, MOUNT_SEAT.maxY) || !inRange(mountSize, MOUNT_SEAT.minSize, MOUNT_SEAT.maxSize)) return false;
+    if (source === undefined) return true;
+    if (!source || typeof source !== 'object') return false;
+    return 'assetId' in source ? typeof source.assetId === 'string' && source.assetId.length > 0
+      : inRange(source.spriteId, 0, 32767);
+  });
+}
 
 export function mountSequence(profile: MountProfile, action: MountAction, direction: MountDirection) {
   const choices = profile.animations?.[action];
@@ -80,6 +111,7 @@ export function isMountProfiles(value: unknown): value is MountProfile[] {
       (profile.spriteId !== undefined && (!Number.isInteger(profile.spriteId) || profile.spriteId < 0 || profile.spriteId > 32767)) ||
       (profile.assetId !== undefined && (typeof profile.assetId !== 'string' || !profile.assetId)) ||
       (profile.animations !== undefined && !isMountAnimations(profile.animations)) ||
+      (profile.compositions !== undefined && !validCompositions(profile.compositions)) ||
       (profile.acquisition !== undefined && (!profile.id.startsWith('mount-') || !isMountAcquisition(profile.acquisition))) ||
       (profile.rideRooms !== undefined && (!profile.id.startsWith('mount-') || !isMountRoomList(profile.rideRooms))) ||
       (profile.hidden !== undefined && (typeof profile.hidden !== 'boolean' || !profile.id.startsWith('jar-')))) return false;

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Pencil, Play, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import type { MountProfile, StudioModState } from '../types/game';
-import { MOUNT_MAX_FRAMES, MOUNT_TICK_MS, mountFrameIds, originalMounts, type MountAction, type MountDirection,
+import { MOUNT_MAX_FRAMES, MOUNT_POSES, MOUNT_TICK_MS, mountFrameIds, mountSourceIds, originalMounts,
+  type MountAction, type MountComposition, type MountDirection,
   type MountSequence } from '../services/mountProfiles';
 import { artworkKey, draftArtwork, imageSource, readArtwork, type StudioImages } from '../services/studioArtwork';
 import { ArtworkPicker, type ArtworkChoice } from './ArtworkPicker';
@@ -132,6 +133,40 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     });
   }
 
+  function changeComposition(direction: MountDirection, settings: MountComposition) {
+    setDraft((current) => ({ ...current, compositions: { ...current.compositions, [direction]: settings } }));
+  }
+
+  function chooseCompositionArtwork(direction: MountDirection, settings: MountComposition, choice: ArtworkChoice) {
+    if (choice && 'fileName' in choice) {
+      const assetId = artworkKey(choice.fileName, available);
+      setImages((current) => ({ ...current, [assetId]: choice.data }));
+      changeComposition(direction, { ...settings, source: { assetId } });
+      return;
+    }
+    changeComposition(direction, { ...settings, source: choice });
+  }
+
+  function useComposition(direction: MountDirection, frames: Record<MountAction, string[]>) {
+    const added: StudioImages = Object.create(null);
+    const taken = Object.assign(Object.create(null), available) as StudioImages;
+    const sequences = MOUNT_POSES.map((action) => {
+      const frameMs = draft.animations?.[action]?.[direction]?.frameMs ?? MOUNT_TICK_MS * 2;
+      const ids = frames[action].map((image, index) => {
+        const id = artworkKey(draft.name.trim() + '-cuoi-' + direction + '-' + action + '-' + (index + 1), taken);
+        added[id] = taken[id] = image;
+        return id;
+      });
+      return { action, sequence: { frames: ids, frameMs } };
+    });
+    setImages((current) => ({ ...current, ...added }));
+    setDraft((current) => {
+      const animations = { ...current.animations };
+      for (const { action, sequence } of sequences) animations[action] = { ...animations[action], [direction]: sequence };
+      return { ...current, animations };
+    });
+  }
+
   async function uploadFrames(action: MountAction, direction: MountDirection, files: File[]) {
     const sequence = draft.animations?.[action]?.[direction];
     const frames = [...sequence?.frames ?? []];
@@ -176,7 +211,7 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     event.preventDefault();
     if (!draft.name.trim() || busy || artworkBusy || framesBusy) return;
     void onSave({ ...draft, name: draft.name.trim(), description: draft.description.trim() },
-      draftArtwork(images, [draft.assetId, ...mountFrameIds(draft.animations)]));
+      draftArtwork(images, [draft.assetId, ...mountFrameIds(draft.animations), ...mountSourceIds(draft.compositions)]));
   }}>
     <div className="studio-toolbar"><h3 ref={heading} tabIndex={-1}>{initial.name ? 'Sửa hồ sơ thú cưỡi' : 'Thú cưỡi mới'}</h3>
       <button type="button" className="btn btn-icon" aria-label="Đóng hồ sơ thú cưỡi" disabled={busy} onClick={onClose}><X size={16} /></button>
@@ -192,7 +227,9 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
       onPendingChange={setArtworkBusy} onChange={chooseArtwork} cleanBackground />
     </fieldset>
     <MountFrameEditor profile={draft} images={available} pending={busy || artworkBusy || framesBusy}
-      onUpload={(action, direction, files) => void uploadFrames(action, direction, files)} onChange={changeSequence} />
+      onUpload={(action, direction, files) => void uploadFrames(action, direction, files)} onChange={changeSequence}
+      onCompositionChange={changeComposition} onCompositionPick={chooseCompositionArtwork}
+      onCompositionPending={setArtworkBusy} onCompose={useComposition} />
     {framesBusy && <p role="status">Đang đọc khung hình…</p>}
     {error && <p role="alert">{error}</p>}
     <div className="sheet-actions">

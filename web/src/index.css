@@ -643,6 +643,11 @@ summary { cursor: pointer; }
 .mount-animation[data-menu="true"] { width: 68px; height: 68px; }
 .mount-ride-preview { display: grid; justify-items: start; gap: 8px; }
 .mount-ride-preview .manager-filters { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); }
+.mount-composer > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.mount-compose-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.mount-compose-preview canvas { width: 160px; height: 160px; }
+.mount-compose-controls { display: grid; flex: 1 1 160px; gap: 7px; }
+.mount-compose-controls input { width: 100%; }
 .mount-toggle { display: flex; gap: 7px; align-items: center; }
 .mount-toggle { justify-self: start; }
 @media (max-width: 520px) {
