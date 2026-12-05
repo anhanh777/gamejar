@@ -468,6 +468,17 @@ summary { cursor: pointer; }
 .map-entity-list:empty { display: none; }
 .map-entity-list button { text-align: left; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); overflow-wrap: anywhere; font-size: 13px; }
 .map-entity-list button[aria-pressed="true"] { border-color: var(--info); background: var(--bg-card); }
+.map-link-group, .map-link-list, .map-link-fields { display: grid; gap: 6px; min-width: 0; }
+.map-link-list { max-height: 190px; overflow: auto; }
+.map-link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
+.map-link-select { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.map-link-select:hover, .map-link-select[aria-pressed="true"] { border-color: var(--info); background: var(--bg-card); }
+.map-link-select small { display: block; }
+.map-link-fields { border: 0; gap: 9px; }
+.map-link-fields > .btn, .map-link-form > .btn { justify-self: start; }
+.map-link-preview { display: grid; justify-items: center; background: #0b1220; border-radius: 8px; overflow: hidden; }
+.map-link-preview canvas { display: block; max-width: 100%; max-height: 300px; cursor: crosshair; }
+.map-settings .map-link-return { display: flex; align-items: center; gap: 6px; justify-self: start; }
 .map-layer-toggle { display: flex; flex-wrap: wrap; gap: 5px; }
 .map-layer-toggle button[aria-pressed="true"] { color: var(--info); border-color: var(--info); }
 @media (max-width: 460px) {

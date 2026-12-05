@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, DoorOpen, Grid2X2, Image, MapPin, PawPrint, Play, Waves } from 'lucide-react';
-import { CustomNpc, CustomPortal, GameDatabase, GameMap, StudioModState, TileDef } from '../types/game';
+import { ArrowLeft, Grid2X2, Image, MapPin, PawPrint, Play, Waves } from 'lucide-react';
+import { CustomNpc, GameDatabase, GameMap, StudioModState, TileDef } from '../types/game';
 import { loadMap, loadModTiles } from '../services/gameData';
 import { canEnterTile } from '../services/gameplay';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
@@ -9,6 +9,7 @@ import { withNpcDraft } from '../services/studioNpc';
 import type { StudioImages } from '../services/studioArtwork';
 import { MapEncounterEditor } from './MapEncounterEditor';
 import { MapGallery } from './MapGallery';
+import { MapPortalEditor } from './MapPortalEditor';
 
 interface MapEditorProps {
   gameDb: GameDatabase;
@@ -32,11 +33,12 @@ export function MapEditor(props: MapEditorProps) {
   }
 
   return <MapDetails key={selectedMapId} {...props} selectedMapId={selectedMapId}
+    onOpenMap={onSelectMap}
     onBack={() => { setLastMapId(selectedMapId); onSelectMap(null); }} />;
 }
 
-function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestMap, onTestNpc, onTestEncounter }:
-  Omit<MapEditorProps, 'selectedMapId' | 'onSelectMap'> & { selectedMapId: number; onBack: () => void }) {
+function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onOpenMap, onTestMap, onTestNpc, onTestEncounter }:
+  Omit<MapEditorProps, 'selectedMapId' | 'onSelectMap'> & { selectedMapId: number; onBack: () => void; onOpenMap: (id: number) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [assets, setAssets] = useState<{ mapId: number; layout: GameMap; tiles: TileDef[]; images: HTMLImageElement[] }>();
@@ -51,7 +53,7 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
   const [testing, setTesting] = useState(false);
   const available = assets?.mapId === selectedMapId ? assets : undefined;
   const map = available && (mods.editedMaps[selectedMapId] ?? available.layout);
-  const portals = mods.portals.filter((p) => p.fromMapId === selectedMapId);
+  const portals = [...mods.portals, ...gameDb.originalPortals].filter((p) => p.fromMapId === selectedMapId);
   const npcs = mods.npcs.filter((n) => n.mapId === selectedMapId);
   const matchesCell = (entry: { x: number; y: number }) => Boolean(cell && entry.x === cell.x && entry.y === cell.y);
   const portal = portals.find(matchesCell);
@@ -91,7 +93,7 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
 
     if (showEntities) {
       for (const { entries, color } of [
-        { entries: mods.portals.filter((entry) => entry.fromMapId === map.id), color: '#9fe5d5bb' },
+        { entries: [...mods.portals, ...gameDb.originalPortals].filter((entry) => entry.fromMapId === map.id), color: '#9fe5d5bb' },
         { entries: mods.npcs.filter((entry) => entry.mapId === map.id), color: '#ffbc83bb' },
       ]) {
         ctx.fillStyle = color;
@@ -106,7 +108,7 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
       ctx.lineWidth = 2;
       ctx.strokeRect(cell.x * size + 1, cell.y * size + 1, size - 2, size - 2);
     }
-  }, [map, available, grid, showCollision, showEntities, cell, mods.portals, mods.npcs]);
+  }, [map, available, grid, showCollision, showEntities, cell, mods.portals, mods.npcs, gameDb.originalPortals]);
 
   async function paint(layerIndex: number, value: number) {
     if (!map || !cell || !map.layers[layerIndex]?.grid) return;
@@ -212,26 +214,15 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
         </> : <p className="muted">Chọn ô để chỉnh lối đi, vật cản hoặc nước.</p>}
       </section>
 
-      <section className="map-settings panel" aria-label="Cổng">
-        <h3><DoorOpen size={17} /> Cổng <small>{portals.length}</small></h3>
-        <div className="map-entity-list">{portals.map((entry) =>
-          <button type="button" key={entry.id} aria-pressed={matchesCell(entry)}
-            onClick={() => { setShowEntities(true); selectCell(entry.x, entry.y); }}>
-            <strong>{entry.label || 'Tới Map #' + entry.toMapId}</strong><small>Ô ({entry.x}, {entry.y})</small>
-          </button>)}</div>
-        {map && cell && (portal || (!npc && canPlace)) ? (
-          <PortalInspector key={portal?.id ?? cellKey} portal={portal} maps={gameDb.mapIndex}
-            onSave={async (target) => {
-              const entry = { ...target, id: portal?.id ?? 'p-' + Date.now(), fromMapId: selectedMapId, ...cell };
-              if (!await onUpdateMods({ ...mods, portals: portal ? mods.portals.map((item) => item.id === portal.id ? entry : item) : [...mods.portals, entry] })) return;
-              setShowEntities(true);
-              setStatus('Đã lưu cổng.');
-            }}
-            onDelete={portal ? async () => {
-              if (!await onUpdateMods({ ...mods, portals: mods.portals.filter((item) => item.id !== portal.id) })) return;
-              setStatus('Đã xóa cổng.');
-            } : undefined} />
-        ) : <p className="muted">{cell ? 'Cần một ô trống có thể đi qua để đặt cổng.' : 'Chọn cổng để sửa, hoặc chọn một ô để đặt cổng.'}</p>}
+      <section className="map-settings panel" aria-label="Nối bản đồ">
+        {map && <MapPortalEditor gameDb={gameDb} mods={mods} map={map} cell={cell} onOpenMap={onOpenMap}
+          onSelectCell={(point) => { setShowEntities(true); selectCell(point.x, point.y); }}
+          onSave={async (next) => {
+            if (!await onUpdateMods(next)) return false;
+            setShowEntities(true);
+            setStatus('Đã cập nhật kết nối bản đồ.');
+            return true;
+          }} />}
       </section>
 
       <section className="map-settings panel" aria-label="NPC">
@@ -253,35 +244,4 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
       </section>
     </div>
   </>;
-}
-
-function PortalInspector({ portal, maps, onSave, onDelete }: {
-  portal?: CustomPortal;
-  maps: GameDatabase['mapIndex'];
-  onSave: (target: Pick<CustomPortal, 'label' | 'toMapId' | 'toX' | 'toY'>) => void;
-  onDelete?: () => void;
-}) {
-  const [mapId, setMapId] = useState(portal?.toMapId ?? maps[1]?.id ?? maps[0]?.id ?? 0);
-  const [x, setX] = useState(portal?.toX ?? 5);
-  const [y, setY] = useState(portal?.toY ?? 5);
-  const [label, setLabel] = useState(portal?.label ?? '');
-  const target = maps.find((entry) => entry.id === mapId);
-
-  return <form className="inspector-form" onSubmit={(event) => {
-    event.preventDefault();
-    onSave({ toMapId: mapId, toX: x, toY: y, label: label.trim() || 'Tới Map #' + mapId });
-  }}>
-    <label>Tên cổng<input value={label} onChange={(event) => setLabel(event.target.value)} /></label>
-    <label>Bản đồ đích<select value={mapId} onChange={(event) => {
-      const next = maps.find((entry) => entry.id === Number(event.target.value));
-      if (!next) return;
-      setMapId(next.id); setX(Math.min(x, next.width - 1)); setY(Math.min(y, next.height - 1));
-    }}>{maps.map((entry) => <option key={entry.id} value={entry.id}>Map #{entry.id}</option>)}</select></label>
-    <div className="editor-fields">
-      <label>Cột đích<input type="number" min={0} max={(target?.width ?? 1) - 1} value={x} onChange={(event) => setX(Number(event.target.value))} /></label>
-      <label>Hàng đích<input type="number" min={0} max={(target?.height ?? 1) - 1} value={y} onChange={(event) => setY(Number(event.target.value))} /></label>
-    </div>
-    <button className="btn btn-primary" type="submit">{portal ? 'Lưu cổng' : 'Đặt cổng tại ô này'}</button>
-    {onDelete && <button className="btn btn-danger" type="button" onClick={onDelete}>Xóa cổng</button>}
-  </form>;
 }
