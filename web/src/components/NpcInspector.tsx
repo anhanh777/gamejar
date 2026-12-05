@@ -12,14 +12,15 @@ interface NpcInspectorProps {
   onSave: (npc: CustomNpc, images: StudioImages) => Promise<boolean>;
   onTest: (npc: CustomNpc, images: StudioImages) => Promise<void>;
   exists: boolean;
+  questMaps?: { id: number; name: string }[];
 }
 
-export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists }: NpcInspectorProps) {
+export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists, questMaps }: NpcInspectorProps) {
   const [npc, setNpc] = useState(initial);
   const [images, setImages] = useState<StudioImages>({});
   const [questTitle, setQuestTitle] = useState(initial.quest?.title ?? '');
   const [questTarget, setQuestTarget] = useState(initial.quest?.targetMapId ??
-    gameDb.mapIndex.find((map) => map.id !== initial.mapId)?.id ?? initial.mapId);
+    (questMaps ?? gameDb.mapIndex).find((map) => map.id !== initial.mapId)?.id ?? initial.mapId);
   const [questGold, setQuestGold] = useState(initial.quest?.gold ?? 100);
   const [challengePet, setChallengePet] = useState(initial.challenge?.petId);
   const [challengeLevel, setChallengeLevel] = useState(initial.challenge?.level ?? 5);
@@ -45,8 +46,12 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists }: 
 
   async function apply(practice: boolean) {
     if (artworkBusy) return;
-    if (questTitle.trim() && questTarget === initial.mapId) {
-      setStatus('Chọn bản đồ đích khác với bản đồ của NPC.');
+    if (questTitle.trim() && (questTarget === initial.mapId || questMaps && !questMaps.some(({ id }) => id === questTarget))) {
+      setStatus('Chọn một bản đồ đích có trong danh sách và khác bản đồ của NPC.');
+      return;
+    }
+    if (questTitle.trim() && (!Number.isInteger(questGold) || questGold < 0 || questGold > 32767)) {
+      setStatus('Nhập vàng thưởng từ 0 đến 32.767.');
       return;
     }
     const next = {
@@ -93,10 +98,12 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists }: 
     {questTitle.trim() && <>
       <label>Bản đồ cần đến
         <select value={questTarget} onChange={(event) => setQuestTarget(Number(event.target.value))}>
-          {gameDb.mapIndex.filter((map) => map.id !== npc.mapId).map((map) => <option key={map.id} value={map.id}>Map #{map.id}</option>)}
+          {questMaps
+            ? questMaps.filter((map) => map.id !== npc.mapId).map(({ id, name }) => <option key={id} value={id}>{name} · Map #{id}</option>)
+            : gameDb.mapIndex.filter((map) => map.id !== npc.mapId).map((map) => <option key={map.id} value={map.id}>Map #{map.id}</option>)}
         </select>
       </label>
-      <label>Thưởng vàng<input type="number" min={0} value={questGold} onChange={(event) => setQuestGold(Number(event.target.value))} /></label>
+      <label>Thưởng vàng<input type="number" min={0} max={32767} value={questGold} onChange={(event) => setQuestGold(Number(event.target.value))} /></label>
     </>}
     <label>Sủng vật đấu tập
       <select value={challengePet ?? ''} onChange={(event) => setChallengePet(event.target.value === '' ? undefined : Number(event.target.value))}>

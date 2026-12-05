@@ -28,7 +28,7 @@ const WORKSPACE_TABS = [
   { id: 'skills', label: 'Kho Kỹ năng', icon: BookOpen },
   { id: 'mod', label: 'Mod', icon: SlidersHorizontal },
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
-  { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
+  { id: 'scripts', label: 'Cốt truyện', title: 'Lộ trình cốt truyện', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
   { id: 'native', label: 'Dữ liệu JAR', icon: FileStack },
   { id: 'data', label: 'Nhập & Xuất', title: 'Gói mod', icon: Database },
@@ -238,7 +238,8 @@ export function App() {
               }} />}
             {activeTab === 'maps' && <MapEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods}
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
-            {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}
+            {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc}
+              onOpenMap={(id) => { closeNpcPractice(); setStudioMap(id); setActiveTab('maps'); setStudioTab('maps'); }} />}
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
             {activeTab === 'native' && <NativeDataManager mods={mods} onSave={handleUpdateMods} onNavigate={(tab) => {
               setStudioTab(tab);
