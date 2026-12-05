@@ -116,7 +116,7 @@ function dialogue(room, name, message) {
   return step(4, [-1, 0], [id, id + 1]);
 }
 
-export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteIds, dialogs }) {
+export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteIds, dialogs, resolvePet }) {
   const npcs = mods.npcs ?? [];
   const portals = mods.portals ?? [];
   if (!Array.isArray(npcs) || !Array.isArray(portals)) throw new Error('NPC và cổng phải là danh sách.');
@@ -186,7 +186,6 @@ export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteId
       throw new Error('NPC Studio thiếu tên hoặc mã.');
     }
     if (npc.assetId) throw new Error('NPC ' + npc.name + ' cần dùng sprite JAR để đóng gói. Ảnh tải riêng chưa được hỗ trợ.');
-    if (npc.challenge) throw new Error('NPC ' + npc.name + ' có đấu tập riêng chưa được hỗ trợ khi đóng gói.');
     if (!nativeSpriteIds.has(npc.spriteId)) throw new Error('NPC ' + npc.name + ' dùng sprite JAR không hợp lệ.');
     const { scene, room } = resolveRoom(npc.mapId);
     const { x, y } = tile({ scene, room }, npc.x, npc.y, 'NPC ' + npc.name);
@@ -196,7 +195,22 @@ export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteId
     const lines = npc.dialogIndex === undefined ? [npc.dialog] : dialogs()[npc.dialogIndex];
     if (!Array.isArray(lines) || lines.some((line) => typeof line !== 'string')) throw new Error('Lời thoại NPC không hợp lệ.');
     const text = lines.join('\n').trim() || '…';
+    const pet = (model, role) => {
+      if (!model) return;
+      const native = resolvePet(model.petId);
+      if (!native) throw new Error(npc.name + ' dùng pet chưa đóng gói cho ' + role + ' #' + model.petId + '.');
+      return { ...native, level: integer(model.level, 1, 50, 'Cấp pet ' + role) };
+    };
+    const challenge = pet(npc.challenge, 'đấu NPC');
+    const scriptDuel = (trigger) => [
+      trigger, dialogue(room, npc.name, 'Hãy đấu với ' + challenge.name + '.'),
+      step(37, [challenge.id, challenge.level, 1]), step(32, [0, 2]),
+      // The native branch is one-based. A cancel falls through to the retry path.
+      step(47, [8, 6, 6]), dialogue(room, npc.name, 'Khi sẵn sàng, hãy quay lại đấu tiếp.'), step(42),
+      dialogue(room, npc.name, 'Bạn đã thắng trận.'), step(14),
+    ];
     if (!npc.quest) {
+      if (challenge) addEvent(room, scriptDuel(step(16, [actor])));
       addEvent(room, [step(16, [actor]), dialogue(room, npc.name, text), step(42)]);
       continue;
     }
@@ -205,15 +219,27 @@ export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteId
       throw new Error('Nhiệm vụ của ' + npc.name + ' cần tên và bản đồ đích khác bản đồ NPC.');
     }
     integer(quest.gold, 0, LIMIT, 'Vàng thưởng nhiệm vụ ' + quest.title);
+    const required = quest.requiredPetId === undefined ? undefined : resolvePet(quest.requiredPetId);
+    if (quest.requiredPetId !== undefined && !required) throw new Error(npc.name + ' dùng pet cần giao chưa đóng gói #' + quest.requiredPetId + '.');
+    const petReward = pet(quest.petReward, 'thưởng');
     const target = resolveRoom(quest.targetMapId);
-    // The earlier reward event consumes the interaction first after the visit is recorded.
+    // Earlier events consume the interaction first, according to the current quest state.
     const reward = addEvent(room, []);
-    const goal = text + '\n' + quest.title + '\nĐến ' + target.room.name + ' rồi quay lại gặp ' + npc.name + '.';
+    const duel = challenge ? addEvent(room, []) : undefined;
+    const goal = text + '\n' + quest.title + '\nĐến ' + target.room.name + ' rồi quay lại gặp ' + npc.name + '.'
+      + (required ? ' Mang ' + required.name + ' trong đội hình để giao và giữ lại ít nhất một pet còn HP.' : '')
+      + (challenge ? ' Cần thắng trận đấu của NPC.' : '')
+      + (petReward ? ' Phần thưởng có ' + petReward.name + ' cấp ' + petReward.level + '. Hãy chừa chỗ nhận pet.' : '');
     const accepted = addEvent(room, [step(16, [actor]), dialogue(room, npc.name, goal), step(14)]);
     const visited = addEvent(target.room, [step(15, [scene, room.id, accepted]), step(14)]);
+    const extraRequirements = required || petReward ? [required?.id ?? -1, petReward ? 1 : 0] : [];
+    const onReturn = step(79, [target.scene, target.room.id, visited, actor, ...extraRequirements]);
+    if (duel !== undefined) room.events[duel].commands = scriptDuel(onReturn);
     room.events[reward].commands = [
-      step(79, [target.scene, target.room.id, visited, actor]),
-      dialogue(room, npc.name, 'Đã hoàn thành: ' + quest.title),
+      duel === undefined ? onReturn : step(79, [scene, room.id, duel, actor, ...extraRequirements]),
+      dialogue(room, npc.name, 'Đã hoàn thành: ' + quest.title + (petReward ? '\nNhận ' + petReward.name + ' cấp ' + petReward.level + '.' : '')),
+      ...(required ? [step(36, [1, required.id])] : []),
+      ...(petReward ? [step(36, [0, petReward.id, petReward.level, 2, 0, 30, 45])] : []),
       ...(quest.gold ? [step(31, [0, 0, quest.gold])] : []),
       step(31, [0, 1, 1]),
       step(14),

@@ -73,7 +73,9 @@ node .\tools\repack_jar.mjs .\vqsv-diepanan-trung-don.json .\vqsv-diepanan-ba-tu
 3. Nếu NPC giao nhiệm vụ, nhập tên, map cần đến và số vàng. Nói chuyện để nhận, đến map đích rồi quay lại nhận vàng và một huy chương. Tiến độ nằm trong save của bản Studio. Theo dõi bằng hội thoại của NPC.
 4. **Nhập & Xuất → Xuất JSON**, rồi đóng gói từ `vqsv-6.jar` như ở mục 3. JAR có NPC hoặc cổng được gắn một tên Studio và vùng save riêng. Khi thay cấu hình NPC hoặc cổng, bản mới có mã khác. Mở lại JAR tương ứng để dùng save đã có.
 
-Phạm vi hiện tại gồm NPC dùng sprite JAR, hội thoại, cổng một chiều theo tọa độ và nhiệm vụ đi–về. Ảnh NPC tải riêng, đấu tập từ NPC, nhật ký nhiệm vụ gốc và phần mở khóa đi dưới nước của ví dụ web chưa được xuất theo nhánh này.
+Trong **Cốt truyện**, chọn NPC hoặc tạo nhiệm vụ rồi mở **Sủng vật trong nhiệm vụ**. Bạn có thể chọn một pet cần giao từ đội hình, một pet của NPC để giao chiến và một pet thưởng. Sau khi tới bản đồ yêu cầu, nếu có trận đấu thì phải thắng rồi nói chuyện lại để trả nhiệm vụ. Pet thưởng vào đội hình hoặc ngân hàng. Nhiệm vụ chờ nếu chưa đủ điều kiện hoặc hết chỗ nhận thưởng.
+
+Phạm vi hiện tại gồm NPC dùng sprite JAR, hội thoại, cổng một chiều theo tọa độ và nhiệm vụ đi–về có thể gắn pet. Ảnh NPC tải riêng, nhật ký nhiệm vụ gốc và phần mở khóa đi dưới nước của ví dụ web chưa được xuất theo nhánh này.
 
 ## Quản lý các bảng gốc trong Studio
 

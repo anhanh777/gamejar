@@ -1,4 +1,5 @@
-import type { CustomItem, CustomNpc, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
+import type { CustomItem, CustomNpc, CustomPet, GameMap, PartyPetSlot, PlayerSaveState } from '../types/game';
+import { speciesStarterSkills } from './petSkillbook.ts';
 
 export const PARTY_LIMIT = 6;
 export const STORAGE_LIMIT = 100;
@@ -49,13 +50,49 @@ export function visitMap(save: PlayerSaveState, npcs: CustomNpc[]): PlayerSaveSt
   return { ...save, questProgress: progress };
 }
 
-export function advanceNpcQuest(save: PlayerSaveState, npc: CustomNpc) {
+export function npcQuestDeliveryIssue(save: PlayerSaveState, npc: CustomNpc, pets: readonly CustomPet[]) {
+  const quest = npc.quest;
+  if (!quest) return;
+  const required = quest.requiredPetId;
+  if (required !== undefined) {
+    const index = save.party.findIndex((slot) => slot.petId === required);
+    if (index < 0) return 'Cần mang ' + (pets.find(({ id }) => id === required)?.name ?? 'Pet #' + required) + ' trong đội hình.';
+    if (!save.party.some((slot, position) => position !== index && slot.hp > 0)) {
+      return 'Đội hình cần còn ít nhất một sủng vật có HP sau khi giao.';
+    }
+  }
+  if (quest.petReward) {
+    if (!pets.some(({ id }) => id === quest.petReward?.petId)) return 'Không tìm thấy sủng vật phần thưởng.';
+    if (required === undefined && save.party.length >= PARTY_LIMIT && (save.storedPets?.length ?? 0) >= STORAGE_LIMIT) {
+      return 'Đội hình và ngân hàng đã đầy. Hãy chừa chỗ cho sủng vật phần thưởng.';
+    }
+  }
+}
+
+export function advanceNpcQuest(save: PlayerSaveState, npc: CustomNpc, pets: readonly CustomPet[] = []) {
   if (!npc.quest) return;
   const current = save.questProgress?.[npc.id];
   if (current === 'active' || current === 'complete') return;
   const complete = current === 'ready';
+  if (complete && (npcQuestDeliveryIssue(save, npc, pets) || npc.challenge && !save.defeatedTrainers?.includes(npc.id))) return;
+  let next = save;
+  if (complete && npc.quest.requiredPetId !== undefined) {
+    const party = [...save.party];
+    party.splice(party.findIndex((slot) => slot.petId === npc.quest?.requiredPetId), 1);
+    const lead = party.findIndex((slot) => slot.hp > 0);
+    if (lead > 0) party.unshift(...party.splice(lead, 1));
+    next = { ...next, party };
+  }
+  if (complete && npc.quest.petReward) {
+    const { petId, level } = npc.quest.petReward;
+    const pet = pets.find(({ id }) => id === petId);
+    if (!pet) return;
+    const received = receivePet(next, { petId, level, hp: pet.hp, maxHp: pet.hp, exp: 0, learnedSkillIds: speciesStarterSkills(pet) });
+    if (!received) return;
+    next = received;
+  }
   return {
-    ...save,
+    ...next,
     gold: save.gold + (complete ? npc.quest.gold : 0),
     medal: (save.medal ?? 0) + (complete ? 1 : 0),
     questProgress: {

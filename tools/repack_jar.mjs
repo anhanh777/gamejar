@@ -329,7 +329,22 @@ function planPatches(mods, read, temporary) {
     loadMap: (id) => mods.editedMaps?.[id] ?? JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8')),
     nativeSpriteIds: mods.npcs?.length ? new Set(tables('data/script/sprite.mid')[0].map(([id]) => id)) : new Set(),
     dialogs: () => tables(dialogPath)[0].map((lines, id) => mods.editedDialogs?.[id] ?? lines),
+    resolvePet: (id) => {
+      if (!Number.isInteger(id) || id < 0) return;
+      const nativeId = nativePetIds.get(id) ?? (id < originalPets.length ? id : undefined);
+      if (nativeId === undefined) return;
+      const pet = mods.pets?.find((entry) => entry.id === id) ?? originalPets[id];
+      if (pet) return { id: nativeId, name: pet.name };
+    },
   });
+  if (mods.npcs?.some(({ quest }) => quest && (quest.requiredPetId !== undefined || quest.petReward))) {
+    const file = join(temporary, 'quest-events.class');
+    writeFileSync(file, read('game/c.class'));
+    const asm = ['asm', 'asm.tree'].flatMap((name) =>
+      ['--add-exports', `java.base/jdk.internal.org.objectweb.${name}=ALL-UNNAMED`]);
+    execFileSync('java', [...asm, join(root, 'tools', 'PatchStudioQuest.java'), file]);
+    patches.set('game/c.class', readFileSync(file));
+  }
   const expandedRoster = species.length > 1 || species.some((entry) => entry.element < 6);
   if (skillCatalog.active || hasArtwork || expandedRoster) patchSkillRuntime(read, patches, temporary, hasArtwork);
   if (species.length || skillCatalog.active || hasScenes) {

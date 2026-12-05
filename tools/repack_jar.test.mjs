@@ -214,6 +214,33 @@ test('Studio scenes append native NPC, portal, and quest records without replaci
   assert.equal(existsSync(invalid), false);
 }));
 
+test('NPC quests export delivery, native trainer battle and a one-time pet reward', () => temporary((folder) => {
+  const npc = { id: 'pet-quest', mapId: 2, x: 4, y: 3, name: 'Giao pet', spriteId: 66, dialog: 'Xin chào.',
+    quest: { title: 'Nhiệm vụ pet', targetMapId: 5, gold: 30, requiredPetId: 4, petReward: { petId: 48, level: 6 } },
+    challenge: { petId: 0, level: 1 } };
+  const output = join(folder, 'quest-pet.jar');
+  const path = 'data/event/scene_1.mid';
+  assert.ok(packJar({ npcs: [npc] }, base, output).includes('game/c.class'));
+  const dir = join(folder, 'output');
+  unpack(output, dir);
+  const data = readFileSync(join(dir, path));
+  const [start, target] = readOriginalScene(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  const [reward, duel, accept] = start.events.slice(-4);
+  assert.deepEqual(reward.commands.map(({ opcode }) => opcode), [79, 4, 36, 36, 31, 31, 14]);
+  assert.deepEqual(reward.commands[0].args, [1, start.id, duel.id, start.actors.at(-1).id, 4, 1]);
+  assert.deepEqual(reward.commands[2].args, [1, 4]);
+  assert.deepEqual(reward.commands[3].args.slice(0, 3), [0, 48, 6]);
+  assert.deepEqual(duel.commands[0].args.slice(0, 3), [1, target.id, target.events.at(-1).id]);
+  assert.deepEqual(duel.commands[2].args, [0, 1, 1]);
+  assert.deepEqual(duel.commands[3].args, [0, 2]);
+  assert.equal(duel.commands[duel.commands[4].args[1] - 1].opcode, 4);
+  assert.equal(duel.commands[6].opcode, 42);
+  assert.equal(duel.commands.at(-1).opcode, 14);
+  assert.deepEqual(target.events.at(-1).commands[0].args, [1, start.id, accept.id]);
+  assert.throws(() => packJar({ npcs: [{ ...npc, challenge: { petId: 9999, level: 1 } }] }, base, join(folder, 'invalid.jar')),
+    /pet chưa đóng gói/);
+}));
+
 test('native records change values in place and protect structural fields', () => temporary((folder) => {
   const scene = 'data/event/scene_1.mid';
   const tasks = 'data/script/mTask.mid';

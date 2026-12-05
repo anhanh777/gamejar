@@ -132,6 +132,14 @@ export interface CustomPortal {
   label: string;
 }
 
+export interface NpcQuest {
+  title: string;
+  targetMapId: number;
+  gold: number;
+  requiredPetId?: number;
+  petReward?: { petId: number; level: number };
+}
+
 export interface CustomNpc {
   assetId?: string;
   id: string;
@@ -142,7 +150,7 @@ export interface CustomNpc {
   spriteId: number;
   dialog: string;
   dialogIndex?: number;
-  quest?: { title: string; targetMapId: number; gold: number };
+  quest?: NpcQuest;
   challenge?: { petId: number; level: number };
 }
 

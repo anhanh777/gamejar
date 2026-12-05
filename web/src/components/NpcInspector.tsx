@@ -4,6 +4,7 @@ import { ArtworkPicker } from './ArtworkPicker';
 import type { ArtworkChoice } from './ArtworkPicker';
 import { artworkKey, draftArtwork } from '../services/studioArtwork';
 import type { StudioImages } from '../services/studioArtwork';
+import { QuestPetFields } from './QuestPetFields';
 
 interface NpcInspectorProps {
   initial: CustomNpc;
@@ -22,8 +23,9 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists, qu
   const [questTarget, setQuestTarget] = useState(initial.quest?.targetMapId ??
     (questMaps ?? gameDb.mapIndex).find((map) => map.id !== initial.mapId)?.id ?? initial.mapId);
   const [questGold, setQuestGold] = useState(initial.quest?.gold ?? 100);
-  const [challengePet, setChallengePet] = useState(initial.challenge?.petId);
-  const [challengeLevel, setChallengeLevel] = useState(initial.challenge?.level ?? 5);
+  const [challenge, setChallenge] = useState(initial.challenge);
+  const [requiredPetId, setRequiredPetId] = useState(initial.quest?.requiredPetId);
+  const [petReward, setPetReward] = useState(initial.quest?.petReward);
   const [status, setStatus] = useState('');
   const [testing, setTesting] = useState(false);
   const [artworkBusy, setArtworkBusy] = useState(false);
@@ -54,11 +56,17 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists, qu
       setStatus('Nhập vàng thưởng từ 0 đến 32.767.');
       return;
     }
+    if ([challenge, questTitle.trim() ? petReward : undefined].some((pet) =>
+      pet && (!Number.isInteger(pet.level) || pet.level < 1 || pet.level > 50))) {
+      setStatus('Cấp sủng vật phải từ 1 đến 50.');
+      return;
+    }
     const next = {
       ...npc,
       name: npc.name.trim() || 'NPC mới',
-      quest: questTitle.trim() ? { title: questTitle.trim(), targetMapId: questTarget, gold: questGold } : undefined,
-      challenge: challengePet === undefined ? undefined : { petId: challengePet, level: challengeLevel },
+      quest: questTitle.trim() ? { title: questTitle.trim(), targetMapId: questTarget, gold: questGold,
+        requiredPetId, petReward } : undefined,
+      challenge,
     };
     try {
       const selectedImages = draftArtwork(images, [next.assetId]);
@@ -105,16 +113,8 @@ export function NpcInspector({ initial, gameDb, mods, onSave, onTest, exists, qu
       </label>
       <label>Thưởng vàng<input type="number" min={0} max={32767} value={questGold} onChange={(event) => setQuestGold(Number(event.target.value))} /></label>
     </>}
-    <label>Sủng vật đấu tập
-      <select value={challengePet ?? ''} onChange={(event) => setChallengePet(event.target.value === '' ? undefined : Number(event.target.value))}>
-        <option value="">Không thách đấu</option>
-        {mods.pets.filter((pet) => !pet.archived || pet.id === initial.challenge?.petId)
-          .map((pet) => <option key={pet.id} value={pet.id}>{pet.name}{pet.archived ? ' (đã ẩn)' : ''}</option>)}
-      </select>
-    </label>
-    {challengePet !== undefined && <label>Cấp sủng vật đấu tập
-      <input type="number" min={1} max={50} value={challengeLevel} onChange={(event) => setChallengeLevel(Number(event.target.value))} />
-    </label>}
+    <QuestPetFields pets={mods.pets} images={mods.customAssets} hasQuest={Boolean(questTitle.trim())} requiredPetId={requiredPetId}
+      challenge={challenge} reward={petReward} onRequired={setRequiredPetId} onChallenge={setChallenge} onReward={setPetReward} />
     <div className="sheet-actions">
       <button className="btn btn-primary" type="submit" disabled={!npc.name.trim() || artworkBusy}>{exists ? 'Lưu NPC' : 'Đặt NPC tại ô này'}</button>
       <button className="btn btn-secondary" type="button" disabled={testing || artworkBusy} onClick={() => void apply(true)}>Chơi thử NPC</button>

@@ -15,14 +15,15 @@ export function petReferences(id: number, save: PlayerSaveState, mods: StudioMod
   return {
     party: save.party.filter((pet) => pet.petId === id).length,
     bank: (save.storedPets ?? []).filter((pet) => pet.petId === id).length,
-    trainers: mods.npcs.filter((npc) => npc.challenge?.petId === id),
+    trainers: mods.npcs.filter((npc) => [npc.challenge?.petId, npc.quest?.requiredPetId, npc.quest?.petReward?.petId].includes(id)),
   };
 }
 
 export function nextSpeciesId(mods: StudioModState, save: PlayerSaveState, originalCount: number) {
   return Math.max(originalCount, mods.nextPetId ?? 0, 1 + Math.max(-1, ...mods.pets.map((pet) => pet.id),
     ...mods.deletedPetIds ?? [], ...save.party.map((pet) => pet.petId),
-    ...(save.storedPets ?? []).map((pet) => pet.petId), ...mods.npcs.map((npc) => npc.challenge?.petId ?? -1)));
+    ...(save.storedPets ?? []).map((pet) => pet.petId),
+    ...mods.npcs.flatMap((npc) => [npc.challenge?.petId ?? -1, npc.quest?.requiredPetId ?? -1, npc.quest?.petReward?.petId ?? -1])));
 }
 
 export function missingOwnedSpecies(save: PlayerSaveState, mods: StudioModState) {

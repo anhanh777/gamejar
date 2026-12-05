@@ -3,13 +3,53 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createPlayerSave, createStartingSave, createStudioMods, parsePlayerSave, parseStudioMods } from '../src/services/gameData.ts';
 import { applySaveModChanges, modItemQuantity } from '../src/services/studioSaveMod.ts';
-import { receivePet, STORAGE_LIMIT } from '../src/services/gameplay.ts';
+import { advanceNpcQuest, npcQuestDeliveryIssue, receivePet, STORAGE_LIMIT, visitMap } from '../src/services/gameplay.ts';
 
 const asset = (name) => JSON.parse(readFileSync(new URL('../public/assets/script/' + name + '.json', import.meta.url)));
 const mods = createStudioMods({ db: asset('db'), chs: asset('chs') });
 const addItem = (itemId, quantity) => ({ category: 'item', itemId, quantity, mode: 'add' });
 const setItem = (itemId, quantity) => ({ category: 'item', itemId, quantity, mode: 'set' });
 const deposit = (petId, level) => ({ category: 'pet', petId, level });
+
+test('NPC quest waits for the requested pet and a win before an atomic one-time reward', () => {
+  const npc = { id: 'quest-pet', quest: { title: 'Giao pet', targetMapId: 5, gold: 200,
+    requiredPetId: 4, petReward: { petId: 48, level: 7 } }, challenge: { petId: 0, level: 1 } };
+  const original = createPlayerSave();
+  const started = advanceNpcQuest(original, npc, mods.pets);
+  assert.equal(started.questProgress[npc.id], 'active');
+  const ready = visitMap({ ...started, mapId: 5 }, [npc]);
+  assert.equal(ready.questProgress[npc.id], 'ready');
+  const absent = { ...ready, party: ready.party.slice(0, 1), defeatedTrainers: [npc.id] };
+  assert.match(npcQuestDeliveryIssue(absent, npc, mods.pets), /Cần mang/);
+  assert.equal(advanceNpcQuest(absent, npc, mods.pets), undefined);
+  const only = { ...absent, party: ready.party.slice(1) };
+  assert.match(npcQuestDeliveryIssue(only, npc, mods.pets), /ít nhất một/);
+  assert.equal(advanceNpcQuest(ready, npc, mods.pets), undefined);
+  const won = { ...ready, defeatedTrainers: [npc.id] };
+  const completed = advanceNpcQuest(won, npc, mods.pets);
+  assert.deepEqual(completed.party.map(({ petId, level }) => [petId, level]), [[0, 5], [48, 7]]);
+  assert.equal(completed.party[0], ready.party[0]);
+  assert.equal(completed.gold, original.gold + 200);
+  assert.equal(completed.medal, (original.medal ?? 0) + 1);
+  assert.equal(advanceNpcQuest(completed, npc, mods.pets), undefined);
+  assert.deepEqual(original.party.map(({ petId }) => petId), [0, 4]);
+});
+
+test('NPC reward goes to the bank or waits for capacity without consuming the reward', () => {
+  const npc = { id: 'gift', quest: { title: 'Tặng pet', targetMapId: 5, gold: 10, petReward: { petId: 48, level: 5 } } };
+  const original = createPlayerSave();
+  const ready = { ...original, party: Array.from({ length: 6 }, (_, index) => ({ ...original.party[0], instanceId: 'team-' + index })),
+    questProgress: { gift: 'ready' } };
+  const completed = advanceNpcQuest(ready, npc, mods.pets);
+  assert.equal(completed.party.length, 6);
+  assert.equal(completed.storedPets[0].petId, 48);
+  const full = { ...ready, storedPets: Array.from({ length: STORAGE_LIMIT }, (_, index) => ({
+    ...original.party[0], instanceId: 'bank-' + index,
+  })) };
+  assert.match(npcQuestDeliveryIssue(full, npc, mods.pets), /đã đầy/);
+  assert.equal(advanceNpcQuest(full, npc, mods.pets), undefined);
+  assert.equal(full.questProgress.gift, 'ready');
+});
 
 test('adds two separate instances directly to the bank while keeping the active party and skill uses', () => {
   const save = createPlayerSave();

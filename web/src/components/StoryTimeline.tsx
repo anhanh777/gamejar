@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Flag, MapPin, MessageSquare, PanelTop, Plus, Search, Swords, X } from 'lucide-react';
+import { ArrowDown, Flag, MapPin, MessageSquare, PanelTop, Plus, Search, X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { CustomNpc, GameDatabase, StudioModState } from '../types/game';
-import { buildStoryTree, eventNpc, eventRequirements, flattenStoryBranches, loadStoryPath, sceneEventDialogue, storyText, storyTitle,
+import { buildStoryTree, eventNpc, eventRequirements, flattenStoryBranches, loadStoryPath, sceneEventDialogue, storyEventPets, storyText, storyTitle,
   type StoryEntry, type StoryEvent, type StoryPath } from '../services/storyPath';
 import type { StudioImages } from '../services/studioArtwork';
 import { NativeRecordEditor } from './NativeRecordEditor';
@@ -28,14 +28,19 @@ function StoryEventCard({ reference, label, story, mods, onSave, onOpenMap }: {
   const dialogue = sceneEventDialogue(reference);
   const requirements = eventRequirements(reference, story.rooms);
   const npc = eventNpc(reference);
-  const combat = event.commands.some(({ opcode }) => [37, 54].includes(opcode));
+  const pets = storyEventPets(reference);
   const edits = mods.nativeEdits?.[path] ?? {};
   return <article className="story-place">
     <span className="story-place-label"><MapPin size={16} aria-hidden="true" /> {label}</span>
     <h3>{room.name}</h3>
     <p className="muted">Map #{room.mapId}{npc ? ' · ' + npc : ''}</p>
     {!!requirements.length && <ul>{requirements.map((text) => <li key={text}>{text}</li>)}</ul>}
-    {combat && <p className="story-place-label"><Swords size={16} aria-hidden="true" /> Có trận đấu trong sự kiện</p>}
+    {!!pets.length && <div className="story-pet-roles">
+      {pets.map(({ role, petId, level }) => <span key={role + ':' + petId + ':' + level}>
+        <strong>{role === 'battle' ? 'Đối thủ' : role === 'reward' ? 'Pet nhận được' : 'Pet rời đội'} </strong>
+        {mods.pets.find((pet) => pet.id === petId)?.name ?? 'Pet #' + petId}{level !== undefined && level > 0 && ' · Cấp ' + level}
+      </span>)}
+    </div>}
     <button type="button" className="btn btn-secondary" onClick={() => onOpenMap(room.mapId)}>Xem bản đồ</button>
     {!!dialogue.length && <details className="story-expander">
       <summary><MessageSquare size={16} aria-hidden="true" /> Sửa lời thoại tại đây</summary>

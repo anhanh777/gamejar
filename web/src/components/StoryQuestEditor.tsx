@@ -90,7 +90,10 @@ export function StoryQuestEditor({ gameDb, mods, story, npc, initialMap, onSave,
         {current.quest && <ol className="story-quest-steps">
           <li>Nhận từ {current.name}</li>
           <li>Đến {label(current.quest.targetMapId)}</li>
-          <li>Quay lại nhận {current.quest.gold} vàng và 1 huy chương</li>
+          {current.challenge && <li>Thắng pet của {current.name} khi quay lại</li>}
+          {current.quest.requiredPetId !== undefined && <li>Giao {mods.pets.find((pet) => pet.id === current.quest?.requiredPetId)?.name ?? 'pet được yêu cầu'}</li>}
+          <li>Quay lại nhận {current.quest.gold} vàng và 1 huy chương{current.quest.petReward && (
+            ' cùng ' + (mods.pets.find((pet) => pet.id === current.quest?.petReward?.petId)?.name ?? 'pet thưởng'))}</li>
         </ol>}
         <NpcInspector key={current.id || [current.mapId, current.x, current.y].join(':')} initial={current} exists={Boolean(current.id)}
           gameDb={gameDb} mods={mods} questMaps={eligible.map(([id, [entry]]) => ({ id, name: entry.room.name }))}

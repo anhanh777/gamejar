@@ -243,8 +243,12 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
         fields(entry, ['mapId', 'x', 'y', 'spriteId'], ['id', 'name', 'dialog']) &&
         (entry.assetId === undefined || isText(entry.assetId) && entry.assetId.length > 0) &&
         (entry.dialogIndex === undefined || isInt(entry.dialogIndex)) &&
-        (entry.quest === undefined || fields(entry.quest, ['targetMapId', 'gold'], ['title'])) &&
-        (entry.challenge === undefined || fields(entry.challenge, ['petId', 'level'], []))) ||
+        (entry.quest === undefined || isRecord(entry.quest) && fields(entry.quest, ['targetMapId', 'gold'], ['title']) &&
+          (entry.quest.requiredPetId === undefined || isInt(entry.quest.requiredPetId)) &&
+          (entry.quest.petReward === undefined || isRecord(entry.quest.petReward) && fields(entry.quest.petReward, ['petId', 'level'], []) &&
+            inRange(entry.quest.petReward.level, 50) && Number(entry.quest.petReward.level) > 0)) &&
+        (entry.challenge === undefined || isRecord(entry.challenge) && fields(entry.challenge, ['petId', 'level'], []) &&
+          inRange(entry.challenge.level, 50) && Number(entry.challenge.level) > 0)) ||
       !isRecord(value.editedMaps) ||
       !Object.entries(value.editedMaps).every(([id, map]) => isRecord(map) && map.id === Number(id) &&
         fields(map, ['id', 'version', 'width', 'height', 'tileSize', 'tilesetId'], []) &&
@@ -271,7 +275,8 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
     const error = petFieldError(pet);
     if (error) throw new Error(`Sủng vật #${pet.id}. ${error}`);
   }
-  if (mods.npcs.some(({ challenge }) => challenge && !speciesIds.has(challenge.petId))) {
+  if (mods.npcs.some(({ challenge, quest }) => [challenge?.petId, quest?.requiredPetId, quest?.petReward?.petId]
+    .some((id) => id !== undefined && !speciesIds.has(id)))) {
     throw new Error('Gói mod có NPC tham chiếu đến loài sủng vật bị thiếu.');
   }
   const missingArtwork = referencedArtwork(mods).filter((id) => !imageSource(mods.customAssets, id));

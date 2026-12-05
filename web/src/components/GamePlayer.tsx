@@ -30,7 +30,7 @@ import { createPlayerSave, loadMap, loadModTiles, parsePlayerSave } from '../ser
 import type { createStartingSave } from '../services/gameData';
 import { missingOwnedSpecies } from '../services/petCatalog';
 import { advanceNpcQuest, applyPetConsumable, canEnterTile, captureChance, consumeItem, eggWinsNeeded, encounterMaxHp, experienceToNextLevel, findSpawn,
-  hasWaterAccess, isWaterTile, LEVEL_LIMIT, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
+  hasWaterAccess, isWaterTile, LEVEL_LIMIT, npcQuestDeliveryIssue, receivePet, SURVEY_NPC_ID, visitMap } from '../services/gameplay';
 import { encounterSkills, initializePetSkillbooks, learnedPetSkills, speciesStarterSkills } from '../services/petSkillbook';
 import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { drawEntitySprite, drawSpriteFrame, EntitySprite, LoadedSprite, loadEntitySprite, loadFullSprite } from '../services/spriteRenderer';
@@ -621,7 +621,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       enemySpriteId: pet.spriteId,
       enemyLearnedSkillIds: encounterSkills(gameDb, pet, lv),
       trainerId: trainer?.id,
-      log: trainer ? `${trainer.name} cử ${pet.name} (Lv.${lv}) đấu tập.` : `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
+      log: trainer ? `${trainer.name} cử ${pet.name} (Lv.${lv}) ra trận.` : `${pet.name} hoang dã (Lv.${lv}) xuất hiện!`,
     });
   }, [battle, gameDb, playerSave, onUpdateSave]);
 
@@ -787,18 +787,23 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     if (npc) {
       const lines = npc.dialogIndex === undefined ? undefined
         : (mods.editedDialogs[npc.dialogIndex] ?? gameDb.npcDialog[npc.dialogIndex]);
-      const next = advanceNpcQuest(playerSave, npc);
-      if (next) onUpdateSave(next);
+      const ready = playerSave.questProgress?.[npc.id] === 'ready';
+      const issue = ready ? npcQuestDeliveryIssue(playerSave, npc, mods.pets) : undefined;
+      const defeated = playerSave.defeatedTrainers?.includes(npc.id);
+      const needDuel = Boolean(npc.challenge && !defeated);
+      const next = advanceNpcQuest(playerSave, npc, mods.pets);
+      if (next && onUpdateSave(next) === false) return;
       const status = next?.questProgress?.[npc.id];
       const waterReward = npc.id === SURVEY_NPC_ID;
+      const requirement = mods.pets.find((pet) => pet.id === npc.quest?.requiredPetId);
+      const reward = mods.pets.find((pet) => pet.id === npc.quest?.petReward?.petId);
       const extra = npc.quest && status === 'active'
-        ? `\nNhiệm vụ: ${npc.quest.title}. Đến Map #${npc.quest.targetMapId} rồi quay lại.${waterReward ? ' Phần thưởng mở khóa đi dưới nước.' : ''}`
+        ? `\nNhiệm vụ: ${npc.quest.title}. Đến Map #${npc.quest.targetMapId} rồi quay lại.${requirement ? ' Mang theo ' + requirement.name + ' để giao.' : ''}${waterReward ? ' Phần thưởng mở khóa đi dưới nước.' : ''}`
         : npc.quest && status === 'complete'
-          ? `\nHoàn thành ${npc.quest.title}. +${npc.quest.gold} vàng, +1 huy chương.${waterReward ? ' Đã mở khóa đi dưới nước.' : ''}`
-          : '';
-      const defeated = playerSave.defeatedTrainers?.includes(npc.id);
-      setDialogTrainer(npc.challenge && !defeated ? npc : undefined);
-      setDialogText(`${npc.name}: ${lines?.join('\n') || npc.dialog}${extra}${defeated ? '\nĐã hoàn thành trận đấu tập.' : ''}`);
+          ? `\nHoàn thành ${npc.quest.title}. +${npc.quest.gold} vàng, +1 huy chương.${reward ? ' Nhận ' + reward.name + '.' : ''}${waterReward ? ' Đã mở khóa đi dưới nước.' : ''}`
+          : issue ? '\n' + issue : ready && needDuel ? '\nThắng trận với NPC rồi nói chuyện lại để nhận thưởng.' : '';
+      setDialogTrainer(needDuel && (!npc.quest || ready && !issue) ? npc : undefined);
+      setDialogText(`${npc.name}: ${lines?.join('\n') || npc.dialog}${extra}${defeated ? '\nĐã thắng trận với NPC.' : ''}`);
       return;
     }
     const ahead = mapPortals.find((portal) => portal.x === playerSave.x + dx && portal.y === playerSave.y + dy);
@@ -814,6 +819,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     currentMap,
     battle,
     mods.npcs,
+    mods.pets,
     playerSave,
     gameDb.npcDialog,
     mods.editedDialogs,
@@ -1003,7 +1009,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         medal: (save.medal ?? 0) + (battle.trainerId ? 1 : 0),
         defeatedTrainers: battle.trainerId ? [...(save.defeatedTrainers ?? []), battle.trainerId] : save.defeatedTrainers,
         eggWins: eggProgress ? Math.min(eggWinsNeeded(save), (save.eggWins ?? 0) + 1) : save.eggWins });
-      setBattle({ ...battle, enemyHp, log: battle.trainerId ? 'Đã thắng trận đấu tập.' : 'Đã hạ sủng vật hoang dã.' });
+      setBattle({ ...battle, enemyHp, log: battle.trainerId ? 'Đã thắng trận với NPC.' : 'Đã hạ sủng vật hoang dã.' });
       finishBattle('Thắng trận! +' + gold + ' vàng, +' + exp + ' EXP.', waitForPlayback);
       return;
     }
@@ -1395,7 +1401,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
                         if (!pet || !challenge) return showToast('Không tìm thấy sủng vật đấu tập.');
                         setDialogText(null);
                         beginBattle(pet, Math.max(1, Math.min(LEVEL_LIMIT, challenge.level)), dialogTrainer);
-                      }}>Đấu tập</button>}
+                      }}>{dialogTrainer.quest ? 'Đấu với NPC' : 'Đấu tập'}</button>}
                       <button className="btn btn-secondary" onClick={() => setDialogText(null)}>Đóng hội thoại</button>
                     </div>
                   </section>
@@ -1429,6 +1435,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
             <span className="badge">{status === 'active' ? 'Đang thực hiện' : status === 'ready' ? 'Có thể trả nhiệm vụ' : 'Đã hoàn thành'}</span>
             <p>{status === 'active' ? 'Đến Map #' + quest.targetMapId : status === 'ready'
               ? 'Gặp ' + npc.name + ' tại Map #' + npc.mapId : npc.id === SURVEY_NPC_ID ? 'Đã mở khóa đi dưới nước.' : 'Đã nhận phần thưởng.'}</p>
+            {status !== 'complete' && quest.requiredPetId !== undefined && <small>
+              Pet cần giao · {mods.pets.find((pet) => pet.id === quest.requiredPetId)?.name ?? 'Pet #' + quest.requiredPetId}
+            </small>}
           </article>)}
           {!quests.length && <p className="muted">Chưa nhận nhiệm vụ. Hãy trò chuyện với một NPC trên bản đồ.</p>}
         </div>
