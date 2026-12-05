@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Layers } from 'lucide-react';
 import type { MountProfile } from '../types/game';
 import { defaultMountComposition, MOUNT_FRAME_SIZE, MOUNT_SEAT, originalMounts,
@@ -9,7 +9,7 @@ import { imageSource, type StudioImages } from '../services/studioArtwork';
 import { ArtworkPicker, type ArtworkChoice } from './ArtworkPicker';
 
 export function MountFrameComposer({ profile, direction, action, flip, frameMs, images, pending, onChange, onPick,
-  onPending, onUse }: {
+  onPending, onUse, children }: {
   profile: MountProfile;
   direction: MountDirection;
   action: MountAction;
@@ -21,6 +21,7 @@ export function MountFrameComposer({ profile, direction, action, flip, frameMs, 
   onPick: (settings: MountComposition, choice: ArtworkChoice) => void;
   onPending: (pending: boolean) => void;
   onUse: (frames: Record<MountAction, string[]>) => void;
+  children: ReactNode;
 }) {
   const settings = profile.compositions?.[direction] ?? defaultMountComposition;
   const native = originalMounts.find(({ id }) => id === profile.id);
@@ -29,23 +30,28 @@ export function MountFrameComposer({ profile, direction, action, flip, frameMs, 
   const spriteId = source && 'spriteId' in source ? source.spriteId : undefined;
   const assetId = source && 'assetId' in source ? source.assetId : undefined;
   const url = imageSource(images, assetId);
-  const [loaded, setLoaded] = useState<{ key: string; url?: string; layers?: MountCompositionLayers; error?: string }>();
+  const [loaded, setLoaded] = useState<{ key: string; images: StudioImages; layers?: MountCompositionLayers; error?: string }>();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const layerKey = JSON.stringify([settings.rider, spriteId, assetId, direction]);
-  const matching = loaded?.key === layerKey && loaded.url === url ? loaded : undefined;
+  const idleFrames = settings.animalAnimations?.idle?.frames;
+  const moveFrames = settings.animalAnimations?.move?.frames;
+  const layerKey = JSON.stringify([settings.rider, spriteId, assetId, direction, idleFrames, moveFrames]);
+  const hasArt = Boolean(source || idleFrames?.length || moveFrames?.length);
+  const matching = loaded?.key === layerKey && loaded.images === images ? loaded : undefined;
   const layers = matching?.layers;
+  const previewMs = settings.animalAnimations?.[action]?.frameMs ?? frameMs;
   const [exportError, setExportError] = useState('');
   const [status, setStatus] = useState('');
 
   useEffect(() => {
     let active = true;
     const art = assetId === undefined ? spriteId === undefined ? undefined : { spriteId } : { assetId };
-    if (art) void loadMountComposition(settings.rider, art, direction, url).then(
-      (result) => { if (active) setLoaded({ key: layerKey, url, layers: result }); },
-      (error) => { if (active) setLoaded({ key: layerKey, url, error: error instanceof Error ? error.message : 'Không tải được bộ ghép.' }); },
+    const urls = (frames?: string[]) => (frames ?? []).map((id) => imageSource(images, id));
+    if (hasArt) void loadMountComposition(settings.rider, art, direction, url, { idle: urls(idleFrames), move: urls(moveFrames) }).then(
+      (result) => { if (active) setLoaded({ key: layerKey, images, layers: result }); },
+      (error) => { if (active) setLoaded({ key: layerKey, images, error: error instanceof Error ? error.message : 'Không tải được bộ ghép.' }); },
     );
     return () => { active = false; };
-  }, [settings.rider, spriteId, assetId, direction, url, layerKey]);
+  }, [settings.rider, spriteId, assetId, direction, url, idleFrames, moveFrames, images, hasArt, layerKey]);
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
@@ -60,9 +66,9 @@ export function MountFrameComposer({ profile, direction, action, flip, frameMs, 
     };
     draw();
     if (count < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(draw, frameMs);
+    const timer = window.setInterval(draw, previewMs);
     return () => window.clearInterval(timer);
-  }, [layers, settings, action, flip, frameMs]);
+  }, [layers, settings, action, flip, previewMs]);
 
   function change(fields: Partial<MountComposition>) {
     setStatus('');
@@ -98,6 +104,7 @@ export function MountFrameComposer({ profile, direction, action, flip, frameMs, 
         resetLabel={settings.source ? 'Dùng hình trong hồ sơ' : undefined} previewLabel={source ? undefined : 'Chưa chọn ảnh'}
         cleanBackground />
     </fieldset>
+    {children}
     <div className="mount-compose-preview">
       <canvas ref={canvas} width={MOUNT_FRAME_SIZE} height={MOUNT_FRAME_SIZE} className="mount-animation pixel-canvas"
         aria-label="Xem trước khung ghép" role="img" />
@@ -109,8 +116,8 @@ export function MountFrameComposer({ profile, direction, action, flip, frameMs, 
         <small>Vị trí ngồi áp dụng riêng cho hướng đang chọn.</small>
       </div>
     </div>
-    {!source && <small>Chọn ảnh thú ở trên. Dùng PNG/WebP nền trong suốt nếu tải ảnh mới.</small>}
-    {source && !matching && <p role="status">Đang dựng khung xem trước…</p>}
+    {!hasArt && <small>Chọn ảnh hoặc tải bộ khung của thú để xem bản ghép.</small>}
+    {hasArt && !matching && <p role="status">Đang dựng khung xem trước…</p>}
     {(matching?.error || exportError) && <p role="alert">{matching?.error || exportError}</p>}
     <div className="sheet-actions">
       <button type="button" className="btn btn-primary" disabled={pending || !layers} onClick={useFrames}>

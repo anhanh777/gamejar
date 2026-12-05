@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, Pencil, Play, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import type { MountProfile, StudioModState } from '../types/game';
-import { MOUNT_MAX_FRAMES, MOUNT_POSES, MOUNT_TICK_MS, mountFrameIds, mountSourceIds, originalMounts,
+import { defaultMountComposition, MOUNT_MAX_FRAMES, MOUNT_POSES, MOUNT_TICK_MS, mountFrameDuration, mountFrameIds, mountSourceIds, originalMounts,
   type MountAction, type MountComposition, type MountDirection,
   type MountSequence } from '../services/mountProfiles';
 import { artworkKey, draftArtwork, imageSource, readArtwork, type StudioImages } from '../services/studioArtwork';
+import { extractVideoFrames, type VideoFrameOptions } from '../services/videoFrames';
 import { ArtworkPicker, type ArtworkChoice } from './ArtworkPicker';
 import { MountRidePreview, NativeMountPortrait } from './MountAnimationPreview';
 import { MountFrameEditor } from './MountFrameEditor';
@@ -117,8 +118,12 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
   const [framesBusy, setFramesBusy] = useState(false);
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  const available = { ...mods.customAssets, ...images };
+  const importRequest = useRef<AbortController>();
+  useEffect(() => {
+    heading.current?.focus();
+    return () => importRequest.current?.abort();
+  }, []);
+  const available = useMemo(() => ({ ...mods.customAssets, ...images }), [mods.customAssets, images]);
   const native = originalMounts.some(({ id }) => id === draft.id);
 
   function changeSequence(action: MountAction, direction: MountDirection, sequence?: MountSequence) {
@@ -137,6 +142,18 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     setDraft((current) => ({ ...current, compositions: { ...current.compositions, [direction]: settings } }));
   }
 
+  function changeAnimalSequence(action: MountAction, direction: MountDirection, sequence?: MountSequence) {
+    setDraft((current) => {
+      const settings = current.compositions?.[direction] ?? defaultMountComposition;
+      const animalAnimations = { ...settings.animalAnimations };
+      if (sequence) animalAnimations[action] = sequence;
+      else delete animalAnimations[action];
+      return { ...current, compositions: { ...current.compositions, [direction]: {
+        ...settings, animalAnimations: Object.keys(animalAnimations).length ? animalAnimations : undefined,
+      } } };
+    });
+  }
+
   function chooseCompositionArtwork(direction: MountDirection, settings: MountComposition, choice: ArtworkChoice) {
     if (choice && 'fileName' in choice) {
       const assetId = artworkKey(choice.fileName, available);
@@ -151,7 +168,8 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     const added: StudioImages = Object.create(null);
     const taken = Object.assign(Object.create(null), available) as StudioImages;
     const sequences = MOUNT_POSES.map((action) => {
-      const frameMs = draft.animations?.[action]?.[direction]?.frameMs ?? MOUNT_TICK_MS * 2;
+      const frameMs = draft.compositions?.[direction]?.animalAnimations?.[action]?.frameMs
+        ?? draft.animations?.[action]?.[direction]?.frameMs ?? MOUNT_TICK_MS * 2;
       const ids = frames[action].map((image, index) => {
         const id = artworkKey(draft.name.trim() + '-cuoi-' + direction + '-' + action + '-' + (index + 1), taken);
         added[id] = taken[id] = image;
@@ -167,31 +185,44 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     });
   }
 
-  async function uploadFrames(action: MountAction, direction: MountDirection, files: File[]) {
-    const sequence = draft.animations?.[action]?.[direction];
+  async function importFrames(action: MountAction, direction: MountDirection, input: File[] | File, options?: VideoFrameOptions,
+    animal = false) {
+    const sequence = animal ? draft.compositions?.[direction]?.animalAnimations?.[action] : draft.animations?.[action]?.[direction];
     const frames = [...sequence?.frames ?? []];
-    if (framesBusy || artworkBusy || busy) return;
-    if (frames.length + files.length > MOUNT_MAX_FRAMES) {
+    if (importRequest.current || artworkBusy || busy) return false;
+    const imageFiles = Array.isArray(input);
+    if ((imageFiles ? frames.length + input.length : options?.count ?? 0) > MOUNT_MAX_FRAMES) {
       setError('Mỗi bộ chuyển động có tối đa ' + MOUNT_MAX_FRAMES + ' khung.');
-      return;
+      return false;
     }
+    const request = new AbortController();
+    importRequest.current = request;
     setFramesBusy(true);
     setError('');
     try {
+      const video = !imageFiles && options ? await extractVideoFrames(input, options, request.signal) : undefined;
+      const ordered = imageFiles ? input.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true })) : [];
+      const uploads = video?.uploads ?? await Promise.all(ordered.map(async (file) => ({ name: file.name, data: await readArtwork(file) })));
+      if (request.signal.aborted) return false;
       const added: StudioImages = Object.create(null);
       const taken = Object.assign(Object.create(null), available) as StudioImages;
-      for (const file of files.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }))) {
-        const id = artworkKey(file.name, taken);
-        const data = await readArtwork(file);
+      if (video) frames.length = 0;
+      for (const { name, data } of uploads) {
+        const id = artworkKey(name, taken);
         added[id] = taken[id] = data;
         frames.push(id);
       }
+      if (!uploads.length) return false;
       setImages((current) => ({ ...current, ...added }));
-      changeSequence(action, direction, { frames, frameMs: sequence?.frameMs ?? MOUNT_TICK_MS * 2 });
+      const frameMs = mountFrameDuration(video?.frameMs ?? sequence?.frameMs ?? MOUNT_TICK_MS * 2);
+      (animal ? changeAnimalSequence : changeSequence)(action, direction, { frames, frameMs });
+      return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Không mở được khung hình.');
+      if (!request.signal.aborted) setError(failure instanceof Error ? failure.message : 'Không mở được khung hình.');
+      return false;
     } finally {
-      setFramesBusy(false);
+      importRequest.current = undefined;
+      if (!request.signal.aborted) setFramesBusy(false);
     }
   }
 
@@ -227,7 +258,10 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
       onPendingChange={setArtworkBusy} onChange={chooseArtwork} cleanBackground />
     </fieldset>
     <MountFrameEditor profile={draft} images={available} pending={busy || artworkBusy || framesBusy}
-      onUpload={(action, direction, files) => void uploadFrames(action, direction, files)} onChange={changeSequence}
+      onUpload={(action, direction, files) => void importFrames(action, direction, files)} onChange={changeSequence}
+      onAnimalChange={changeAnimalSequence}
+      onAnimalImages={(action, direction, files) => void importFrames(action, direction, files, undefined, true)}
+      onAnimalVideo={(action, direction, file, options) => importFrames(action, direction, file, options, true)}
       onCompositionChange={changeComposition} onCompositionPick={chooseCompositionArtwork}
       onCompositionPending={setArtworkBusy} onCompose={useComposition} />
     {framesBusy && <p role="status">Đang đọc khung hình…</p>}

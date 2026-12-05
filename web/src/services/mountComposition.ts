@@ -4,7 +4,7 @@ import { drawSpriteFrame, loadFullSprite, type LoadedSprite } from './spriteRend
 import { decodeArtwork } from './studioArtwork';
 
 type FrameGroups = Record<MountAction, HTMLCanvasElement[]>;
-export type MountCompositionLayers = { rider: FrameGroups; mount: FrameGroups };
+export type MountCompositionLayers = { rider: FrameGroups; mount: FrameGroups; customActions: MountAction[] };
 type Bounds = { left: number; right: number; top: number; bottom: number };
 const SAMPLE_SIZE = 128;
 
@@ -87,13 +87,47 @@ async function loadMount(source: MountArtSource, direction: MountDirection, imag
   return { idle: [bitmap], move: [bitmap] };
 }
 
-export async function loadMountComposition(rider: number, source: MountArtSource, direction: MountDirection, imageUrl?: string) {
-  const [character, mount] = await Promise.all([loadFullSprite(rider), loadMount(source, direction, imageUrl)]);
+async function sampleAnimalFrames(urls: (string | undefined)[]) {
+  if (!urls.length) return [];
+  const images = await Promise.all(urls.map(async (url) => {
+    const image = url && await decodeArtwork(url);
+    if (!image) throw new Error('Không mở được khung thú trong kho ảnh.');
+    return image;
+  }));
+  const size = 256;
+  const scale = Math.min(1, size / Math.max(...images.flatMap(({ naturalWidth, naturalHeight }) => [naturalWidth, naturalHeight])));
+  return images.map((image) => {
+    const sample = canvas(size, size);
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    context(sample, true).drawImage(image, Math.floor((size - width) / 2), size - height, width, height);
+    return sample;
+  });
+}
+
+export async function loadMountComposition(rider: number, source: MountArtSource | undefined, direction: MountDirection,
+  imageUrl: string | undefined, animalFrames: Record<MountAction, (string | undefined)[]>): Promise<MountCompositionLayers> {
+  const [character, samples] = await Promise.all([
+    loadFullSprite(rider), sampleAnimalFrames([...animalFrames.idle, ...animalFrames.move]),
+  ]);
   if (!character) throw new Error('Không tải được nhân vật gốc.');
-  return { rider: nativeLayers(character, direction, 1), mount };
+  const customActions = MOUNT_POSES.filter((action) => animalFrames[action].length);
+  const bounds = samples.length ? mergeBounds(samples) : undefined;
+  const cropped = bounds ? samples.map((image) => crop(image, bounds)) : [];
+  const idle = cropped.slice(0, animalFrames.idle.length);
+  const move = cropped.slice(animalFrames.idle.length);
+  const base = source && customActions.length < MOUNT_POSES.length ? await loadMount(source, direction, imageUrl) : undefined;
+  const fallback = idle[0] ?? move[0];
+  if (!base && !fallback) throw new Error('Chọn ảnh hoặc tải khung thú để ghép.');
+  return {
+    rider: nativeLayers(character, direction, 1),
+    mount: { idle: idle.length ? idle : base?.idle ?? [fallback], move: move.length ? move : base?.move ?? [fallback] },
+    customActions,
+  };
 }
 
 export function compositionFrameCount(layers: MountCompositionLayers, action: MountAction) {
+  if (layers.customActions.includes(action)) return layers.mount[action].length;
   const lengths = [layers.rider[action].length, layers.mount[action].length];
   for (let count = Math.max(...lengths); count <= MOUNT_MAX_FRAMES; count++) {
     if (lengths.every((length) => count % length === 0)) return count;

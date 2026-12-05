@@ -17,6 +17,7 @@ export type MountArtSource = { assetId: string } | { spriteId: number };
 export type MountComposition = {
   rider: number;
   source?: MountArtSource;
+  animalAnimations?: Partial<Record<MountAction, MountSequence>>;
   seatX: number;
   seatY: number;
   mountSize: number;
@@ -45,7 +46,22 @@ export const mountFrameIds = (animation?: MountAnimations) => MOUNT_POSES.flatMa
   MOUNT_DIRECTIONS.flatMap((direction) => animation?.[pose]?.[direction]?.frames ?? []));
 
 export function mountSourceIds(compositions?: MountCompositions) {
-  return Object.values(compositions ?? {}).flatMap(({ source }) => source && 'assetId' in source ? [source.assetId] : []);
+  return Object.values(compositions ?? {}).flatMap(({ source, animalAnimations }) => [
+    ...(source && 'assetId' in source ? [source.assetId] : []),
+    ...MOUNT_POSES.flatMap((action) => animalAnimations?.[action]?.frames ?? []),
+  ]);
+}
+
+export function mountFrameDuration(ms: number) {
+  return Math.min(MOUNT_MAX_TICKS, Math.max(1, Math.round(ms / MOUNT_TICK_MS))) * MOUNT_TICK_MS;
+}
+
+function isMountSequence(value: unknown): value is MountSequence {
+  if (!value || typeof value !== 'object') return false;
+  const { frames, frameMs } = value as Partial<MountSequence>;
+  return Array.isArray(frames) && frames.length >= 1 && frames.length <= MOUNT_MAX_FRAMES &&
+    frames.every((id) => typeof id === 'string' && id.length > 0) &&
+    typeof frameMs === 'number' && Number.isInteger(frameMs) && frameMs === mountFrameDuration(frameMs);
 }
 
 function validCompositions(value: unknown): value is MountCompositions {
@@ -54,9 +70,12 @@ function validCompositions(value: unknown): value is MountCompositions {
     typeof number === 'number' && Number.isInteger(number) && number >= min && number <= max;
   return Object.entries(value).every(([direction, item]) => {
     if (!MOUNT_DIRECTIONS.some((key) => key === direction) || !item || typeof item !== 'object') return false;
-    const { rider, seatX, seatY, mountSize, source } = item as Partial<MountComposition>;
+    const { rider, seatX, seatY, mountSize, source, animalAnimations } = item as Partial<MountComposition>;
     if (!inRange(rider, 1, 4) || !inRange(seatX, MOUNT_SEAT.minX, MOUNT_SEAT.maxX) ||
         !inRange(seatY, MOUNT_SEAT.minY, MOUNT_SEAT.maxY) || !inRange(mountSize, MOUNT_SEAT.minSize, MOUNT_SEAT.maxSize)) return false;
+    if (animalAnimations !== undefined && (!animalAnimations || typeof animalAnimations !== 'object' ||
+        Array.isArray(animalAnimations) || !Object.entries(animalAnimations).every(([action, sequence]) =>
+          MOUNT_POSES.some((pose) => pose === action) && isMountSequence(sequence)))) return false;
     if (source === undefined) return true;
     if (!source || typeof source !== 'object') return false;
     return 'assetId' in source ? typeof source.assetId === 'string' && source.assetId.length > 0
@@ -83,14 +102,8 @@ function isMountAnimations(value: unknown): value is MountAnimations {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(([pose, directions]) =>
     MOUNT_POSES.some((key) => key === pose) && directions && typeof directions === 'object' && !Array.isArray(directions) &&
-    Object.entries(directions).every(([direction, sequence]) => {
-      if (!MOUNT_DIRECTIONS.some((key) => key === direction) || !sequence || typeof sequence !== 'object') return false;
-      const { frames, frameMs } = sequence as Partial<MountSequence>;
-      return Array.isArray(frames) && frames.length >= 1 && frames.length <= MOUNT_MAX_FRAMES &&
-        frames.every((id) => typeof id === 'string' && id.length > 0) &&
-        typeof frameMs === 'number' && Number.isInteger(frameMs) && frameMs % MOUNT_TICK_MS === 0 &&
-        frameMs >= MOUNT_TICK_MS && frameMs <= MOUNT_MAX_TICKS * MOUNT_TICK_MS;
-    }));
+    Object.entries(directions).every(([direction, sequence]) =>
+      MOUNT_DIRECTIONS.some((key) => key === direction) && isMountSequence(sequence)));
 }
 
 export const originalMounts = [

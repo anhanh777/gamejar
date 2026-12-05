@@ -8,18 +8,21 @@ interface Props {
   loop?: boolean;
   pending: boolean;
   hasFrames: boolean;
+  maxFrames?: number;
+  uploadLabel?: string;
   initialFile?: File;
   onFileChange?: (file: File | undefined) => void;
   onExtract: (file: File, options: VideoFrameOptions) => Promise<boolean>;
 }
 
-export function BattleVideoImport({ label, loop = false, pending, hasFrames, initialFile, onFileChange, onExtract }: Props) {
+export function BattleVideoImport({ label, loop = false, pending, hasFrames, maxFrames = MAX_VIDEO_FRAMES,
+  uploadLabel = 'Tải video', initialFile, onFileChange, onExtract }: Props) {
   const [file, setFile] = useState(initialFile);
   const [url, setUrl] = useState<string>();
   const [duration, setDuration] = useState<number>();
   const [start, setStart] = useState('0');
   const [end, setEnd] = useState('');
-  const [count, setCount] = useState('12');
+  const [count, setCount] = useState(String(Math.min(12, maxFrames)));
   const [background, setBackground] = useState<VideoBackground>('none');
   const [error, setError] = useState('');
   const videoProbe = useRef<AbortController>();
@@ -61,6 +64,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
     const options = { start: Number(start), end: Number(end), count: Number(count),
       loop, background };
     try {
+      if (options.count > maxFrames) throw new Error('Bộ này nhận tối đa ' + maxFrames + ' khung hình.');
       videoFramePlan(duration, options);
       setError('');
       if (await onExtract(file, options)) choose(undefined);
@@ -70,7 +74,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
   }
 
   return <>
-    <label className="btn btn-secondary file-button"><Film size={16} /> Tải video
+    <label className="btn btn-secondary file-button"><Film size={16} /> {uploadLabel}
       <input type="file" accept="video/mp4,video/webm,.mp4,.webm" aria-label={'Tải video · ' + label} disabled={pending}
         onChange={(event) => {
           const next = event.target.files?.[0];
@@ -89,7 +93,7 @@ export function BattleVideoImport({ label, loop = false, pending, hasFrames, ini
           value={start} onChange={(event) => setStart(event.target.value)} /></label>
         <label>Kết thúc (giây)<input type="number" min={0} max={duration} step="any" disabled={pending}
           value={end} onChange={(event) => setEnd(event.target.value)} /></label>
-        <label>Số khung<input type="number" min={2} max={MAX_VIDEO_FRAMES} step={1} disabled={pending}
+        <label>Số khung<input type="number" min={2} max={maxFrames} step={1} disabled={pending}
           value={count} onChange={(event) => setCount(event.target.value)} /></label>
       </div>}
       <label className="battle-video-check">Tách nền video

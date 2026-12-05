@@ -4,8 +4,10 @@ import type { MountProfile } from '../types/game';
 import { MOUNT_DIRECTIONS, MOUNT_MAX_FRAMES, MOUNT_MAX_TICKS, MOUNT_POSES, MOUNT_TICK_MS,
   type MountAction, type MountComposition, type MountDirection, type MountSequence } from '../services/mountProfiles';
 import { imageSource, type StudioImages } from '../services/studioArtwork';
+import type { VideoFrameOptions } from '../services/videoFrames';
 import { MountRideFrame } from './MountAnimationPreview';
 import { MountFrameComposer } from './MountFrameComposer';
+import { MountAnimalFrames } from './MountAnimalFrames';
 import type { ArtworkChoice } from './ArtworkPicker';
 
 const actionLabels = { idle: 'Đứng', move: 'Di chuyển' };
@@ -13,7 +15,7 @@ const directionLabels = { down: 'Xuống', right: 'Phải', up: 'Lên' };
 const emptyFrames: string[] = [];
 
 export function MountFrameEditor({ profile, images, pending, onUpload, onChange, onCompositionChange, onCompositionPick,
-  onCompositionPending, onCompose }: {
+  onCompositionPending, onCompose, onAnimalChange, onAnimalImages, onAnimalVideo }: {
   profile: MountProfile;
   images: StudioImages;
   pending: boolean;
@@ -23,6 +25,9 @@ export function MountFrameEditor({ profile, images, pending, onUpload, onChange,
   onCompositionPick: (direction: MountDirection, settings: MountComposition, choice: ArtworkChoice) => void;
   onCompositionPending: (pending: boolean) => void;
   onCompose: (direction: MountDirection, frames: Record<MountAction, string[]>) => void;
+  onAnimalChange: (action: MountAction, direction: MountDirection, sequence?: MountSequence) => void;
+  onAnimalImages: (action: MountAction, direction: MountDirection, files: File[]) => void;
+  onAnimalVideo: (action: MountAction, direction: MountDirection, file: File, options: VideoFrameOptions) => Promise<boolean>;
 }) {
   const [action, setAction] = useState<MountAction>('idle');
   const [direction, setDirection] = useState<MountDirection>('down');
@@ -78,7 +83,13 @@ export function MountFrameEditor({ profile, images, pending, onUpload, onChange,
       flip={direction === 'right' && flip} frameMs={frameMs} pending={pending}
       onChange={(settings) => onCompositionChange(direction, settings)}
       onPick={(settings, choice) => onCompositionPick(direction, settings, choice)}
-      onPending={onCompositionPending} onUse={(result) => onCompose(direction, result)} />}
+      onPending={onCompositionPending} onUse={(result) => onCompose(direction, result)}>
+      <MountAnimalFrames key={direction + ':' + action} label={actionLabels[action] + ' · ' + directionLabels[direction]}
+        sequence={profile.compositions?.[direction]?.animalAnimations?.[action]} images={images} pending={pending}
+        onChange={(sequence) => onAnimalChange(action, direction, sequence)}
+        onImages={(files) => onAnimalImages(action, direction, files)}
+        onVideo={(file, options) => onAnimalVideo(action, direction, file, options)} />
+    </MountFrameComposer>}
     {!!frames.length && <>
       <label className="pet-frame-speed">Thời gian mỗi khung · {frameMs} ms
         <input type="range" min={MOUNT_TICK_MS} max={MOUNT_TICK_MS * MOUNT_MAX_TICKS}
