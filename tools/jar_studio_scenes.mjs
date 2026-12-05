@@ -1,0 +1,216 @@
+import { readOriginalScene } from '../web/src/services/originalData.ts';
+
+const scenePath = (scene) => 'data/event/scene_' + scene + '.mid';
+const ORIGINAL_SCENES = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
+const MAX_ROOM_ENTRIES = 127;
+const LIMIT = 32767;
+const step = (opcode, args = [], textIds = []) => ({ opcode, args, textIds });
+const bufferOf = (data) => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+
+function integer(value, min, max, field) {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(field + ' phải là số nguyên từ ' + min + ' đến ' + max + '.');
+  }
+  return value;
+}
+
+function shorts(values) {
+  const out = Buffer.alloc(values.length * 2);
+  values.forEach((value, index) => out.writeInt16BE(value, index * 2));
+  return out;
+}
+
+function stringBytes(text, tiny = false) {
+  const size = integer(text.length, 0, tiny ? 127 : LIMIT, 'Độ dài văn bản');
+  const out = Buffer.alloc((tiny ? 1 : 2) + size * 2);
+  if (tiny) out.writeUInt8(size);
+  else out.writeInt16BE(size);
+  for (let index = 0; index < size; index++) out.writeUInt16BE(text.charCodeAt(index), (tiny ? 1 : 2) + index * 2);
+  return out;
+}
+
+function signedBytes(values) {
+  const out = Buffer.alloc(values.length);
+  values.forEach((value, index) => out.writeInt8(value, index));
+  return out;
+}
+
+function actorBytes(actor) {
+  const { recordSize, type, spriteId, parameter, x, y, visibility, mode, args } = actor;
+  const tail = type === 0 ? shorts(args)
+    : type === 1 ? Buffer.concat([signedBytes(args.slice(0, 1)), shorts(args.slice(1))])
+    : type === 2 ? Buffer.concat([shorts(args.slice(0, 1)), signedBytes(args.slice(1))])
+    : Buffer.concat([signedBytes(args.slice(0, 3)), shorts(args.slice(3))]);
+  return Buffer.concat([shorts([recordSize]), signedBytes([type]), shorts([spriteId, parameter, x, y]),
+    signedBytes([visibility, mode]), tail]);
+}
+
+function encodeRoom(room) {
+  const eventBytes = room.events.map(({ commands }) => Buffer.concat([shorts([commands.length]),
+    ...commands.map(({ opcode, args, textIds }) => Buffer.concat([
+      shorts([opcode]), signedBytes([args.length + textIds.length, args.length]), shorts([...args, ...textIds]),
+    ])),
+  ]));
+  return Buffer.concat([
+    shorts([room.strings.length]), ...room.strings.map((text) => stringBytes(text)),
+    stringBytes(room.name, true), shorts([room.mapId, room.flags, room.actors.length]), ...room.actors.map(actorBytes),
+    ...(room.actors.length ? [shorts([room.labels.length]), ...room.labels.map((label) => stringBytes(label, true))] : []),
+    shorts([room.events.length]), ...eventBytes,
+  ]);
+}
+
+function addActor(room, actor) {
+  const id = room.actors.length;
+  integer(id + 1, 1, MAX_ROOM_ENTRIES, 'Số đối tượng trong phòng ' + room.name);
+  room.actors.push({ id, ...actor });
+  return id;
+}
+
+function addEvent(room, commands) {
+  const id = room.events.length;
+  integer(id + 1, 1, MAX_ROOM_ENTRIES, 'Số sự kiện trong phòng ' + room.name);
+  room.events.push({ id, commands });
+  return id;
+}
+
+function dialogue(room, name, message) {
+  const id = room.strings.length;
+  integer(id + 2, 2, LIMIT, 'Số chuỗi trong phòng ' + room.name);
+  room.strings.push(name, message);
+  return step(4, [-1, 0], [id, id + 1]);
+}
+
+export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteIds, dialogs }) {
+  const npcs = mods.npcs ?? [];
+  const portals = mods.portals ?? [];
+  if (!Array.isArray(npcs) || !Array.isArray(portals)) throw new Error('NPC và cổng phải là danh sách.');
+  if (!npcs.length && !portals.length) return false;
+
+  const scenes = new Map();
+  const refs = new Map();
+  const activeRooms = new Set();
+  const occupied = new Set();
+  const terrain = new Map();
+
+  for (const scene of ORIGINAL_SCENES) {
+    const path = scenePath(scene);
+    // The same scene can already contain a modified starter event.
+    const source = patches.get(path) ?? read(path);
+    const rooms = readOriginalScene(bufferOf(source));
+    const raw = [];
+    let offset = 2 + rooms.length * 2;
+    for (const room of rooms) {
+      const length = source.readInt16BE(2 + room.id * 2);
+      raw.push(source.subarray(offset, offset + length));
+      offset += length;
+      const list = refs.get(room.mapId) ?? [];
+      list.push({ scene, room });
+      refs.set(room.mapId, list);
+    }
+    scenes.set(scene, { path, rooms, raw, originalCounts: rooms.map(({ actors }) => actors.length) });
+  }
+
+  function resolveRoom(mapId) {
+    const candidates = refs.get(mapId) ?? [];
+    if (candidates.length !== 1) {
+      throw new Error('Map #' + mapId + (candidates.length ? ' có nhiều phòng cốt truyện. Chưa thể chọn phòng JAR từ cấu hình này.'
+        : ' không có phòng gốc trong JAR.'));
+    }
+    const ref = candidates[0];
+    if (!activeRooms.has(ref.room)) {
+      if (!encodeRoom(ref.room).equals(scenes.get(ref.scene).raw[ref.room.id])) {
+        throw new Error('Không thể bảo toàn dữ liệu gốc của phòng ' + ref.room.name + '.');
+      }
+      activeRooms.add(ref.room);
+    }
+    return ref;
+  }
+
+  function tile(ref, x, y, label, reserve = true) {
+    const mapId = ref.room.mapId;
+    if (!terrain.has(mapId)) terrain.set(mapId, loadMap(mapId));
+    const map = terrain.get(mapId);
+    integer(x, 0, map.width - 1, 'Cột ' + label);
+    integer(y, 0, map.height - 1, 'Hàng ' + label);
+    if (map.layers[0]?.grid?.[y]?.[x] !== 0) throw new Error(label + ' phải nằm trên ô đi được.');
+    const key = mapId + ':' + x + ':' + y;
+    const hasOriginal = ref.room.actors.some((actor) => actor.id < scenes.get(ref.scene).originalCounts[ref.room.id] &&
+      Math.floor(actor.x / map.tileSize) === x && Math.floor(actor.y / map.tileSize) === y);
+    if (hasOriginal || occupied.has(key)) throw new Error(label + ' trùng đối tượng hoặc cổng trên bản đồ.');
+    if (reserve) occupied.add(key);
+    return { x: x * map.tileSize + Math.floor(map.tileSize / 2), y: y * map.tileSize + Math.floor(map.tileSize / 2) };
+  }
+
+  const planned = portals.map((portal) => {
+    if (!portal || typeof portal.id !== 'string') throw new Error('Cổng Studio thiếu mã.');
+    const from = resolveRoom(portal.fromMapId);
+    const to = resolveRoom(portal.toMapId);
+    const position = tile(from, portal.x, portal.y, 'Cổng ' + portal.id);
+    return { portal, from, to, position };
+  });
+
+  for (const npc of npcs) {
+    if (!npc || typeof npc.id !== 'string' || typeof npc.name !== 'string' || !npc.name.trim()) {
+      throw new Error('NPC Studio thiếu tên hoặc mã.');
+    }
+    if (npc.assetId) throw new Error('NPC ' + npc.name + ' cần dùng sprite JAR để đóng gói. Ảnh tải riêng chưa được hỗ trợ.');
+    if (npc.challenge) throw new Error('NPC ' + npc.name + ' có đấu tập riêng chưa được hỗ trợ khi đóng gói.');
+    if (!nativeSpriteIds.has(npc.spriteId)) throw new Error('NPC ' + npc.name + ' dùng sprite JAR không hợp lệ.');
+    const { scene, room } = resolveRoom(npc.mapId);
+    const { x, y } = tile({ scene, room }, npc.x, npc.y, 'NPC ' + npc.name);
+    const label = room.labels.push(npc.name.trim()) - 1;
+    const actor = addActor(room, { recordSize: 13, type: 0, spriteId: npc.spriteId, parameter: 0,
+      x, y, visibility: 1, mode: 1, args: [256, 0, 0, label] });
+    const lines = npc.dialogIndex === undefined ? [npc.dialog] : dialogs()[npc.dialogIndex];
+    if (!Array.isArray(lines) || lines.some((line) => typeof line !== 'string')) throw new Error('Lời thoại NPC không hợp lệ.');
+    const text = lines.join('\n').trim() || '…';
+    if (!npc.quest) {
+      addEvent(room, [step(16, [actor]), dialogue(room, npc.name, text), step(42)]);
+      continue;
+    }
+    const quest = npc.quest;
+    if (typeof quest.title !== 'string' || !quest.title.trim() || quest.targetMapId === npc.mapId) {
+      throw new Error('Nhiệm vụ của ' + npc.name + ' cần tên và bản đồ đích khác bản đồ NPC.');
+    }
+    integer(quest.gold, 0, LIMIT, 'Vàng thưởng nhiệm vụ ' + quest.title);
+    const target = resolveRoom(quest.targetMapId);
+    // The earlier reward event consumes the interaction first after the visit is recorded.
+    const reward = addEvent(room, []);
+    const goal = text + '\n' + quest.title + '\nĐến ' + target.room.name + ' rồi quay lại gặp ' + npc.name + '.';
+    const accepted = addEvent(room, [step(16, [actor]), dialogue(room, npc.name, goal), step(14)]);
+    const visited = addEvent(target.room, [step(15, [scene, room.id, accepted]), step(14)]);
+    room.events[reward].commands = [
+      step(79, [target.scene, target.room.id, visited, actor]),
+      dialogue(room, npc.name, 'Đã hoàn thành: ' + quest.title),
+      ...(quest.gold ? [step(31, [0, 0, quest.gold])] : []),
+      step(31, [0, 1, 1]),
+      step(14),
+    ];
+    addEvent(room, [step(16, [actor]), dialogue(room, npc.name, text), step(42)]);
+  }
+
+  const destinations = new Map();
+  for (const { portal, from, to, position } of planned) {
+    const key = portal.toMapId + ':' + portal.toX + ':' + portal.toY;
+    if (!destinations.has(key)) {
+      const { x, y } = tile(to, portal.toX, portal.toY, 'Điểm đến ' + portal.id, false);
+      // A room entered via an arrival actor shifts the player down by 32 pixels.
+      destinations.set(key, addActor(to.room, { recordSize: 8, type: 2, spriteId: 223, parameter: 0,
+        x, y: y - 32, visibility: 0, mode: 0, args: [0] }));
+    }
+    const { x, y } = position;
+    // This native portal sprite triggers from any direction.
+    addActor(from.room, { recordSize: 11, type: 1, spriteId: 310, parameter: 0,
+      x, y, visibility: 1, mode: 1, args: [0, to.scene, to.room.id, destinations.get(key)] });
+  }
+
+  for (const { path, rooms, raw } of scenes.values()) {
+    if (!rooms.some((room) => activeRooms.has(room))) continue;
+    const encoded = rooms.map((room) => activeRooms.has(room) ? encodeRoom(room) : raw[room.id]);
+    const data = Buffer.concat([shorts([rooms.length, ...encoded.map((entry) =>
+      integer(entry.length, 1, LIMIT, 'Kích thước phòng JAR'))]), ...encoded]);
+    readOriginalScene(bufferOf(data));
+    patches.set(path, data);
+  }
+  return true;
+}

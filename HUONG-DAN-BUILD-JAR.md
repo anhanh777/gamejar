@@ -66,6 +66,15 @@ Có thể tạo bộ **Trúng đòn** thử từ khung **Đứng** đầu tiên 
 node .\tools\repack_jar.mjs .\vqsv-diepanan-trung-don.json .\vqsv-diepanan-ba-tu-the.jar .\vqsv-6.jar
 ```
 
+## Xuất NPC, cổng và nhiệm vụ
+
+1. Trong **Quản lý Map**, chọn map và ô đi được. Dùng lớp **NPC** để đặt nhân vật, chọn sprite JAR và nhập hội thoại. Có thể chọn hội thoại có sẵn trong phần cấu hình NPC.
+2. Dùng lớp **Cổng** để đặt điểm đi và chọn map, cột, hàng của điểm đến. Muốn đi hai chiều, đặt thêm cổng chiều ngược lại tại một ô khác điểm đáp. Công cụ báo lỗi nếu trùng đối tượng gốc hoặc map có nhiều phòng trong JAR, vì JSON hiện chỉ ghi mã map.
+3. Nếu NPC giao nhiệm vụ, nhập tên, map cần đến và số vàng. Nói chuyện để nhận, đến map đích rồi quay lại nhận vàng và một huy chương. Tiến độ nằm trong save của bản Studio. Theo dõi bằng hội thoại của NPC.
+4. **Nhập & Xuất → Xuất JSON**, rồi đóng gói từ `vqsv-6.jar` như ở mục 3. JAR có NPC hoặc cổng được gắn một tên Studio và vùng save riêng. Khi thay cấu hình NPC hoặc cổng, bản mới có mã khác. Mở lại JAR tương ứng để dùng save đã có.
+
+Phạm vi hiện tại gồm NPC dùng sprite JAR, hội thoại, cổng một chiều theo tọa độ và nhiệm vụ đi–về. Ảnh NPC tải riêng, đấu tập từ NPC, nhật ký nhiệm vụ gốc và phần mở khóa đi dưới nước của ví dụ web chưa được xuất theo nhánh này.
+
 ## Nếu build bị lỗi
 
 - **Không tìm thấy JSON** — Kiểm tra tên và ngày sửa của `E:\modgame\vqsv-studio-mods.json`. Dùng gói từ nút **Xuất JSON** của Studio.

@@ -158,11 +158,60 @@ test('unsupported additions, deletions, and identifier conflicts fail without cr
   const newItem = defaults();
   newItem.items.push({ id: 9000, isCustom: true });
   assert.throws(() => packJar(newItem, base, output), /bản ghi mới/);
-  assert.throws(() => packJar({ npcs: [{ id: 'draft' }] }, base, output), /npcs/);
+  assert.throws(() => packJar({ npcs: [{ id: 'draft' }] }, base, output), /NPC/);
   assert.throws(() => packJar({ newGameChanges: [{ category: 'pet', petId: 0, level: 5 }] }, base, output),
     /chỉ hỗ trợ vàng và huy chương/);
   assert.equal(existsSync(output), false);
   assert.throws(() => packJar({}, base, base), /đã tồn tại/);
+}));
+
+test('Studio scenes append native NPC, portal, and quest records without replacing original story events', () => temporary((folder) => {
+  const npc = { id: 'survey', mapId: 2, x: 4, y: 3, name: 'NPC Studio', spriteId: 66, dialog: 'Xin chào.',
+    quest: { title: 'Khảo sát đường làng', targetMapId: 5, gold: 200 } };
+  const portal = { id: 'bridge', fromMapId: 2, x: 6, y: 3, toMapId: 5, toX: 4, toY: 3 };
+  const output = join(folder, 'scenes.jar');
+  const scene = 'data/event/scene_1.mid';
+  const stores = 'game/k.class';
+  const manifest = 'META-INF/MANIFEST.MF';
+  assert.deepEqual(packJar({ npcs: [npc], portals: [portal] }, base, output).sort(), [manifest, scene, stores]);
+  const original = join(folder, 'original');
+  const patched = join(folder, 'patched');
+  const before = unpack(base, original);
+  const after = unpack(output, patched);
+  assert.deepEqual(Object.keys(before).filter((path) => before[path] !== after[path]).sort(), [manifest, scene, stores]);
+  const rooms = (dir) => {
+    const bytes = readFileSync(join(dir, scene));
+    return readOriginalScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  };
+  const [beforeStart, beforeTarget, ...beforeOther] = rooms(original);
+  const [start, target, ...other] = rooms(patched);
+  assert.deepEqual(other, beforeOther);
+  for (const [current, previous] of [[start, beforeStart], [target, beforeTarget]]) {
+    for (const key of ['events', 'actors', 'labels', 'strings']) {
+      assert.deepEqual(current[key].slice(0, previous[key].length), previous[key]);
+    }
+  }
+
+  const [actor, gate] = start.actors.slice(beforeStart.actors.length);
+  assert.deepEqual([actor.type, actor.spriteId, actor.x, actor.y], [0, 66, 72, 56]);
+  assert.equal(start.labels[actor.args[3]], npc.name);
+  const arrival = target.actors.at(-1);
+  assert.deepEqual([arrival.type, arrival.visibility, arrival.x, arrival.y + 32], [2, 0, 72, 56]);
+  assert.deepEqual(gate.args.slice(1), [1, target.id, arrival.id]);
+  const [reward, accept, repeat] = start.events.slice(beforeStart.events.length);
+  const visit = target.events.at(-1);
+  assert.deepEqual(reward.commands.map(({ opcode }) => opcode), [79, 4, 31, 31, 14]);
+  assert.deepEqual(reward.commands[0].args, [1, target.id, visit.id, actor.id]);
+  assert.deepEqual(reward.commands.slice(2, 4).map(({ args }) => args), [[0, 0, 200], [0, 1, 1]]);
+  assert.deepEqual(visit.commands[0].args, [1, start.id, accept.id]);
+  assert.deepEqual(repeat.commands.map(({ opcode }) => opcode), [16, 4, 42]);
+  assert.match(readFileSync(join(patched, manifest), 'utf8'), /Studio [0-9A-F]{8}/);
+  assert.notDeepEqual(before[stores], after[stores]);
+
+  const invalid = join(folder, 'occupied.jar');
+  assert.throws(() => packJar({ npcs: [{ ...npc, x: portal.x }], portals: [portal] }, base, invalid), /trùng/);
+  assert.throws(() => packJar({ npcs: [{ ...npc, mapId: 4 }] }, base, invalid), /nhiều phòng cốt truyện/);
+  assert.equal(existsSync(invalid), false);
 }));
 
 test('accepts retired Studio species IDs without altering the JAR and rejects remaining references', () => temporary((folder) => {

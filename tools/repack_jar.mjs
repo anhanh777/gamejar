@@ -12,6 +12,7 @@ import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
+import { patchStudioScenes } from './jar_studio_scenes.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -203,9 +204,6 @@ function planPatches(mods, read, temporary) {
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
   if (mods.items !== undefined && mods.itemSchema !== 2) fail('Danh sách vật phẩm cần itemSchema 2 để xác định mã gốc.');
   if (mods.newGameChanges !== undefined && !Array.isArray(mods.newGameChanges)) fail('Cấu hình Khi chơi mới phải là một danh sách.');
-  for (const key of ['portals', 'npcs']) {
-    if (mods[key] !== undefined && (!Array.isArray(mods[key]) || mods[key].length)) fail('Chưa hỗ trợ xuất ' + key + '.');
-  }
   const customPets = Array.isArray(mods.pets) ? mods.pets.filter((entry) => entry?.isCustom) : [];
   const starters = (mods.newGameChanges ?? []).filter((change) => change?.category === 'pet');
   const assets = record(mods.customAssets ?? {}, 'customAssets');
@@ -298,12 +296,19 @@ function planPatches(mods, read, temporary) {
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
   const hasArtwork = addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary);
+  const hasScenes = patchStudioScenes({
+    mods, read, patches,
+    loadMap: (id) => mods.editedMaps?.[id] ?? JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8')),
+    nativeSpriteIds: mods.npcs?.length ? new Set(tables('data/script/sprite.mid')[0].map(([id]) => id)) : new Set(),
+    dialogs: () => tables(dialogPath)[0].map((lines, id) => mods.editedDialogs?.[id] ?? lines),
+  });
   const expandedRoster = species.length > 1 || species.some((entry) => entry.element < 6);
   if (skillCatalog.active || hasArtwork || expandedRoster) patchSkillRuntime(read, patches, temporary, hasArtwork);
-  if (species.length || skillCatalog.active) {
+  if (species.length || skillCatalog.active || hasScenes) {
     // An older mod save may refer to different species or have a shorter bestiary.
-    const rosterKey = expandedRoster ? createHash('sha256')
+    const rosterKey = expandedRoster || hasScenes ? createHash('sha256')
       .update(JSON.stringify(species.map(({ id, speciesKey, name }) => [id, speciesKey ?? name])))
+      .update(hasScenes ? JSON.stringify(['studio-scenes-v1', mods.npcs ?? [], mods.portals ?? []]) : '')
       .digest('hex').slice(0, 8).toUpperCase() : undefined;
     isolateStudioJar(read, patches, skillCatalog.active, rosterKey);
   }
