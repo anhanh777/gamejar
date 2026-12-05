@@ -166,6 +166,7 @@ export interface PartyPetSlot {
   bonusHp?: number;
   equippedItemId?: number;
   skillUses?: Record<number, number>;
+  quality?: number;
   learnedSkillIds?: number[];
   legacySkillIds?: number[];
 }
@@ -198,11 +199,18 @@ export interface GameDatabase {
   modInfo: number[][];
   mapIndex: MapSummary[];
   originalPortals: CustomPortal[];
+  encounterRooms?: EncounterRoom[];
   hiddenSkills?: ReadonlySet<number>;
 }
 
 export interface StudioElement { name: string; archived?: boolean }
 export interface StudioSkill { name: string; element: number; templateId: number; power: number; uses: number; tier: number; archived?: boolean }
+
+export type EncounterTerrain = 0 | 1 | 2 | 4;
+export interface EncounterSpecies { petId: number; terrain: EncounterTerrain; minQuality: number; maxQuality: number }
+export interface EncounterConfig { enabled: boolean; minLevel: number; maxLevel: number; species: EncounterSpecies[] }
+export interface EncounterRoom { id: number; scene: number; room: number; mapId: number; name: string; original: EncounterConfig }
+export interface EncounterRoll { petId: number; level: number; quality: number }
 
 export type ModCurrency = 'gold' | 'medal';
 
@@ -219,6 +227,7 @@ export interface StudioModState {
   editedMaps: Record<number, GameMap>;
   editedDialogs: Record<number, string[]>;
   nativeEdits?: NativeEdits;
+  editedEncounters?: Record<number, EncounterConfig>;
   customAssets: Record<string, string>; // key -> dataURL
   skillArtwork?: Record<number, SkillArtwork>;
   elements?: Record<number, StudioElement>;

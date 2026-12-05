@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
+import { isEncounterEdits } from '../web/src/services/mapEncounters.ts';
 import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
 import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
@@ -202,7 +203,7 @@ function patchMap(raw, before, after, tileLimit) {
 function planPatches(mods, read, temporary) {
   record(mods, 'Gói mod');
   const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
-    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges', 'nativeEdits'];
+    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges', 'editedEncounters', 'nativeEdits'];
   const extra = Object.keys(mods).find((key) => !allowed.includes(key));
   if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
@@ -210,6 +211,8 @@ function planPatches(mods, read, temporary) {
   if (mods.newGameChanges !== undefined && !Array.isArray(mods.newGameChanges)) fail('Cấu hình Khi chơi mới phải là một danh sách.');
   const customPets = Array.isArray(mods.pets) ? mods.pets.filter((entry) => entry?.isCustom) : [];
   const starters = (mods.newGameChanges ?? []).filter((change) => change?.category === 'pet');
+  const encounters = mods.editedEncounters ?? {};
+  if (!isEncounterEdits(encounters)) fail('Cấu hình gặp hoang dã không hợp lệ.');
   const assets = record(mods.customAssets ?? {}, 'customAssets');
   if (Object.values(assets).some((asset) => !isJarImage(asset))) fail('customAssets chứa ảnh không đúng định dạng.');
   const patches = new Map();
@@ -233,7 +236,8 @@ function planPatches(mods, read, temporary) {
   // Studio retains retired IDs to avoid reusing them. The native JAR has no entries for those species.
   const deletedPets = new Set((mods.deletedPetIds ?? []).map((id) =>
     integer(id, originalPets.length, Number.MAX_SAFE_INTEGER, 'Mã loài tùy chỉnh đã xóa')));
-  if (customPets.some((entry) => deletedPets.has(entry.id)) || starters.some((entry) => deletedPets.has(entry.petId))) {
+  if (customPets.some((entry) => deletedPets.has(entry.id)) || starters.some((entry) => deletedPets.has(entry.petId))
+    || Object.values(encounters).some((config) => config.enabled && config.species.some((entry) => deletedPets.has(entry.petId)))) {
     fail('Gói mod vẫn tham chiếu tới loài đã xóa. Kiểm tra danh mục, đội hình khi chơi mới và phòng hoang dã.');
   }
   const customIds = new Set(customPets.map((entry) => entry.id));
@@ -246,11 +250,13 @@ function planPatches(mods, read, temporary) {
     integer(entry.level, 1, 50, 'Cấp sủng vật khi chơi mới');
   }
   const startingIds = new Set(customStarters.map((entry) => entry.petId));
+  const wildIds = new Set(Object.values(encounters).flatMap((config) =>
+    config.enabled ? config.species.map((entry) => entry.petId) : []));
   const species = customPets.toSorted((first, second) => first.id - second.id);
   for (const entry of species) {
     integer(entry.id, originalPets.length, 32767, 'Mã sủng vật Studio');
-    if (!startingIds.has(entry.id)) {
-      fail('Sủng vật #' + entry.id + ' ' + entry.name + ' cần được gán vào đội hình khi chơi mới.');
+    if (!startingIds.has(entry.id) && !wildIds.has(entry.id)) {
+      fail('Sủng vật #' + entry.id + ' ' + entry.name + ' cần được gán vào đội hình khi chơi mới hoặc một phòng hoang dã.');
     }
   }
   const start = initialJarBalances((mods.newGameChanges ?? []).filter((change) => !customStarters.includes(change)));
@@ -292,10 +298,30 @@ function planPatches(mods, read, temporary) {
   }
   const nativePetIds = species.length
     ? addCustomSpecies({
-      species, starters: customStarters, assets, db, textReference,
+      species, starters: customStarters, wildIds, assets, db, textReference,
       read, tables, encodeDb, patches, temporary, applySkillProfile: skillCatalog.applyProfile,
     })
     : new Map();
+  if (Object.keys(encounters).length) {
+    const path = 'data/script/petArea.mid';
+    const [areas] = tables(path);
+    const rooms = JSON.parse(readFileSync(join(root, 'web/public/assets/map/encounters.json'), 'utf8'));
+    const validRooms = new Set(rooms.map((room) => room.id));
+    for (const [key, config] of Object.entries(encounters)) {
+      const id = Number(key);
+      if (!validRooms.has(id) || !areas[id]) fail('Không tìm thấy phòng JAR #' + id);
+      const [scene, room] = areas[id];
+      const entries = config.species.flatMap(({ petId, terrain, minQuality, maxQuality }) => {
+        const nativeId = nativePetIds.get(petId) ?? (petId < originalPets.length ? petId : -1);
+        if (config.enabled && nativeId === -1) fail('Phòng #' + id + ' tham chiếu tới pet chưa đóng gói #' + petId);
+        return [nativeId, terrain, minQuality, maxQuality];
+      });
+      areas[id] = config.enabled ? [scene, room, config.species.length, config.minLevel, config.maxLevel, ...entries]
+        : [scene, room, -1];
+    }
+    const updated = encodeDb([areas]);
+    if (!updated.equals(read(path))) patches.set(path, updated);
+  }
   const updatedDb = encodeDb(db);
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));

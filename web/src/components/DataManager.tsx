@@ -8,7 +8,7 @@ import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { speciesProfileError } from '../services/petProfile';
 import { catalogError, withStudioSkills } from '../services/studioSkills';
 import { decodeArtwork, imageSource, referencedArtwork } from '../services/studioArtwork';
-
+import { encounterEditError } from '../services/mapEncounters';
 import { loadOriginalData, readOriginalScene, readOriginalTable, sceneDialogueIds } from '../services/originalData';
 import { isNativeScene, nativeColumnIsEditable } from '../services/nativeEdits';
 import { editableStoryPet, parseStoryPetKey, storyPetLevelLimit } from '../services/nativeStoryPets';
@@ -84,7 +84,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     try {
       const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
       await checkNativeEdits(next);
-      const issue = catalogError(gameDb, next);
+      const issue = catalogError(gameDb, next) ?? encounterEditError(gameDb, next);
       if (issue) throw new Error(issue);
       const importedDb = withStudioSkills(gameDb, next);
       if (Object.keys(next.skillArtwork ?? {}).some((id) => !importedDb.db[1][Number(id)])) {
@@ -182,7 +182,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
             if (!cloud) throw new Error('Chưa có dữ liệu mod nào trên Cloud.');
             const next = normalizeStudioMods(parseStudioMods(JSON.stringify(cloud)), gameDb);
             await checkNativeEdits(next);
-            const issue = catalogError(gameDb, next);
+            const issue = catalogError(gameDb, next) ?? encounterEditError(gameDb, next);
             if (issue) throw new Error(issue);
             const checked = replacePetCatalog(mods, next, playerSave, gameDb.db[0].length);
             protectOwnedSkills(withStudioSkills(gameDb, next), checked);
@@ -199,7 +199,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     <section className="panel studio-card">
       <h2>Dữ liệu hiện tại</h2>
       <p>{mods.items.length} vật phẩm · {mods.pets.length} sủng vật · {mods.npcs.length} NPC</p>
-      <p className="muted">{Object.keys(mods.editedMaps).length} bản đồ đã chỉnh · {mods.portals.length} cổng</p>
+      <p className="muted">{Object.keys(mods.editedMaps).length} bản đồ đã chỉnh · {Object.keys(mods.editedEncounters ?? {}).length} phòng gặp hoang dã đã chỉnh · {mods.portals.length} cổng</p>
       <button className="btn btn-danger" disabled={busy} onClick={restoreMods}><RotateCcw size={17} /> Khôi phục dữ liệu mod</button>
     </section>
   </div>;

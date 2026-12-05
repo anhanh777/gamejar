@@ -20,6 +20,7 @@ import {
   CustomNpc,
   CustomPet,
   CustomPortal,
+  EncounterRoll,
   GameMap,
   PartyPetSlot,
   PlayerSaveState,
@@ -44,6 +45,7 @@ import { PetRoster } from './PetRoster';
 import { SpritePreview } from './SpritePreview';
 import { BattleMove, BattleMoveBar } from './BattleMoveBar';
 import { SkillPracticeReport, type PracticeEntry } from './SkillPracticeReport';
+import { encounterDistance, encounterQualityFactors, isEncounterTerrain, mapEncounterRoom, rollEncounter, roomEncounters } from '../services/mapEncounters';
 import { drawSkillEffect, loadSkillArt } from '../services/skillEffects';
 import { skillEffectVisualId, skillVideoLength } from '../services/skillArtwork';
 import { drawSkillVideo, loadedSkillVideo, loadSkillVideo } from '../services/skillVideoEffect';
@@ -56,7 +58,8 @@ interface GamePlayerProps {
   playerSave: PlayerSaveState;
   testing?: boolean;
   embeddedTest?: boolean;
-  studioEncounter?: { petId: number; level: number };
+  studioEncounter?: Omit<EncounterRoll, 'quality'> & { quality?: number };
+  studioRoomId?: number;
   studioSkillId?: number;
   onPracticeReport?: (entries: PracticeEntry[]) => void;
   getStartingSave?: () => ReturnType<typeof createStartingSave>;
@@ -90,6 +93,7 @@ interface BattleState {
   enemyLevel: number;
   enemyHp: number;
   enemyMaxHp: number;
+  enemyQuality?: number;
   enemySpriteId: number;
   log: string;
   trainerId?: string;
@@ -135,6 +139,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   testing = false,
   embeddedTest = false,
   studioEncounter,
+  studioRoomId,
   studioSkillId,
   onPracticeReport,
   getStartingSave,
@@ -145,6 +150,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   const gameBodyRef = useRef<HTMLDivElement>(null);
   const movingBetweenMaps = useRef(false);
   const battleAction = useRef(false);
+  const encounterSteps = useRef(0);
   const afterBattlePlayback = useRef<() => void>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -600,7 +606,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     return () => cancelAnimationFrame(animation);
   }, [battle, enemySprite, myPetSprite, animTick, battleEffect, visualHit, battleStepLength, stars, itemSheetImg, videoEffect, mods.customAssets, battleDensity]);
 
-  const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc) => {
+  const beginBattle = useCallback((pet: CustomPet, lv: number, trainer?: CustomNpc, quality?: number) => {
     if (battle || battleAction.current || movingBetweenMaps.current || !playerSave.party.some((slot) => slot.hp > 0)) return;
     if ((playerSave.party[0]?.hp ?? 0) <= 0) {
       const next = [...playerSave.party];
@@ -608,7 +614,9 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       next.unshift(...next.splice(index, 1));
       onUpdateSave({ ...playerSave, party: next });
     }
-    const maxHp = encounterMaxHp(pet.hp, lv);
+    const row = quality !== undefined && !pet.isCustom ? gameDb.db[0][pet.id] : undefined;
+    const baseHp = row ? row[5] + row[6] * lv + row[7] + pet.hp - row[4] * 10 : encounterMaxHp(pet.hp, lv);
+    const maxHp = Math.max(1, Math.trunc(baseHp * (encounterQualityFactors[(quality ?? 3) - 1] ?? 100) / 100));
     setBattleHistory([]);
     pendingPracticeEntries.current = [];
     setPracticeEntries([]);
@@ -618,6 +626,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       enemyLevel: lv,
       enemyHp: maxHp,
       enemyMaxHp: maxHp,
+      enemyQuality: quality,
       enemySpriteId: pet.spriteId,
       enemyLearnedSkillIds: encounterSkills(gameDb, pet, lv),
       trainerId: trainer?.id,
@@ -625,26 +634,30 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
     });
   }, [battle, gameDb, playerSave, onUpdateSave]);
 
-  const startWildBattle = useCallback(() => {
-    if (studioEncounter) {
-      const opponent = mods.pets.find((pet) => pet.id === studioEncounter.petId);
-      if (opponent) beginBattle(opponent, studioEncounter.level);
-      return;
-    }
-    const area = Math.max(0, gameDb.mapIndex.findIndex((map) => map.id === playerSave.mapId));
-    const available = mods.pets.filter((pet) => !pet.archived && pet.wild !== false);
-    const preferred = available.filter((pet) => pet.element === area % 7);
-    const pool = preferred.length ? preferred : available;
-    const pet = pool[Math.floor(Math.random() * pool.length)];
-    if (pet) beginBattle(pet, Math.min(LEVEL_LIMIT, 2 + Math.floor(area / 2) + Math.floor(Math.random() * 5)));
-  }, [beginBattle, mods.pets, gameDb.mapIndex, playerSave.mapId, studioEncounter]);
+  const encounterRoom = mapEncounterRoom(gameDb, playerSave.mapId, studioRoomId);
+  const encounterConfig = encounterRoom && roomEncounters(encounterRoom, mods);
+  useEffect(() => {
+    encounterSteps.current = encounterRoom ? encounterDistance(encounterRoom) : 0;
+  }, [encounterRoom]);
+
+  const startEncounter = useCallback((entry: Omit<EncounterRoll, 'quality'> & { quality?: number }) => {
+    const opponent = mods.pets.find((pet) => pet.id === entry.petId);
+    if (opponent) beginBattle(opponent, entry.level, undefined, entry.quality);
+  }, [beginBattle, mods.pets]);
+
+  const startWildBattle = useCallback((x: number, y: number, manual = false) => {
+    const terrain = currentMap?.layers[0]?.grid?.[y]?.[x];
+    const encounter = encounterConfig && isEncounterTerrain(terrain) && rollEncounter(encounterConfig, mods, terrain);
+    if (encounter) startEncounter(encounter);
+    else if (manual) showToast('Ô này chưa có nhóm sủng vật hoang dã.');
+  }, [currentMap, encounterConfig, mods, showToast, startEncounter]);
 
   const openedStudioBattle = useRef(false);
   useEffect(() => {
     if (!studioEncounter || openedStudioBattle.current) return;
     openedStudioBattle.current = true;
-    startWildBattle();
-  }, [studioEncounter, startWildBattle]);
+    startEncounter(studioEncounter);
+  }, [studioEncounter, startEncounter]);
 
   const confirmTitleOption = useCallback(
     (idx: number) => {
@@ -745,8 +758,13 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       }
 
       onUpdateSave({ ...moving, x: nx, y: ny });
-      if (!playerSave.repelSteps && Math.random() < 0.09) {
-        startWildBattle();
+      if (encounterRoom && encounterConfig?.enabled && !playerSave.repelSteps) {
+        // Web moves one tile at a time. The JAR typically advances four pixels per update.
+        encounterSteps.current -= Math.max(1, Math.floor(currentMap.tileSize / 4));
+        if (encounterSteps.current <= 0) {
+          encounterSteps.current = encounterDistance(encounterRoom);
+          startWildBattle(nx, ny);
+        }
       }
     },
     [
@@ -763,6 +781,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       onUpdateSave,
       showToast,
       startWildBattle,
+      encounterRoom,
+      encounterConfig,
     ]
   );
 
@@ -914,7 +934,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
 
   const enemyCombatant = (opponent: BattleState) => makeCombatant({
     petId: opponent.enemyPetId, level: opponent.enemyLevel,
-    hp: opponent.enemyHp, maxHp: opponent.enemyMaxHp, exp: 0,
+    hp: opponent.enemyHp, maxHp: opponent.enemyMaxHp, exp: 0, quality: opponent.enemyQuality,
   }, opponent.enemyStatuses);
 
   const resolveMove = (actor: Combatant, target: Combatant, skill: (BattleSkill & { name: string }) | undefined,
@@ -1108,6 +1128,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       const pending = receivePet({ ...turn.save, inventory }, {
         petId: battle.enemyPetId, level: battle.enemyLevel,
         hp: Math.max(1, battle.enemyHp), maxHp: battle.enemyMaxHp, exp: 0,
+        quality: battle.enemyQuality,
         learnedSkillIds: battle.enemyLearnedSkillIds, skillUses: battle.enemySkillUses,
       });
       if (!pending) {
@@ -1210,7 +1231,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
       {statusName(gameDb.db, gameDb.chs, status)} <b>{status.turns}</b>
     </span>)}
   </div> : null;
-  const areaName = gameDb.chs[384 + playerSave.mapId] ?? 'Map #' + playerSave.mapId;
+  const areaName = encounterRoom?.name ?? 'Map #' + playerSave.mapId;
   const portalName = (portal: CustomPortal) => gameDb.chs[384 + portal.toMapId] || `Map #${portal.toMapId}`;
   const quests = mods.npcs.flatMap((npc) => {
     const status = playerSave.questProgress?.[npc.id];
@@ -1281,7 +1302,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
               </div>}
               <div className="fighter fighter-enemy">
                 <div className="fighter-name"><strong>{battle.enemyName}</strong><span>Cấp {battle.enemyLevel}</span></div>
-                <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}</span>
+                <span className="fighter-context">{battle.trainerId ? 'Đấu tập với NPC' : 'Sủng vật hoang dã'}
+                  {battle.enemyQuality !== undefined && ' · Phẩm chất ' + battle.enemyQuality}</span>
                 <HealthBar label={'HP ' + battle.enemyName} hp={shownEnemyHp} max={battle.enemyMaxHp} enemy />
                 {statusTags(battle.enemyStatuses)}
               </div>
@@ -1532,7 +1554,8 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
         </section>}
         <button className="btn btn-primary" disabled={mapSelectionBlocked} onClick={() => {
           setGameScreen('overworld');
-          startWildBattle();
+          if (studioEncounter) startEncounter(studioEncounter);
+          else startWildBattle(playerSave.x, playerSave.y, true);
         }}><Swords size={15} /> Gặp Quái Ngay (Test)</button>
         <label className="map-select-field">Chuyển nhanh Map (Test):
           <select value={playerSave.mapId} disabled={mapSelectionBlocked} onChange={(event) => selectMap(Number(event.target.value))}>

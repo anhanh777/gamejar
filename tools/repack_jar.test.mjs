@@ -455,3 +455,23 @@ test('a single map cell edit preserves all other JAR entries and map bytes', () 
   assert.equal(patched[changed[0]], 1);
   assert.deepEqual([...patched.subarray(changed[0] - 3, changed[0] - 1)], [7, 6]);
 }));
+
+test('wild encounter edits target a room and leave other rooms sharing the map untouched', () => temporary((folder) => {
+  const path = 'data/script/petArea.mid';
+  const sourceFolder = join(folder, 'original');
+  const outputFolder = join(folder, 'patched');
+  const output = join(folder, 'encounter.jar');
+  const rooms = asset('map/encounters').filter((room) => room.mapId === 4);
+  assert(rooms.length > 1);
+  const { id, scene, room } = rooms[0];
+  const species = [{ petId: 33, terrain: 0, minQuality: 1, maxQuality: 3 }];
+  assert.deepEqual(packJar({ editedEncounters: { [id]: { enabled: true, minLevel: 12, maxLevel: 14, species } } },
+    base, output), [path]);
+  const beforeFiles = unpack(base, sourceFolder);
+  const afterFiles = unpack(output, outputFolder);
+  assert.deepEqual(Object.keys(afterFiles).filter((file) => beforeFiles[file] !== afterFiles[file]), [path]);
+  const [before] = table(sourceFolder, path);
+  const [after] = table(outputFolder, path);
+  before[id] = [scene, room, 1, 12, 14, 33, 0, 1, 3];
+  assert.deepEqual(after, before);
+}));

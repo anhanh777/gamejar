@@ -1,4 +1,5 @@
 import type { GameDatabase, PartyPetSlot, StudioModState } from '../types/game';
+import { encounterQualityFactors } from './mapEncounters.ts';
 
 // Ported from game/b.java (B, b, a, q, c) and game/d.java (damage and turn phases).
 type Stat = 'attack' | 'defense' | 'agility';
@@ -21,7 +22,7 @@ export const findStatus = (actor: Combatant, kind: BattleStatus['kind'], id: num
   actor.statuses.find((status) => status.kind === kind && status.id === id);
 
 export function jarCombatStats(row: readonly number[], level: number) {
-  // Web save slots have no JAR quality rank. Use the middle rank (100%).
+  // Values before the quality multiplier.
   return {
     attack: row[8] + row[9] * level + row[10],
     defense: row[11] + Math.trunc(row[12] * level / 10) + row[13],
@@ -39,11 +40,12 @@ export function getPetCombatant(gameDb: GameDatabase, mods: StudioModState, slot
     agility: pet?.spd ?? 5,
   };
   const item = mods.items.find((entry) => entry.id === slot.equippedItemId && entry.category === 'equipment');
+  const factor = encounterQualityFactors[(slot.quality ?? 3) - 1] ?? 100;
   return {
     hp: slot.hp, maxHp: slot.maxHp, level: slot.level, element: pet?.element ?? -1, form: row?.[22] ?? 0,
-    attack: stats.attack + (row && pet ? pet.atk - row[5] * 2 : 0) + (slot.bonusAtk ?? 0) + (item?.isCustom ? item.power : 0),
-    defense: stats.defense + (row && pet ? pet.def - row[6] * 2 : 0) + (slot.bonusDef ?? 0),
-    agility: stats.agility + (row && pet ? pet.spd - row[8] * 3 : 0),
+    attack: pct(stats.attack + (row && pet ? pet.atk - row[5] * 2 : 0), factor) + (slot.bonusAtk ?? 0) + (item?.isCustom ? item.power : 0),
+    defense: pct(stats.defense + (row && pet ? pet.def - row[6] * 2 : 0), factor) + (slot.bonusDef ?? 0),
+    agility: pct(stats.agility + (row && pet ? pet.spd - row[8] * 3 : 0), factor),
     gear: item && !item.isCustom ? gameDb.db[3][item.id - 1] : undefined,
     statuses,
   };

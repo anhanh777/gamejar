@@ -18,6 +18,7 @@ import { isBattleAnimations, isBattleFacing } from './battleAnimation.ts';
 import { validBattleDetail, validBattleHeight } from './battleSpriteSheet.ts';
 import { readStudioSnapshot, writeStudioSnapshot } from './studioStorage.ts';
 import { applySaveModChanges, STARTING_CURRENCY_MAX } from './studioSaveMod.ts';
+import { isEncounterEdits } from './mapEncounters.ts';
 
 export const GAMES_CATALOG: GameEntry[] = [
   {
@@ -62,18 +63,19 @@ async function fetchData<T>(url: string): Promise<T> {
 
 export async function loadGameDatabase(): Promise<GameDatabase> {
   if (cachedDb) return cachedDb;
-  const [chs, npcDialog, db, modInfo, mapIndex, routes] = await Promise.all([
+  const [chs, npcDialog, db, modInfo, mapIndex, routes, encounterRooms] = await Promise.all([
     fetchData<GameDatabase['chs']>('/assets/script/chs.json'),
     fetchData<GameDatabase['npcDialog']>('/assets/script/npcDialog.json'),
     fetchData<GameDatabase['db']>('/assets/script/db.json'),
     fetchData<GameDatabase['modInfo']>('/assets/mod/modInfo.json'),
     fetchData<GameDatabase['mapIndex']>('/assets/map/index.json'),
     fetchData<[number, number, number, number, number, number][]>('/assets/map/portals.json'),
+    fetchData<GameDatabase['encounterRooms']>('/assets/map/encounters.json'),
   ]);
   const originalPortals = routes.map(([fromMapId, x, y, toMapId, toX, toY]) => ({
     id: `door-${fromMapId}-${x}-${y}`, fromMapId, x, y, toMapId, toX, toY, label: '',
   }));
-  cachedDb = { chs, npcDialog, db, modInfo, mapIndex, originalPortals };
+  cachedDb = { chs, npcDialog, db, modInfo, mapIndex, originalPortals, encounterRooms };
   return cachedDb;
 }
 
@@ -182,6 +184,7 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
     fields(entry, ['petId', 'level', 'hp', 'maxHp', 'exp'], []) &&
     (entry.instanceId === undefined || typeof entry.instanceId === 'string') &&
     Number(entry.level) > 0 && Number(entry.hp) <= Number(entry.maxHp) &&
+    (entry.quality === undefined || isInt(entry.quality) && entry.quality >= 1 && entry.quality <= 5) &&
     ['bonusAtk', 'bonusDef', 'bonusHp', 'equippedItemId'].every((key) => entry[key] === undefined || isInt(entry[key])) &&
     ['learnedSkillIds', 'legacySkillIds'].every((key) => entry[key] === undefined || listOf(entry[key], isInt)) &&
     (entry.skillUses === undefined || (isRecord(entry.skillUses) && Object.values(entry.skillUses).every(isInt)));
@@ -261,6 +264,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
       (value.nativeEdits !== undefined && !isNativeEdits(value.nativeEdits)) ||
       !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText) ||
       (value.skillArtwork !== undefined && !isSkillArtworkCatalog(value.skillArtwork)) ||
+      (value.editedEncounters !== undefined && !isEncounterEdits(value.editedEncounters)) ||
       !catalog(value.elements, () => true) ||
       !catalog(value.skills, (skill) => inRange(skill.element, CATALOG_ID_LIMIT) &&
         inRange(skill.templateId, 69) && inRange(skill.power, 1000) && inRange(skill.tier, 3) &&

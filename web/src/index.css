@@ -425,6 +425,10 @@ summary { cursor: pointer; }
 .map-tools, .map-inspector { display: grid; gap: 11px; padding: 12px; }
 .map-tools label, .map-inspector label { display: grid; gap: 4px; font-size: 14px; }
 .map-inspector :is(select,input,textarea) { width: 100%; }
+.map-encounter-editor .map-encounter-toggle { display: flex; align-items: center; }
+.map-encounter-toggle input { width: auto; }
+.map-encounter-editor .editor-fields { gap: 6px; }
+.map-encounter-editor .pet-frame-editor .btn-icon { margin-inline-start: auto; }
 .inspector-form { display: grid; gap: 9px; }
 .map-tools .btn[aria-pressed="true"] { color: var(--info); border-color: var(--info); }
 .map-tools .btn { justify-content: start; }

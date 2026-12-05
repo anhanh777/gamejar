@@ -19,6 +19,8 @@ export function petReferences(id: number, save: PlayerSaveState, mods: StudioMod
     trainers: mods.npcs.filter((npc) => [npc.challenge?.petId, npc.quest?.requiredPetId, npc.quest?.petReward?.petId].includes(id)),
     storyEvents: Object.values(mods.nativeEdits ?? {}).some((edits) => Object.entries(edits).some(([key, value]) =>
       value === id && parseStoryPetKey(key)?.field === 'id')),
+    encounterRooms: Object.entries(mods.editedEncounters ?? {}).filter(([, config]) =>
+      config.species.some((entry) => entry.petId === id)).map(([room]) => Number(room)),
   };
 }
 

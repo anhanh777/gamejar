@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DoorOpen, Grid2X2, Image, MapPin, Play, Waves } from 'lucide-react';
+import { DoorOpen, Grid2X2, Image, MapPin, PawPrint, Play, Waves } from 'lucide-react';
 import { CustomNpc, CustomPortal, GameDatabase, GameMap, StudioModState, TileDef } from '../types/game';
 import { loadMap, loadModTiles } from '../services/gameData';
 import { canEnterTile } from '../services/gameplay';
@@ -7,13 +7,15 @@ import { loadTilesetImages, renderMapToCanvas } from '../services/mapRenderer';
 import { NpcInspector } from './NpcInspector';
 import { withNpcDraft } from '../services/studioNpc';
 import type { StudioImages } from '../services/studioArtwork';
+import { MapEncounterEditor } from './MapEncounterEditor';
 
-type Layer = 'image' | 'collision' | 'portals' | 'npcs';
+type Layer = 'image' | 'collision' | 'portals' | 'npcs' | 'encounters';
 const LAYERS = [
   { id: 'image', label: 'Hình ảnh', icon: Image },
   { id: 'collision', label: 'Va chạm', icon: Waves },
   { id: 'portals', label: 'Cổng', icon: DoorOpen },
   { id: 'npcs', label: 'NPC', icon: MapPin },
+  { id: 'encounters', label: 'Sủng vật hoang dã', icon: PawPrint },
 ] as const;
 
 interface MapEditorProps {
@@ -24,9 +26,10 @@ interface MapEditorProps {
   onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
   onSelectMap: (id: number) => void;
   onTestMap: (id: number) => Promise<void>;
+  onTestEncounter: React.ComponentProps<typeof MapEncounterEditor>['onTest'];
 }
 
-export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectMap, onTestMap, onTestNpc }: MapEditorProps) {
+export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectMap, onTestMap, onTestNpc, onTestEncounter }: MapEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [assets, setAssets] = useState<{ mapId: number; layout: GameMap; tiles: TileDef[]; images: HTMLImageElement[] }>();
   const [layer, setLayer] = useState<Layer>('image');
@@ -158,7 +161,9 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
     </section>
 
     <aside className="map-inspector panel" aria-label="Thuộc tính bản đồ">
-      <h2>Thuộc tính</h2>
+      {layer !== 'encounters' && <h2>Thuộc tính</h2>}
+      {map && layer === 'encounters' && <MapEncounterEditor key={map.id} gameDb={gameDb} mods={mods}
+        map={map} selectedTile={cell} onSave={onUpdateMods} onTest={onTestEncounter} />}
       {map && <div className="editor-fields">
         <label>Cột<input type="number" min={0} max={map.width - 1} value={cell?.x ?? ''}
           onChange={(event) => setCell({ x: Math.min(map.width - 1, Math.max(0, Math.trunc(Number(event.target.value)))), y: cell?.y ?? 0 })} /></label>

@@ -164,6 +164,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onSavePro
     usage?.bank && 'ngân hàng',
     usage?.trainers.length && 'NPC',
     usage?.storyEvents && 'sự kiện cốt truyện',
+    usage?.encounterRooms.length && 'phòng hoang dã',
     evolutionSources.length && 'tiến hóa',
     mods.newGameChanges?.some((entry) => entry.category === 'pet' && entry.petId === selected?.id) && 'thiết lập game mới',
   ].filter(Boolean);
@@ -587,7 +588,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onSavePro
               editing={Boolean(draft)} onChange={(evolutions) => changeProfile({ evolutions })} onSelect={selectProfile}
               onTest={(target) => void applyProfile(true, undefined, target)} />}
             {tab === 'links' && <div className="pet-profile-stack">
-              {usage && <p>Đội hình {usage.party} · Ngân hàng {usage.bank} · NPC {usage.trainers.length} · Nguồn tiến hóa {evolutionSources.length}
+              {usage && <p>Đội hình {usage.party} · Ngân hàng {usage.bank} · NPC {usage.trainers.length} · Phòng hoang dã {usage.encounterRooms.length} · Nguồn tiến hóa {evolutionSources.length}
                 {usage.trainers.length > 0 && ' · ' + usage.trainers.map((npc) => npc.name).join(', ')}</p>}
               {draft ? <label className="pet-catalog-check"><input type="checkbox" checked={draft.wild}
                 onChange={(event) => setDraft({ ...draft, wild: event.target.checked })} /> Xuất hiện hoang dã trên map</label>
