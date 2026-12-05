@@ -1,5 +1,5 @@
 import type { NativeEdits } from '../services/nativeEdits';
-import type { MountAnimations } from '../services/mountProfiles';
+import type { MountAcquisition, MountAnimations } from '../services/mountProfiles';
 
 export type StudioTab =
   | 'player'
@@ -230,6 +230,7 @@ export interface MountProfile {
   assetId?: string;
   hidden?: boolean;
   animations?: MountAnimations;
+  acquisition?: MountAcquisition;
 }
 
 export interface StudioModState {

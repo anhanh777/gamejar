@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
 import type { GameDatabase, ModCurrency, PlayerSaveState, SaveModChange, StudioModState } from '../types/game';
 import { LEVEL_LIMIT, PARTY_LIMIT, STORAGE_LIMIT } from '../services/gameplay';
@@ -11,22 +11,25 @@ import { ItemIcon } from './ItemIcon';
 import { resolveItemIconProps } from './ItemEditor';
 import { SpritePreview } from './SpritePreview';
 
+const MountModEditor = lazy(() => import('./MountModEditor'));
+
 interface Props {
   gameDb: GameDatabase;
   mods: StudioModState;
   playerSave: PlayerSaveState;
   onSave: (save: PlayerSaveState) => false | void;
   onSaveStarting: (changes: SaveModChange[]) => Promise<boolean>;
+  onSaveMounts: (mods: StudioModState) => Promise<boolean>;
 }
 
 const CURRENCY_LABELS: Record<ModCurrency, string> = { gold: 'Vàng', medal: 'Huy chương' };
 const EMPTY_CHANGES: SaveModChange[] = [];
 const formatAmount = (value: number | undefined) => (value ?? 0).toLocaleString('vi-VN');
 
-export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting }: Props) {
+export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting, onSaveMounts }: Props) {
   const [starting, setStarting] = useState(true);
   const [startingBase] = useState(createPlayerSave);
-  const [tab, setTab] = useState<'item' | 'pet' | 'currency'>('item');
+  const [tab, setTab] = useState<'item' | 'pet' | 'currency' | 'mount'>('item');
   const [itemId, setItemId] = useState(mods.items[0]?.id);
   const [petId, setPetId] = useState(mods.pets.find((pet) => !pet.archived)?.id);
   const [itemMode, setItemMode] = useState<'add' | 'set'>('add');
@@ -92,12 +95,12 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
 
   return <div className="save-mod-layout">
     <section className="panel studio-card save-mod-controls">
-      <nav className="sheet-actions" aria-label="Tiến trình áp dụng mod">
+      {tab !== 'mount' && <nav className="sheet-actions" aria-label="Tiến trình áp dụng mod">
         <button type="button" className={'btn ' + (starting ? 'btn-primary' : 'btn-secondary')} aria-pressed={starting}
           onClick={() => { setStarting(true); setMessage(''); setPractice(undefined); }}>Khi chơi mới</button>
         <button type="button" className={'btn ' + (!starting ? 'btn-primary' : 'btn-secondary')} aria-pressed={!starting}
           onClick={() => { setStarting(false); setMessage(''); setPractice(undefined); }}>Save hiện tại</button>
-      </nav>
+      </nav>}
       <nav className="sheet-tabs" aria-label="Danh mục mod">
         <button type="button" className={'btn ' + (tab === 'item' ? 'btn-primary' : 'btn-secondary')}
           aria-pressed={tab === 'item'} onClick={() => { setTab('item'); setQuery(''); }}><Package size={16} /> Mod vật phẩm</button>
@@ -105,9 +108,13 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
           aria-pressed={tab === 'pet'} onClick={() => { setTab('pet'); setQuery(''); }}><PawPrint size={16} /> Mod sủng vật</button>
         <button type="button" className={'btn ' + (tab === 'currency' ? 'btn-primary' : 'btn-secondary')}
           aria-pressed={tab === 'currency'} onClick={() => setTab('currency')}><Coins size={16} /> Vàng &amp; Huy chương</button>
+        <button type="button" className={'btn ' + (tab === 'mount' ? 'btn-primary' : 'btn-secondary')}
+          aria-pressed={tab === 'mount'} onClick={() => { setTab('mount'); setPractice(undefined); }}>Mod thú cưỡi</button>
       </nav>
-      {tab !== 'currency' && <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
-      {tab === 'item' ? <form className="save-mod-form" onSubmit={(event) => {
+      {(tab === 'item' || tab === 'pet') && <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
+      {tab === 'mount' ? <Suspense fallback={<p role="status">Đang tải Mod thú cưỡi…</p>}>
+        <MountModEditor mods={mods} onSave={onSaveMounts} />
+      </Suspense> : tab === 'item' ? <form className="save-mod-form" onSubmit={(event) => {
         event.preventDefault();
         if (item && quantity.trim()) add({ category: 'item', itemId: item.id, quantity: Number(quantity), mode: itemMode });
       }} noValidate>
@@ -176,7 +183,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
         <button type="submit" className="btn btn-primary" disabled={!currencyAmount.trim()}><Plus size={16} /> Thêm thay đổi số dư</button>
       </form>}
     </section>
-    <section className="panel studio-card save-mod-review">
+    {tab !== 'mount' && <section className="panel studio-card save-mod-review">
       <header><h2>{starting ? 'Dữ liệu khi chơi mới' : 'Bản nháp của ' + playerSave.playerName}</h2>
         {starting && <p className="muted">Công cụ đóng gói JAR nhận vàng, huy chương và một loài mới được thêm vào đội hình với cấu hình phù hợp. Vật phẩm khởi đầu dùng để thử trên web.</p>}
         <p className="muted">Ngân hàng {bankSize}/{STORAGE_LIMIT} · Đội hình {staged.party.length}</p>
@@ -202,7 +209,7 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
           <Save size={16} /> {starting ? 'Lưu khởi đầu' : 'Lưu vào tiến trình'}
         </button>
       </div>
-    </section>
+    </section>}
     {practice && <section className="panel studio-pet-playtest" ref={preview} aria-label="Chơi thử mod">
       <header className="studio-toolbar"><h2>Chơi thử mod</h2>
         <button type="button" className="btn btn-secondary" onClick={() => setPractice(undefined)}>Đóng bản thử</button>

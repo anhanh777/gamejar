@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { drawSpriteFrame, loadFullSprite } from '../services/spriteRenderer';
-import { MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS, originalMounts,
+import { MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS, mountSequence, originalMounts,
   type MountAction, type MountDirection, type MountSequence } from '../services/mountProfiles';
 import { decodeArtwork, imageSource, type StudioImages } from '../services/studioArtwork';
 import type { MountProfile } from '../types/game';
@@ -37,7 +37,7 @@ export function MountRideFrame({ profile, images, action, direction, flip = fals
 }) {
   const label = 'Nhân vật cưỡi ' + (profile.name.trim() || 'thú cưỡi mới') + ' trên bản đồ';
   const native = originalMounts.find(({ id }) => id === profile.id);
-  const sequence = profile.animations?.[action]?.[direction];
+  const sequence = mountSequence(profile, action, direction);
   if (sequence) return <UploadedMountAnimation sequence={sequence} images={images} flip={flip} label={label} />;
   if (native) {
     const animation = MOUNT_POSES.indexOf(action) * MOUNT_DIRECTIONS.length + MOUNT_DIRECTIONS.indexOf(direction);

@@ -55,7 +55,7 @@ export function MountProfiles({ mods, onSave }: {
         setStatus('');
       }}><Plus size={17} /> Thêm thú cưỡi</button>
     </div>
-    <small>JAR hỗ trợ thay chuyển động và chỉnh quyền cưỡi cho bốn thú gốc. Thú thêm mới dùng để xem thử trong Studio.</small>
+    <small>Để đưa thú tự tạo vào JAR, lưu bộ khung ở đây rồi chọn cách nhận trong Mod → Mod thú cưỡi.</small>
     <div className="manager-card-grid mount-profile-list">
       {profiles.filter(({ hidden }) => !hidden).map((profile) => {
         const native = originalMounts.find(({ id }) => id === profile.id);

@@ -6,13 +6,30 @@ export const MOUNT_TICK_MS = 66;
 export const MOUNT_MAX_FRAMES = 16;
 export const MOUNT_FRAME_SIZE = 80;
 export const MOUNT_MAX_TICKS = 10;
+export const MAX_CUSTOM_JAR_MOUNTS = 24;
 export type MountAction = typeof MOUNT_POSES[number];
 export type MountDirection = typeof MOUNT_DIRECTIONS[number];
 export type MountSequence = { frames: string[]; frameMs: number };
 export type MountAnimations = Partial<Record<MountAction, Partial<Record<MountDirection, MountSequence>>>>;
+export type MountAcquisition = { mode: 'start' } | { mode: 'story'; milestone: number };
 
 export const mountFrameIds = (animation?: MountAnimations) => MOUNT_POSES.flatMap((pose) =>
   MOUNT_DIRECTIONS.flatMap((direction) => animation?.[pose]?.[direction]?.frames ?? []));
+
+export function mountSequence(profile: MountProfile, action: MountAction, direction: MountDirection) {
+  const choices = profile.animations?.[action];
+  const exact = choices?.[direction];
+  if (exact || !profile.id.startsWith('mount-') || !profile.acquisition) return exact;
+  return choices?.right ?? MOUNT_DIRECTIONS.map((key) => choices?.[key]).find(Boolean) ??
+    MOUNT_POSES.flatMap((pose) => MOUNT_DIRECTIONS.map((key) => profile.animations?.[pose]?.[key])).find(Boolean);
+}
+
+function isMountAcquisition(value: unknown): value is MountAcquisition {
+  if (!value || typeof value !== 'object' || !('mode' in value)) return false;
+  if (value.mode === 'start') return true;
+  return value.mode === 'story' && 'milestone' in value && typeof value.milestone === 'number' &&
+    Number.isInteger(value.milestone) && value.milestone >= 0 && value.milestone <= 48;
+}
 
 function isMountAnimations(value: unknown): value is MountAnimations {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -46,6 +63,7 @@ export function isMountProfiles(value: unknown): value is MountProfile[] {
       (profile.spriteId !== undefined && (!Number.isInteger(profile.spriteId) || profile.spriteId < 0 || profile.spriteId > 32767)) ||
       (profile.assetId !== undefined && (typeof profile.assetId !== 'string' || !profile.assetId)) ||
       (profile.animations !== undefined && !isMountAnimations(profile.animations)) ||
+      (profile.acquisition !== undefined && (!profile.id.startsWith('mount-') || !isMountAcquisition(profile.acquisition))) ||
       (profile.hidden !== undefined && (typeof profile.hidden !== 'boolean' || !profile.id.startsWith('jar-')))) return false;
     ids.add(profile.id);
     return true;

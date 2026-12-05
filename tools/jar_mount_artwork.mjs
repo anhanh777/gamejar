@@ -1,28 +1,61 @@
 import { createAtlases, isJarImage } from './jar_image_atlas.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
-import { MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS, originalMounts } from '../web/src/services/mountProfiles.ts';
+import { MAX_CUSTOM_JAR_MOUNTS, MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS,
+  mountFrameIds, mountSequence, originalMounts } from '../web/src/services/mountProfiles.ts';
 
 const spriteTablePath = 'data/script/sprite.mid';
 const columns = 4;
+const originalGroundSprite = 'data/spr/spr_1_all(r)';
+const menuSize = 36;
+const toolsDir = fileURLToPath(new URL('./', import.meta.url));
+
+export function patchMountRuntime(read, patches, temporary) {
+  const folder = join(temporary, 'mount-runtime');
+  mkdirSync(join(folder, 'game'), { recursive: true });
+  const classes = ['game/g.class', 'game/h.class', 'game/k.class'];
+  for (const path of classes) writeFileSync(join(folder, path), patches.get(path) ?? read(path));
+  execFileSync('javac', ['--release', '8', '-Xlint:-options', '-d', folder, join(toolsDir, 'StudioMounts.java')]);
+  const exports = ['--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED',
+    '--add-exports=java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED'];
+  execFileSync('java', [...exports, join(toolsDir, 'PatchStudioMounts.java'), folder]);
+  for (const path of [...classes, 'game/StudioMounts.class']) patches.set(path, readFileSync(join(folder, path)));
+}
 
 export function addMountArtwork(mods, read, encodeDb, patches, temporary) {
   const assets = mods.customAssets ?? {};
+  function artwork(frame) {
+    if (!Object.hasOwn(assets, frame) || !isJarImage(assets[frame])) throw new Error('Thiếu ảnh thú cưỡi: ' + frame);
+    return assets[frame];
+  }
   const groups = originalMounts.flatMap(({ id, rideSprite }) => {
     const profile = mods.mountProfiles?.find((entry) => entry.id === id);
     const sequences = MOUNT_POSES.flatMap((action) => MOUNT_DIRECTIONS.map((direction) => profile?.animations?.[action]?.[direction]));
     const frameIds = [...new Set(sequences.flatMap((sequence) => sequence?.frames ?? []))];
     if (!frameIds.length) return [];
-    const images = frameIds.map((frame) => {
-      if (!Object.hasOwn(assets, frame) || !isJarImage(assets[frame])) throw new Error('Thiếu ảnh thú cưỡi: ' + frame);
-      return assets[frame];
-    });
+    const images = frameIds.map(artwork);
     return [{ rideSprite, sequences, frameIds, images, size: MOUNT_FRAME_SIZE, columns, anchor: 'feet' }];
   });
-  if (!groups.length) return;
+  const custom = (mods.mountProfiles ?? []).filter((profile) => profile.acquisition);
+  if (custom.length > MAX_CUSTOM_JAR_MOUNTS) throw new Error('Gói JAR có quá nhiều thú cưỡi tự tạo.');
+  if (!groups.length && !custom.length) return false;
+  const authored = custom.map((profile, index) => {
+    const frameIds = [...new Set(mountFrameIds(profile.animations))];
+    if (!frameIds.length) throw new Error('Thú cưỡi ' + profile.name + ' cần ít nhất một bộ khung chuyển động.');
+    const sequences = MOUNT_POSES.flatMap((pose) => MOUNT_DIRECTIONS.map((direction) => mountSequence(profile, pose, direction)));
+    return {
+      profile, frameIds, sequences, imageId: 30900 + index, iconId: 30930 + index,
+      atlas: { images: frameIds.map(artwork), size: MOUNT_FRAME_SIZE, columns, anchor: 'feet' },
+      menu: { images: [artwork(profile.assetId ?? frameIds[0])], size: menuSize, columns: 1, anchor: 'center' },
+    };
+  });
 
   const table = patches.get(spriteTablePath) ?? read(spriteTablePath);
   const [sprites] = readOriginalTable(spriteTablePath, Uint8Array.from(table).buffer);
-  const atlases = createAtlases(groups, temporary, 'mounts');
+  const atlases = createAtlases([...groups, ...authored.flatMap(({ atlas, menu }) => [atlas, menu])], temporary, 'mounts');
   for (const [index, group] of groups.entries()) {
     const row = sprites[group.rideSprite];
     const spritePath = 'data/spr/spr_' + row[0] + '_all(r)';
@@ -31,10 +64,42 @@ export function addMountArtwork(mods, read, encodeDb, patches, temporary) {
     patches.set('data/img/img_' + imageId + '.mid', atlases[index]);
     row.push(imageId);
   }
+  if (authored.length) {
+    const records = [Buffer.from([authored.length])];
+    const ground = read(originalGroundSprite);
+    const groundImages = sprites[1].slice(1, 3);
+    for (const [index, mount] of authored.entries()) {
+      const { profile, frameIds, sequences, imageId, iconId } = mount;
+      const rideSprite = sprites.length, iconSprite = rideSprite + 1;
+      if (iconSprite >= 1000) throw new Error('Bảng sprite của JAR đã đầy.');
+      sprites.push([rideSprite, ...groundImages, imageId], [iconSprite, iconId]);
+      const atlasIndex = groups.length + index * 2;
+      patches.set('data/img/img_' + imageId + '.mid', atlases[atlasIndex]);
+      patches.set('data/img/img_' + iconId + '.mid', atlases[atlasIndex + 1]);
+      patches.set('data/spr/spr_' + rideSprite + '_all(r)', encodeMountSprite(ground, sequences, frameIds, groundImages.length, true));
+      patches.set('data/spr/spr_' + iconSprite + '_all(r)', shorts([
+        1, 5, 0, 0, 0, menuSize, menuSize,
+        1, 4, 1, 0, 0, 0, 0,
+        12, 2, ...Array.from({ length: 12 }, () => [1, 2, 0]).flat(), 0, 0, 0, 0,
+      ]));
+      const chars = (text) => text.split('').map((letter) => (letter.charCodeAt(0) << 16) >> 16);
+      const data = [rideSprite, iconSprite, profile.acquisition.mode === 'start' ? -128 : profile.acquisition.milestone,
+        profile.name.length, ...chars(profile.name), ...chars(profile.id)];
+      records.push(shorts([data.length, ...data]));
+    }
+    patches.set('data/studio/mounts.mid', Buffer.concat(records));
+  }
   patches.set(spriteTablePath, encodeDb([sprites]));
+  return authored.length > 0;
 }
 
-export function encodeMountSprite(source, sequences, frameIds, imageSlot) {
+function shorts(values) {
+  const output = Buffer.alloc(values.length * 2);
+  values.forEach((number, index) => output.writeInt16BE(number, index * 2));
+  return output;
+}
+
+export function encodeMountSprite(source, sequences, frameIds, imageSlot, custom = false) {
   let offset = 0;
   function short() {
     const value = source.readInt16BE(offset);
@@ -85,11 +150,13 @@ export function encodeMountSprite(source, sequences, frameIds, imageSlot) {
       return [sequence.frameMs / MOUNT_TICK_MS, frame];
     });
   }
+  if (custom) {
+    for (let index = 6; index < animations.rows.length; index++) animations.rows[index] = animations.rows[index % 6];
+  }
   const writeFlat = ({ width, data }) => [data.length / width, width, ...data];
   const writeRows = ({ width, rows }) => [rows.length, width, ...rows.flatMap((row) => [row.length / width, ...row])];
   const data = [...writeFlat(parts), ...writeRows(frames), ...writeRows(animations), ...boxes.flatMap(writeFlat)];
-  const output = Buffer.alloc(data.length * 2);
+  const output = shorts(data);
   if (output.length > 20000) throw new Error('Sprite thú cưỡi vượt kích cỡ mà JAR đọc được.');
-  data.forEach((number, index) => output.writeInt16BE(number, index * 2));
   return output;
 }
