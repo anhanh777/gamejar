@@ -13,15 +13,17 @@ const sourceGroups = [
 interface Props {
   edits?: NativeEdits;
   onSave?: (edits: NativeEdits) => Promise<boolean>;
+  initialGroup?: string;
+  initialPath?: string;
 }
 
 const nativeGroup = (path: string) => path.split('/')[1];
 const nativeFileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export function OriginalDataBrowser({ edits = {}, onSave }: Props) {
+export function OriginalDataBrowser({ edits = {}, onSave, initialGroup, initialPath = 'data/event/scene_0.mid' }: Props) {
   const [source, setSource] = useState<Awaited<ReturnType<typeof loadOriginalData>>>();
-  const [group, setGroup] = useState('event');
-  const [path, setPath] = useState('data/event/scene_0.mid');
+  const [group, setGroup] = useState(initialGroup ?? nativeGroup(initialPath));
+  const [path, setPath] = useState(initialGroup && nativeGroup(initialPath) !== initialGroup ? '' : initialPath);
   const [roomId, setRoomId] = useState(0);
   const [tableId, setTableId] = useState(0);
   const [rowId, setRowId] = useState(0);

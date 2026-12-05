@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Database, FileStack, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, BookOpen, Database, FileStack, Flame, Gamepad2, Image, Map, MessageSquare, Package, PawPrint, SlidersHorizontal, Users } from 'lucide-react';
 import { CustomNpc, EncounterRoll, EncounterTerrain, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createStartingSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
@@ -15,10 +15,13 @@ import { AssetManager } from './components/AssetManager';
 import { DataManager } from './components/DataManager';
 import { SkillLibrary } from './components/SkillLibrary';
 import { SaveModEditor } from './components/SaveModEditor';
-import { NativeDataManager } from './components/NativeDataManager';
 import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
 import type { StudioImages } from './services/studioArtwork';
 import { withStudioSkills } from './services/studioSkills';
+
+const NpcManager = lazy(() => import('./components/NpcManager'));
+const MountManager = lazy(() => import('./components/MountManager'));
+const NativeDataManager = lazy(() => import('./components/NativeDataManager'));
 
 const WORKSPACE_TABS = [
   { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
@@ -27,6 +30,8 @@ const WORKSPACE_TABS = [
   { id: 'skills', label: 'Kho Kỹ năng', icon: BookOpen },
   { id: 'mod', label: 'Mod', icon: SlidersHorizontal },
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
+  { id: 'npcs', label: 'NPC', title: 'Quản lý NPC', icon: Users },
+  { id: 'mounts', label: 'Thú cưỡi', icon: PawPrint },
   { id: 'scripts', label: 'Cốt truyện', title: 'Cây cốt truyện', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
   { id: 'native', label: 'Dữ liệu JAR', icon: FileStack },
@@ -147,6 +152,17 @@ export function App() {
     setNpcPractice(undefined);
   }
 
+  function navigateStudio(tab: StudioTab) {
+    closeNpcPractice();
+    setActiveTab(tab);
+    setStudioTab(tab);
+  }
+
+  function openStudioMap(id: number | null) {
+    setStudioMap(id);
+    navigateStudio('maps');
+  }
+
   async function testNpc(npc: CustomNpc, images: StudioImages) {
     if (!mods) return;
     const id = ++npcTestRequest.current;
@@ -258,12 +274,14 @@ export function App() {
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap}
               onTestNpc={testNpc} onTestEncounter={testEncounter} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc}
-              onOpenMap={(id) => { closeNpcPractice(); setStudioMap(id); setActiveTab('maps'); setStudioTab('maps'); }} />}
+              onOpenMap={openStudioMap} />}
+            <Suspense fallback={<p role="status">Đang tải mục quản lý…</p>}>
+              {activeTab === 'npcs' && <NpcManager gameDb={gameDb} mods={mods} onSave={handleUpdateMods}
+                onOpenMap={openStudioMap} onOpenStory={() => navigateStudio('scripts')} onTestNpc={testNpc} />}
+              {activeTab === 'mounts' && <MountManager mods={mods} onSave={handleUpdateMods} />}
+              {activeTab === 'native' && <NativeDataManager mods={mods} onSave={handleUpdateMods} onNavigate={navigateStudio} />}
+            </Suspense>
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
-            {activeTab === 'native' && <NativeDataManager mods={mods} onSave={handleUpdateMods} onNavigate={(tab) => {
-              setStudioTab(tab);
-              setActiveTab(tab);
-            }} />}
             {activeTab === 'data' && <DataManager gameDb={originalDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
             {npcPractice && <section className="panel studio-pet-playtest" ref={npcTestRef}
               aria-label={npcPractice.encounter ? 'Trận thử hoang dã' : 'Chơi thử NPC'}>

@@ -7,6 +7,8 @@ export type StudioTab =
   | 'skills'
   | 'mod'
   | 'maps'
+  | 'npcs'
+  | 'mounts'
   | 'scripts'
   | 'assets'
   | 'native'
