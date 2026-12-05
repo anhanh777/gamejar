@@ -637,6 +637,7 @@ summary { cursor: pointer; }
 .manager-card-select > svg { color: var(--info); }
 .manager-hidden > .sheet-actions { margin-top: 8px; }
 .manager-form { min-width: 0; }
+.manager-form > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .manager-form > .btn { justify-self: start; }
 .mount-animation { display: block; flex: none; border: 1px solid var(--border); border-radius: 6px; background: #0b1220; }
 .mount-animation[data-menu="true"] { width: 68px; height: 68px; }

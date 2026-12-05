@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { drawSpriteFrame, loadFullSprite } from '../services/spriteRenderer';
-import { originalMounts } from '../services/mountProfiles';
+import { MOUNT_DIRECTIONS, MOUNT_FRAME_SIZE, MOUNT_POSES, MOUNT_TICK_MS, originalMounts,
+  type MountAction, type MountDirection, type MountSequence } from '../services/mountProfiles';
+import { decodeArtwork, imageSource, type StudioImages } from '../services/studioArtwork';
+import type { MountProfile } from '../types/game';
+import { SpritePreview } from './SpritePreview';
 
-const jarTickMs = 66; // an.A / an.B and game.e set the original game tick.
 const menuSprite = 260; // game.h.bm selects one of its four unlocked animations.
 type NativeMount = typeof originalMounts[number];
 const directions = ['Xuống', 'Phải', 'Lên', 'Trái'] as const;
@@ -11,15 +14,12 @@ export function NativeMountPortrait({ mount }: { mount: NativeMount }) {
   return <MountAnimation spriteId={menuSprite} animation={mount.menuAnimation} menu />;
 }
 
-export function MountRidePreview({ mount }: { mount: NativeMount }) {
+export function MountRidePreview({ profile, images }: { profile: MountProfile; images: StudioImages }) {
   const [direction, setDirection] = useState(1);
   const [moving, setMoving] = useState(true);
-  // game.g.b uses right-facing art for left and mirrors it in the renderer.
-  const animation = (moving ? 3 : 0) + (direction === 3 ? 1 : direction);
-
   return <div className="mount-ride-preview">
-    <MountAnimation spriteId={mount.rideSprite} animation={animation} flip={direction === 3}
-      label={'Nhân vật cưỡi ' + mount.name + ' trên bản đồ'} />
+    <MountRideFrame profile={profile} images={images} action={moving ? 'move' : 'idle'}
+      direction={MOUNT_DIRECTIONS[direction === 3 ? 1 : direction]} flip={direction === 3} />
     <div className="manager-filters">
       <label className="settings-field">Trạng thái<select value={moving ? 'move' : 'idle'}
         onChange={(event) => setMoving(event.target.value === 'move')}>
@@ -30,6 +30,59 @@ export function MountRidePreview({ mount }: { mount: NativeMount }) {
       </select></label>
     </div>
   </div>;
+}
+
+export function MountRideFrame({ profile, images, action, direction, flip = false }: {
+  profile: MountProfile; images: StudioImages; action: MountAction; direction: MountDirection; flip?: boolean;
+}) {
+  const label = 'Nhân vật cưỡi ' + (profile.name.trim() || 'thú cưỡi mới') + ' trên bản đồ';
+  const native = originalMounts.find(({ id }) => id === profile.id);
+  const sequence = profile.animations?.[action]?.[direction];
+  if (sequence) return <UploadedMountAnimation sequence={sequence} images={images} flip={flip} label={label} />;
+  if (native) {
+    const animation = MOUNT_POSES.indexOf(action) * MOUNT_DIRECTIONS.length + MOUNT_DIRECTIONS.indexOf(direction);
+    return <MountAnimation spriteId={native.rideSprite} animation={animation} flip={flip} label={label} />;
+  }
+  return <SpritePreview spriteId={profile.spriteId ?? -1} imageUrl={imageSource(images, profile.assetId)} size={96} fitArtwork />;
+}
+
+function UploadedMountAnimation({ sequence, images, flip, label }: {
+  sequence: MountSequence; images: StudioImages; flip: boolean; label: string;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 96, 96);
+    let cancelled = false;
+    let timer: number | undefined;
+    void Promise.all(sequence.frames.map((id) => decodeArtwork(imageSource(images, id) ?? ''))).then((frames) => {
+      if (cancelled) return;
+      let index = 0;
+      function draw() {
+        if (!ctx) return;
+        ctx.clearRect(0, 0, 96, 96);
+        const frame = frames[index];
+        if (frame) {
+          const scale = MOUNT_FRAME_SIZE / Math.max(frame.naturalWidth, frame.naturalHeight);
+          const width = Math.max(1, Math.round(frame.naturalWidth * scale));
+          const height = Math.max(1, Math.round(frame.naturalHeight * scale));
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.translate(48, 87);
+          if (flip) ctx.scale(-1, 1);
+          ctx.drawImage(frame, -Math.ceil(width / 2), -height, width, height);
+          ctx.restore();
+        }
+        index = (index + 1) % frames.length;
+        if (frames.length > 1) timer = window.setTimeout(draw, sequence.frameMs);
+      }
+      draw();
+    });
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [sequence, images, flip]);
+  return <canvas ref={canvas} width={96} height={96} className="pixel-canvas mount-animation"
+    role="img" aria-label={label} data-menu={false} />;
 }
 
 function MountAnimation({ spriteId, animation, menu = false, flip = false, label }: {
@@ -69,7 +122,7 @@ function MountAnimation({ spriteId, animation, menu = false, flip = false, label
         ctx.imageSmoothingEnabled = false;
         drawSpriteFrame(ctx, sprite, steps[step + 1], x, y, flip);
         if (menu && reducedMotion.matches) return;
-        const duration = Math.max(1, steps[step]) * jarTickMs;
+        const duration = Math.max(1, steps[step]) * MOUNT_TICK_MS;
         step = (step + 2) % steps.length;
         timer = window.setTimeout(draw, duration);
       }

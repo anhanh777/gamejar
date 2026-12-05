@@ -12,6 +12,7 @@ import { initialJarBalances, patchStartingCurrency } from './jar_starting_curren
 import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
+import { addMountArtwork } from './jar_mount_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
 import { createNativeNpcContext, patchSceneEdits, patchStudioScenes } from './jar_studio_scenes.mjs';
 import { isNativeEdits, isNativeScene, nativeColumnIsEditable, nativeEditFormat } from '../web/src/services/nativeEdits.ts';
@@ -329,6 +330,7 @@ function planPatches(mods, read, temporary) {
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
   const hasArtwork = addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary);
+  addMountArtwork(mods, read, encodeDb, patches, temporary);
   const resolvePet = (id) => {
     if (!Number.isInteger(id) || id < 0) return;
     const nativeId = nativePetIds.get(id) ?? (id < originalPets.length ? id : undefined);
@@ -516,7 +518,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       console.log('Chế độ chỉ tiền: chỉ áp dụng vàng và huy chương khi chơi mới.');
     }
     const changed = packJar(mods, resolve(source), resolve(output));
-    if (mods.mountProfiles?.length) console.log('Hồ sơ thú cưỡi tùy chỉnh được lưu trong JSON Studio. JAR áp dụng quyền cưỡi của bốn thú gốc.');
+    if (mods.mountProfiles?.length) console.log('JAR áp dụng quyền cưỡi và bộ khung của bốn thú gốc. Thú thêm mới lưu trong JSON Studio.');
     console.log(changed.length ? 'Đã ghi: ' + changed.join(', ') : 'Gói không có chỉnh sửa. Đã sao chép nguyên JAR gốc.');
     if (changed.length) console.log('Đã kiểm tra danh sách tệp, manifest và các tệp đã ghi.');
     console.log('JAR mới: ' + resolve(output));

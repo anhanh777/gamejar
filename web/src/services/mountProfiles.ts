@@ -1,5 +1,33 @@
 import type { MountProfile } from '../types/game.ts';
 
+export const MOUNT_POSES = ['idle', 'move'] as const;
+export const MOUNT_DIRECTIONS = ['down', 'right', 'up'] as const;
+export const MOUNT_TICK_MS = 66;
+export const MOUNT_MAX_FRAMES = 16;
+export const MOUNT_FRAME_SIZE = 80;
+export const MOUNT_MAX_TICKS = 10;
+export type MountAction = typeof MOUNT_POSES[number];
+export type MountDirection = typeof MOUNT_DIRECTIONS[number];
+export type MountSequence = { frames: string[]; frameMs: number };
+export type MountAnimations = Partial<Record<MountAction, Partial<Record<MountDirection, MountSequence>>>>;
+
+export const mountFrameIds = (animation?: MountAnimations) => MOUNT_POSES.flatMap((pose) =>
+  MOUNT_DIRECTIONS.flatMap((direction) => animation?.[pose]?.[direction]?.frames ?? []));
+
+function isMountAnimations(value: unknown): value is MountAnimations {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([pose, directions]) =>
+    MOUNT_POSES.some((key) => key === pose) && directions && typeof directions === 'object' && !Array.isArray(directions) &&
+    Object.entries(directions).every(([direction, sequence]) => {
+      if (!MOUNT_DIRECTIONS.some((key) => key === direction) || !sequence || typeof sequence !== 'object') return false;
+      const { frames, frameMs } = sequence as Partial<MountSequence>;
+      return Array.isArray(frames) && frames.length >= 1 && frames.length <= MOUNT_MAX_FRAMES &&
+        frames.every((id) => typeof id === 'string' && id.length > 0) &&
+        typeof frameMs === 'number' && Number.isInteger(frameMs) && frameMs % MOUNT_TICK_MS === 0 &&
+        frameMs >= MOUNT_TICK_MS && frameMs <= MOUNT_MAX_TICKS * MOUNT_TICK_MS;
+    }));
+}
+
 export const originalMounts = [
   { id: 'jar-0', name: 'Lục đi điểu', reward: 'Nguyên Mộc Thành Nhất', description: 'Tăng tốc di chuyển', menuAnimation: 0, rideSprite: 1 },
   { id: 'jar-1', name: 'Hư không hành giả', reward: 'Hắc Thạch Thành Nhị', description: 'Tăng tốc, tránh gặp địch', menuAnimation: 1, rideSprite: 2 },
@@ -17,6 +45,7 @@ export function isMountProfiles(value: unknown): value is MountProfile[] {
       typeof profile.description !== 'string' || profile.description.length > 500 ||
       (profile.spriteId !== undefined && (!Number.isInteger(profile.spriteId) || profile.spriteId < 0 || profile.spriteId > 32767)) ||
       (profile.assetId !== undefined && (typeof profile.assetId !== 'string' || !profile.assetId)) ||
+      (profile.animations !== undefined && !isMountAnimations(profile.animations)) ||
       (profile.hidden !== undefined && (typeof profile.hidden !== 'boolean' || !profile.id.startsWith('jar-')))) return false;
     ids.add(profile.id);
     return true;
