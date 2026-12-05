@@ -38,6 +38,16 @@ const WORKSPACE_TABS = [
   { id: 'data', label: 'Nhập & Xuất', title: 'Gói mod', icon: Database },
 ] as const;
 
+function studioStorageWarning(error: unknown) {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'QuotaExceededError') return 'Bộ nhớ Studio đã đầy. Hãy giải phóng dung lượng rồi thử lưu lại.';
+  if (name === 'SecurityError' || name === 'InvalidStateError') {
+    return 'Trình duyệt đang chặn bộ nhớ IndexedDB của Studio. Hãy kiểm tra quyền lưu dữ liệu của trang.';
+  }
+  const detail = error instanceof Error && error.message ? ' (' + error.message + ')' : '';
+  return 'Trình duyệt chưa lưu được thay đổi của Studio. Hãy thử lưu lại trước khi đóng trang.' + detail;
+}
+
 export function App() {
   const [originalDb, setGameDb] = useState<GameDatabase | null>(null);
   const [mods, setMods] = useState<StudioModState | null>(null);
@@ -74,10 +84,11 @@ export function App() {
     }).catch(() => setLoadFailed(true));
   }, []);
 
-  const handleUpdateMods = async (next: StudioModState, autosave = false, clearPetDraft = false) => {
+  const persistStudioMods = async (next: StudioModState, autosave = false, clearPetDraft = false): Promise<true | string> => {
     if (studioCommitPending.current) {
-      setStudioWarning('Studio đang lưu một thay đổi. Hãy đợi một chút rồi thử lại.');
-      return false;
+      const warning = 'Studio đang lưu một thay đổi. Hãy đợi một chút rồi thử lại.';
+      setStudioWarning(warning);
+      return warning;
     }
     if (autosave) setMods(next);
     else studioCommitPending.current = true;
@@ -93,14 +104,16 @@ export function App() {
       setStudioWarning('');
       return true;
     } catch (error) {
-      setStudioWarning(error instanceof DOMException && error.name === 'QuotaExceededError'
-        ? 'Bộ nhớ Studio đã đầy. Hãy giải phóng dung lượng thiết bị rồi thử lưu lại.'
-        : 'Trình duyệt chưa lưu được thay đổi của Studio. Hãy thử lưu lại trước khi đóng trang.');
-      return false;
+      const warning = studioStorageWarning(error);
+      setStudioWarning(warning);
+      return warning;
     } finally {
       if (!autosave) studioCommitPending.current = false;
     }
   };
+
+  const handleUpdateMods = async (next: StudioModState, autosave = false) =>
+    await persistStudioMods(next, autosave) === true;
 
   const handleUpdateSave = (next: PlayerSaveState): false | void => {
     const saved = { ...next, savedAt: new Date().toISOString() };
@@ -259,7 +272,7 @@ export function App() {
             {activeTab === 'items' && <ItemEditor mods={mods} playerSave={playerSave}
               onUpdateMods={handleUpdateMods} onUpdateSave={handleUpdateSave} />}
             {activeTab === 'pets' && <PetEditor mods={mods} originals={extractDefaultPets(gameDb)} playerSave={playerSave}
-              onUpdateMods={handleUpdateMods} onSaveProfile={(next) => handleUpdateMods(next, false, true)}
+              onUpdateMods={handleUpdateMods} onSaveProfile={(next) => persistStudioMods(next, false, true)}
               onUpdateSave={handleUpdateSave} gameDb={gameDb} onOpenSkill={(id) => {
                 setStudioSkill(id); setStudioTab('skills'); setActiveTab('skills');
               }} />}

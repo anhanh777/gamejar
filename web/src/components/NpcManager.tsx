@@ -4,7 +4,7 @@ import type { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { loadStoryPath, type StoryPath } from '../services/storyPath';
 import { withNpcDraft } from '../services/studioNpc';
 import { imageSource, type StudioImages } from '../services/studioArtwork';
-import { npcFieldKey } from '../services/nativeNpcs';
+import { editableNpcAppearance, npcFieldKey } from '../services/nativeNpcs';
 import { SpritePreview } from './SpritePreview';
 import { NpcInspector } from './NpcInspector';
 import { OriginalNpcEditor } from './OriginalNpcEditor';
@@ -127,18 +127,19 @@ function OriginalNpcs({ gameDb, mods, onSave, onOpenMap, onOpenStory }: Omit<Pro
   const allRooms = [...story.rooms.values()].sort((a, b) => a.scene - b.scene || a.room.id - b.room.id);
   const mapIds = [...new Set(allRooms.map(({ room }) => room.mapId))].sort((a, b) => a - b);
   const rooms = allRooms.filter(({ room }) => mapId === undefined || room.mapId === mapId);
-  const current = rooms.find(({ key }) => key === location) ?? rooms[0];
+  const current = rooms.find(({ key }) => key === location) ??
+    rooms.find(({ room }) => room.actors.some(editableNpcAppearance)) ?? rooms[0];
   if (!current) return <p className="muted">JAR chưa có phòng để tra cứu.</p>;
   const term = query.trim().toLocaleLowerCase('vi');
-  const actors = current.room.actors.filter(({ type }) => type === 0).map((actor) => ({
-    ...actor, name: current.room.labels[actor.args[3]] || 'Nhân vật #' + actor.id,
+  const actors = current.room.actors.filter(editableNpcAppearance).map((actor) => ({
+    ...actor, name: current.room.labels[actor.args[3]]?.trim() || 'NPC #' + actor.id,
   })).filter(({ name, id, spriteId }) => (name + ' #' + id + ' Sprite #' + spriteId).toLocaleLowerCase('vi').includes(term));
   const actor = actors.find(({ id }) => id === selected);
 
   const saved = mods.nativeEdits?.[current.path] ?? {};
   return <div className="script-editor native-npc-layout"><section className="studio-card panel">
     <div className="studio-toolbar">
-      <h2>Nhân vật gốc theo phòng</h2>
+      <h2>NPC gốc theo phòng</h2>
       <div className="sheet-actions">
         {gameDb.mapIndex.some(({ id }) => id === current.room.mapId) &&
           <button type="button" className="btn btn-secondary" onClick={() => onOpenMap(current.room.mapId)}>Mở Map #{current.room.mapId}</button>}

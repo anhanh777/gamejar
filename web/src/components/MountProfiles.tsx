@@ -1,20 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Play, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import type { MountProfile, StudioModState } from '../types/game';
 import { originalMounts } from '../services/mountProfiles';
 import { artworkKey, draftArtwork, imageSource, type StudioImages } from '../services/studioArtwork';
 import { ArtworkPicker, type ArtworkChoice } from './ArtworkPicker';
+import { MountRidePreview, NativeMountPortrait } from './MountAnimationPreview';
 import { SpritePreview } from './SpritePreview';
 
 function MountPortrait({ profile, images }: { profile: MountProfile; images: StudioImages }) {
   const native = originalMounts.find(({ id }) => id === profile.id);
   const image = imageSource(images, profile.assetId);
-  if (image || profile.spriteId !== undefined || !native) {
-    return <SpritePreview spriteId={profile.spriteId ?? 86} imageUrl={image} size={68} fitArtwork />;
-  }
-  return <span className="mount-native-portrait" aria-hidden="true">
-    <span style={{ width: native.width, backgroundPosition: `-${native.atlasX}px 0` }} />
-  </span>;
+  if (!image && profile.spriteId === undefined && native) return <NativeMountPortrait mount={native} />;
+  return <SpritePreview spriteId={profile.spriteId ?? -1} imageUrl={image} size={68} fitArtwork />;
 }
 
 export function MountProfiles({ mods, onSave }: {
@@ -22,6 +19,7 @@ export function MountProfiles({ mods, onSave }: {
   onSave: (next: StudioModState) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState<MountProfile>();
+  const [previewId, setPreviewId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const saved = mods.mountProfiles ?? [];
@@ -51,7 +49,7 @@ export function MountProfiles({ mods, onSave }: {
     <div className="studio-toolbar">
       <h2>Danh mục thú cưỡi</h2>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => {
-        setEditing({ id: 'mount-' + crypto.randomUUID(), name: '', description: '', spriteId: 86 });
+        setEditing({ id: 'mount-' + crypto.randomUUID(), name: '', description: '' });
         setStatus('');
       }}><Plus size={17} /> Thêm thú cưỡi</button>
     </div>
@@ -67,6 +65,10 @@ export function MountProfiles({ mods, onSave }: {
           {profile.description && <p>{profile.description}</p>}
           {native && <small>Nhận dây cương ở {native.reward}</small>}
           <div className="manager-card-actions">
+            {native && <button type="button" className="btn btn-secondary" aria-expanded={previewId === native.id}
+              onClick={() => setPreviewId(previewId === native.id ? undefined : native.id)}>
+              <Play size={15} /> {previewId === native.id ? 'Đóng xem thử' : 'Xem lúc cưỡi'}
+            </button>}
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
               setEditing(profile); setStatus('');
             }}><Pencil size={15} /> Sửa</button>
@@ -77,6 +79,7 @@ export function MountProfiles({ mods, onSave }: {
               if (window.confirm('Xóa hồ sơ thú cưỡi ' + profile.name + '?')) void update(profile, 'Đã xóa hồ sơ thú cưỡi.', 'remove');
             }}><Trash2 size={15} /> Xóa</button>}
           </div>
+          {native && previewId === native.id && <MountRidePreview mount={native} />}
         </article>;
       })}
     </div>
@@ -121,7 +124,7 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
     } else if (choice && 'assetId' in choice) {
       setDraft((current) => ({ ...current, assetId: choice.assetId }));
     } else {
-      setDraft((current) => ({ ...current, assetId: undefined, spriteId: choice?.spriteId ?? (native ? undefined : 86) }));
+      setDraft((current) => ({ ...current, assetId: undefined, spriteId: choice?.spriteId }));
     }
   }
 
@@ -137,9 +140,9 @@ function MountProfileForm({ initial, mods, busy, onSave, onClose, onReset }: {
       onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
     <label className="settings-field">Mô tả<textarea rows={2} maxLength={500} value={draft.description}
       onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
-    <ArtworkPicker label="Hình thú cưỡi" spriteId={draft.spriteId ?? 86} assetId={draft.assetId} images={available}
-      preview={<MountPortrait profile={draft} images={available} />} resetLabel={native ? 'Dùng hình gốc' : 'Dùng sprite mặc định'}
-      previewLabel={native && draft.spriteId === undefined ? 'Hình gốc JAR' : undefined}
+    <ArtworkPicker label="Hình thú cưỡi" spriteId={draft.spriteId ?? -1} assetId={draft.assetId} images={available}
+      preview={<MountPortrait profile={draft} images={available} />} resetLabel={native ? 'Dùng hình gốc' : 'Bỏ ảnh đã chọn'}
+      previewLabel={draft.spriteId === undefined ? (native ? 'Biểu tượng động gốc JAR' : 'Chưa chọn ảnh') : undefined}
       onPendingChange={setArtworkBusy} onChange={chooseArtwork} cleanBackground />
     <div className="sheet-actions">
       <button type="submit" className="btn btn-primary" disabled={busy || artworkBusy || !draft.name.trim()}><Save size={16} /> Lưu thú cưỡi</button>

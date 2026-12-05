@@ -211,7 +211,10 @@ export function parsePlayerSave(raw: string): PlayerSaveState {
 }
 
 export function parseStudioMods(raw: string, legacyStorage = false): StudioModState {
-  const value: unknown = JSON.parse(raw);
+  return validateStudioMods(JSON.parse(raw), legacyStorage);
+}
+
+function validateStudioMods(value: unknown, legacyStorage: boolean): StudioModState {
   const inRange = (input: unknown, max: number) => isInt(input) && input <= max;
   const catalog = (input: unknown, check: (entry: Record<string, unknown>) => boolean) =>
     input === undefined || isRecord(input) && Object.entries(input).every(([id, entry]) =>
@@ -326,10 +329,11 @@ export async function loadStudioMods(gameDb: GameDatabase): Promise<StudioModSta
   return restoreStudioMods(gameDb, await readStudioSnapshot());
 }
 
-export function restoreStudioMods(gameDb: GameDatabase, raw: string | null): StudioModState {
+export function restoreStudioMods(gameDb: GameDatabase, raw: StudioModState | string | null): StudioModState {
   try {
     if (raw) {
-      const mods = normalizeStudioMods(parseStudioMods(raw, true), gameDb);
+      const value = typeof raw === 'string' ? parseStudioMods(raw, true) : validateStudioMods(raw, true);
+      const mods = normalizeStudioMods(value, gameDb);
       if ((mods.skills || mods.elements) && catalogError(gameDb, mods)) throw new Error('Danh mục hệ và chiêu không hợp lệ.');
       const originals = extractDefaultPets(gameDb);
       const pets = new Map<number, CustomPet>();
@@ -394,7 +398,7 @@ export function addStudioQuestExample(mods: StudioModState): StudioModState {
 }
 
 export async function saveStudioMods(state: StudioModState, clearPetDraft = false): Promise<void> {
-  await writeStudioSnapshot(JSON.stringify(state), clearPetDraft);
+  await writeStudioSnapshot(state, clearPetDraft);
 }
 
 export function createPlayerSave(): PlayerSaveState {

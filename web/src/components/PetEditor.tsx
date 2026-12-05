@@ -37,7 +37,7 @@ interface PetEditorProps {
   originals: CustomPet[];
   playerSave: PlayerSaveState;
   onUpdateMods: (next: StudioModState) => Promise<boolean>;
-  onSaveProfile: (next: StudioModState) => Promise<boolean>;
+  onSaveProfile: (next: StudioModState) => Promise<true | string>;
   onUpdateSave: (next: PlayerSaveState) => void;
   gameDb: GameDatabase;
   onOpenSkill: (id: number) => void;
@@ -343,7 +343,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onSavePro
         setMessage(branch ? 'Đã cấp điều kiện thử và mở trận với dạng đích.' : 'Đang chơi thử ảnh chụp của hồ sơ hiện tại.');
       } else if (draft) {
         const saved = await onSaveProfile({ ...profileMods, ...(draft.creating ? { nextPetId: profile.id + 1 } : {}) });
-        if (!saved) return setMessage('Chưa lưu được thay đổi. Hãy thử lại.');
+        if (saved !== true) return setMessage(saved);
         setSelectedId(profile.id);
         setSearch('');
         setElementFilter('all');

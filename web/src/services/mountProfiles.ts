@@ -1,10 +1,10 @@
 import type { MountProfile } from '../types/game.ts';
 
 export const originalMounts = [
-  { id: 'jar-0', name: 'Lục đi điểu', reward: 'Nguyên Mộc Thành Nhất', description: 'Tăng tốc di chuyển', atlasX: 0, width: 38 },
-  { id: 'jar-1', name: 'Hư không hành giả', reward: 'Hắc Thạch Thành Nhị', description: 'Tăng tốc, tránh gặp địch', atlasX: 38, width: 50 },
-  { id: 'jar-2', name: 'Hải âu', reward: 'Bạch Long Thành', description: 'Tuyến đường lên Thiên Giới', atlasX: 88, width: 44 },
-  { id: 'jar-3', name: 'Nham sơn long', reward: 'Bạch Long Thành Hữu', description: 'Phá một số chướng ngại, tránh gặp địch', atlasX: 132, width: 46 },
+  { id: 'jar-0', name: 'Lục đi điểu', reward: 'Nguyên Mộc Thành Nhất', description: 'Tăng tốc di chuyển', menuAnimation: 0, rideSprite: 1 },
+  { id: 'jar-1', name: 'Hư không hành giả', reward: 'Hắc Thạch Thành Nhị', description: 'Tăng tốc, tránh gặp địch', menuAnimation: 1, rideSprite: 2 },
+  { id: 'jar-2', name: 'Hải âu', reward: 'Bạch Long Thành', description: 'Tuyến đường lên Thiên Giới', menuAnimation: 2, rideSprite: 3 },
+  { id: 'jar-3', name: 'Nham sơn long', reward: 'Bạch Long Thành Hữu', description: 'Phá một số chướng ngại, tránh gặp địch', menuAnimation: 3, rideSprite: 4 },
 ] as const;
 
 export function isMountProfiles(value: unknown): value is MountProfile[] {
