@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DoorOpen, Grid2X2, Image, MapPin, PawPrint, Play, Waves } from 'lucide-react';
+import { ArrowLeft, DoorOpen, Grid2X2, Image, MapPin, PawPrint, Play, Waves } from 'lucide-react';
 import { CustomNpc, CustomPortal, GameDatabase, GameMap, StudioModState, TileDef } from '../types/game';
 import { loadMap, loadModTiles } from '../services/gameData';
 import { canEnterTile } from '../services/gameplay';
@@ -8,6 +8,7 @@ import { NpcInspector } from './NpcInspector';
 import { withNpcDraft } from '../services/studioNpc';
 import type { StudioImages } from '../services/studioArtwork';
 import { MapEncounterEditor } from './MapEncounterEditor';
+import { MapGallery } from './MapGallery';
 
 type Layer = 'image' | 'collision' | 'portals' | 'npcs' | 'encounters';
 const LAYERS = [
@@ -22,15 +23,31 @@ interface MapEditorProps {
   gameDb: GameDatabase;
   mods: StudioModState;
   onUpdateMods: (next: StudioModState) => Promise<boolean>;
-  selectedMapId: number;
+  selectedMapId: number | null;
   onTestNpc: (npc: CustomNpc, images: StudioImages) => Promise<void>;
-  onSelectMap: (id: number) => void;
+  onSelectMap: (id: number | null) => void;
   onTestMap: (id: number) => Promise<void>;
   onTestEncounter: React.ComponentProps<typeof MapEncounterEditor>['onTest'];
 }
 
-export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectMap, onTestMap, onTestNpc, onTestEncounter }: MapEditorProps) {
+export function MapEditor(props: MapEditorProps) {
+  const { gameDb, mods, selectedMapId, onSelectMap } = props;
+  const [query, setQuery] = useState('');
+  const [lastMapId, setLastMapId] = useState<number | null>(null);
+
+  if (selectedMapId === null) {
+    return <MapGallery gameDb={gameDb} editedMaps={mods.editedMaps} query={query} onQuery={setQuery}
+      focusMapId={lastMapId} onOpen={(id) => { setLastMapId(id); onSelectMap(id); }} />;
+  }
+
+  return <MapDetails key={selectedMapId} {...props} selectedMapId={selectedMapId}
+    onBack={() => { setLastMapId(selectedMapId); onSelectMap(null); }} />;
+}
+
+function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestMap, onTestNpc, onTestEncounter }:
+  Omit<MapEditorProps, 'selectedMapId' | 'onSelectMap'> & { selectedMapId: number; onBack: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [assets, setAssets] = useState<{ mapId: number; layout: GameMap; tiles: TileDef[]; images: HTMLImageElement[] }>();
   const [layer, setLayer] = useState<Layer>('image');
   const [cell, setCell] = useState<{ x: number; y: number }>();
@@ -47,6 +64,9 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
   const matchesCell = (entry: { x: number; y: number }) => Boolean(cell && entry.x === cell.x && entry.y === cell.y);
   const portal = portals.find(matchesCell);
   const npc = npcs.find(matchesCell);
+  const summary = gameDb.mapIndex.find((entry) => entry.id === selectedMapId);
+
+  useEffect(() => { headingRef.current?.focus(); }, []);
 
   useEffect(() => {
     let current = true;
@@ -118,17 +138,16 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
     }
   }
 
-  return <div className="map-studio">
-    <aside className="map-tools panel" aria-label="Bản đồ và lớp">
-      <label>Bản đồ
-        <select value={selectedMapId} onChange={(event) => {
-          onSelectMap(Number(event.target.value));
-          setCell(undefined);
-          setStatus('');
-        }}>
-          {gameDb.mapIndex.map((entry) => <option value={entry.id} key={entry.id}>Map #{entry.id}{mods.editedMaps[entry.id] ? ' · Đã chỉnh' : ''}</option>)}
-        </select>
-      </label>
+  return <>
+    <header className="studio-toolbar map-detail-header">
+      <div>
+        <h2 ref={headingRef} tabIndex={-1}>Map #{selectedMapId}</h2>
+        {(map ?? summary) && <span className="muted">{(map ?? summary)?.width} × {(map ?? summary)?.height} ô</span>}
+      </div>
+      <button type="button" className="btn btn-secondary" onClick={onBack}><ArrowLeft size={17} /> Danh sách bản đồ</button>
+    </header>
+    <div className="map-studio">
+    <aside className="map-tools panel" aria-label="Lớp chỉnh sửa">
       {LAYERS.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="btn btn-secondary"
         aria-pressed={layer === id} onClick={() => setLayer(id)}><Icon size={16} /> {label}</button>)}
       {layer === 'npcs' && <div className="map-entity-list">{npcs.map((entry) =>
@@ -139,7 +158,7 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
 
     <section className="map-preview panel" aria-label="Xem trước bản đồ">
       <div className="studio-toolbar">
-        <h2>Map #{selectedMapId}</h2>
+        <h3>Xem trước bản đồ</h3>
         <button className="btn btn-icon" aria-label="Lưới tọa độ" aria-pressed={grid} onClick={() => setGrid(!grid)}><Grid2X2 size={18} /></button>
       </div>
       {map ? <div className="canvas-scroll"><canvas ref={canvasRef} className="pixel-canvas"
@@ -202,7 +221,8 @@ export function MapEditor({ gameDb, mods, onUpdateMods, selectedMapId, onSelectM
         </>
       ) : <p className="muted">Cần một ô trống có thể đi qua để đặt NPC.</p>)}
     </aside>
-  </div>;
+    </div>
+  </>;
 }
 
 function PortalInspector({ portal, maps, onSave, onDelete }: {

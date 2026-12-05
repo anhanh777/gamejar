@@ -46,7 +46,7 @@ export function App() {
   const [activeGame, setActiveGame] = useState<GameEntry | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('player');
   const [studioTab, setStudioTab] = useState<StudioTab>('items');
-  const [studioMap, setStudioMap] = useState(0);
+  const [studioMap, setStudioMap] = useState<number | null>(null);
   const [studioSkill, setStudioSkill] = useState(0);
   const [practiceSave, setPracticeSave] = useState<PlayerSaveState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
