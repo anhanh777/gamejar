@@ -10,15 +10,6 @@ import type { StudioImages } from '../services/studioArtwork';
 import { MapEncounterEditor } from './MapEncounterEditor';
 import { MapGallery } from './MapGallery';
 
-type Layer = 'image' | 'collision' | 'portals' | 'npcs' | 'encounters';
-const LAYERS = [
-  { id: 'image', label: 'Hình ảnh', icon: Image },
-  { id: 'collision', label: 'Va chạm', icon: Waves },
-  { id: 'portals', label: 'Cổng', icon: DoorOpen },
-  { id: 'npcs', label: 'NPC', icon: MapPin },
-  { id: 'encounters', label: 'Sủng vật hoang dã', icon: PawPrint },
-] as const;
-
 interface MapEditorProps {
   gameDb: GameDatabase;
   mods: StudioModState;
@@ -49,11 +40,12 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [assets, setAssets] = useState<{ mapId: number; layout: GameMap; tiles: TileDef[]; images: HTMLImageElement[] }>();
-  const [layer, setLayer] = useState<Layer>('image');
   const [cell, setCell] = useState<{ x: number; y: number }>();
   const [selectedTile, setSelectedTile] = useState(0);
   const [terrain, setTerrain] = useState(1);
   const [grid, setGrid] = useState(false);
+  const [showCollision, setShowCollision] = useState(false);
+  const [showEntities, setShowEntities] = useState(false);
   const [status, setStatus] = useState('');
   const [loadError, setLoadError] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -65,6 +57,9 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
   const portal = portals.find(matchesCell);
   const npc = npcs.find(matchesCell);
   const summary = gameDb.mapIndex.find((entry) => entry.id === selectedMapId);
+  const artLayer = map?.layers.findIndex((entry, index) => index > 0 && entry?.type === 1 && entry.grid) ?? -1;
+  const canPlace = Boolean(map && cell && canEnterTile(map, cell.x, cell.y));
+  const cellKey = selectedMapId + ':' + cell?.x + ':' + cell?.y;
 
   useEffect(() => { headingRef.current?.focus(); }, []);
 
@@ -92,14 +87,17 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
     canvas.width = map.width * size;
     canvas.height = map.height * size;
     renderMapToCanvas(ctx, map, available.tiles, available.images, 0, 0, canvas.width, canvas.height,
-      { showGrid: grid, showCollision: layer === 'collision' });
+      { showGrid: grid, showCollision });
 
-    if (layer === 'portals' || layer === 'npcs') {
-      const entries = layer === 'portals' ? mods.portals.filter((entry) => entry.fromMapId === map.id)
-        : mods.npcs.filter((entry) => entry.mapId === map.id);
-      for (const entry of entries) {
-        ctx.fillStyle = layer === 'portals' ? '#9fe5d5bb' : '#ffbc83bb';
-        ctx.fillRect(entry.x * size + 2, entry.y * size + 2, size - 4, size - 4);
+    if (showEntities) {
+      for (const { entries, color } of [
+        { entries: mods.portals.filter((entry) => entry.fromMapId === map.id), color: '#9fe5d5bb' },
+        { entries: mods.npcs.filter((entry) => entry.mapId === map.id), color: '#ffbc83bb' },
+      ]) {
+        ctx.fillStyle = color;
+        for (const entry of entries) {
+          ctx.fillRect(entry.x * size + 2, entry.y * size + 2, size - 4, size - 4);
+        }
       }
     }
 
@@ -108,17 +106,23 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
       ctx.lineWidth = 2;
       ctx.strokeRect(cell.x * size + 1, cell.y * size + 1, size - 2, size - 2);
     }
-  }, [map, available, grid, layer, cell, mods.portals, mods.npcs]);
+  }, [map, available, grid, showCollision, showEntities, cell, mods.portals, mods.npcs]);
 
-  async function paint() {
-    if (!map || !cell || !available) return;
-    const layerIndex = layer === 'collision' ? 0 : map.layers.findIndex((entry) => entry?.type === 1 && entry.grid);
-    const value = layer === 'collision' ? terrain : selectedTile;
-    if (!map.layers[layerIndex]?.grid || (layer === 'image' && !available.tiles[value])) return;
+  async function paint(layerIndex: number, value: number) {
+    if (!map || !cell || !map.layers[layerIndex]?.grid) return;
     const next = structuredClone(map);
     next.layers[layerIndex].grid![cell.y][cell.x] = value;
     if (!await onUpdateMods({ ...mods, editedMaps: { ...mods.editedMaps, [map.id]: next } })) return;
     setStatus('Đã cập nhật ô (' + cell.x + ', ' + cell.y + ').');
+  }
+
+  function selectCell(x: number, y: number) {
+    if (!map) return;
+    setCell({
+      x: Math.min(map.width - 1, Math.max(0, Math.trunc(x))),
+      y: Math.min(map.height - 1, Math.max(0, Math.trunc(y))),
+    });
+    setStatus('');
   }
 
   async function saveNpc(next: CustomNpc, images: StudioImages) {
@@ -147,80 +151,106 @@ function MapDetails({ gameDb, mods, onUpdateMods, selectedMapId, onBack, onTestM
       <button type="button" className="btn btn-secondary" onClick={onBack}><ArrowLeft size={17} /> Danh sách bản đồ</button>
     </header>
     <div className="map-studio">
-    <aside className="map-tools panel" aria-label="Lớp chỉnh sửa">
-      {LAYERS.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="btn btn-secondary"
-        aria-pressed={layer === id} onClick={() => setLayer(id)}><Icon size={16} /> {label}</button>)}
-      {layer === 'npcs' && <div className="map-entity-list">{npcs.map((entry) =>
-        <button key={entry.id} aria-pressed={matchesCell(entry)} onClick={() => setCell({ x: entry.x, y: entry.y })}>{entry.name}</button>)}</div>}
-      {layer === 'portals' && <div className="map-entity-list">{portals.map((entry) =>
-        <button key={entry.id} aria-pressed={matchesCell(entry)} onClick={() => setCell({ x: entry.x, y: entry.y })}>{entry.label}</button>)}</div>}
-    </aside>
+      <section className="map-preview panel" aria-label="Xem trước bản đồ">
+        <div className="studio-toolbar">
+          <h3>Xem trước bản đồ</h3>
+          <div className="map-layer-toggle">
+            <button type="button" className="btn btn-icon" aria-label="Lưới tọa độ" title="Lưới tọa độ"
+              aria-pressed={grid} onClick={() => setGrid(!grid)}><Grid2X2 size={18} /></button>
+            <button type="button" className="btn btn-icon" aria-label="Hiện va chạm" title="Hiện va chạm"
+              aria-pressed={showCollision} onClick={() => setShowCollision(!showCollision)}><Waves size={18} /></button>
+            <button type="button" className="btn btn-icon" aria-label="Hiện cổng và NPC" title="Hiện cổng và NPC"
+              aria-pressed={showEntities} onClick={() => setShowEntities(!showEntities)}><MapPin size={18} /></button>
+          </div>
+        </div>
+        {map ? <div className="canvas-scroll"><canvas ref={canvasRef} className="pixel-canvas"
+          aria-label={'Bản đồ ' + map.id + ', ' + map.width + ' nhân ' + map.height + ' ô'}
+          onClick={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            selectCell((event.clientX - bounds.left) / bounds.width * map.width,
+              (event.clientY - bounds.top) / bounds.height * map.height);
+          }} /></div>
+          : <p role="status">{loadError ? 'Không tải được bản đồ.' : 'Đang tải bản đồ…'}</p>}
+        {showCollision && <small>Va chạm · Đỏ là vật cản, xanh là nước.</small>}
+        {showEntities && <small>Vị trí · Xanh ngọc là cổng, cam là NPC.</small>}
+        {map && <div className="map-coordinate-fields">
+          <label>Cột<input type="number" min={0} max={map.width - 1} value={cell?.x ?? ''}
+            onChange={(event) => selectCell(Number(event.target.value), cell?.y ?? 0)} /></label>
+          <label>Hàng<input type="number" min={0} max={map.height - 1} value={cell?.y ?? ''}
+            onChange={(event) => selectCell(cell?.x ?? 0, Number(event.target.value))} /></label>
+        </div>}
+        <div className="studio-toolbar">
+          <span className="muted" role="status">{status || (cell ? 'Ô (' + cell.x + ', ' + cell.y + ')' : 'Chọn một ô trên bản đồ.')}</span>
+          <button type="button" className="btn btn-primary" disabled={testing || !map}
+            onClick={() => void testMap()}><Play size={17} /> Chơi thử bản đồ</button>
+        </div>
+      </section>
 
-    <section className="map-preview panel" aria-label="Xem trước bản đồ">
-      <div className="studio-toolbar">
-        <h3>Xem trước bản đồ</h3>
-        <button className="btn btn-icon" aria-label="Lưới tọa độ" aria-pressed={grid} onClick={() => setGrid(!grid)}><Grid2X2 size={18} /></button>
-      </div>
-      {map ? <div className="canvas-scroll"><canvas ref={canvasRef} className="pixel-canvas"
-        aria-label={'Bản đồ ' + map.id + ', ' + map.width + ' nhân ' + map.height + ' ô'}
-        onClick={(event) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          setCell({
-            x: Math.min(map.width - 1, Math.max(0, Math.floor((event.clientX - bounds.left) / bounds.width * map.width))),
-            y: Math.min(map.height - 1, Math.max(0, Math.floor((event.clientY - bounds.top) / bounds.height * map.height))),
-          });
-          setStatus('');
-        }} /></div>
-        : <p role="status">{loadError ? 'Không tải được bản đồ.' : 'Đang tải bản đồ…'}</p>}
-      {layer === 'collision' && <p className="muted">Đỏ: vật cản · Xanh: nước cần mở khóa</p>}
-      <div className="studio-toolbar">
-        <span className="muted">{status || (cell ? 'Ô (' + cell.x + ', ' + cell.y + ')' : 'Chọn một ô trên bản đồ.')}</span>
-        <button className="btn btn-primary" disabled={testing || !map} onClick={() => void testMap()}><Play size={17} /> Chơi thử bản đồ</button>
-      </div>
-    </section>
+      <section className="map-settings panel" aria-label="Sủng vật hoang dã">
+        <h3><PawPrint size={17} /> Sủng vật hoang dã</h3>
+        {map && <MapEncounterEditor gameDb={gameDb} mods={mods} map={map} selectedTile={cell}
+          onSave={onUpdateMods} onTest={onTestEncounter} />}
+      </section>
 
-    <aside className="map-inspector panel" aria-label="Thuộc tính bản đồ">
-      {layer !== 'encounters' && <h2>Thuộc tính</h2>}
-      {map && layer === 'encounters' && <MapEncounterEditor key={map.id} gameDb={gameDb} mods={mods}
-        map={map} selectedTile={cell} onSave={onUpdateMods} onTest={onTestEncounter} />}
-      {map && <div className="editor-fields">
-        <label>Cột<input type="number" min={0} max={map.width - 1} value={cell?.x ?? ''}
-          onChange={(event) => setCell({ x: Math.min(map.width - 1, Math.max(0, Math.trunc(Number(event.target.value)))), y: cell?.y ?? 0 })} /></label>
-        <label>Hàng<input type="number" min={0} max={map.height - 1} value={cell?.y ?? ''}
-          onChange={(event) => setCell({ x: cell?.x ?? 0, y: Math.min(map.height - 1, Math.max(0, Math.trunc(Number(event.target.value)))) })} /></label>
-      </div>}
-      {map && cell && (layer === 'image' || layer === 'collision') && <>
-        {layer === 'image' ? <label>Mã ô hình ảnh<input type="number" min={0} max={(available?.tiles.length ?? 1) - 1} value={selectedTile}
-          onChange={(event) => setSelectedTile(Number(event.target.value))} /></label>
-          : <label>Loại địa hình<select value={terrain} onChange={(event) => setTerrain(Number(event.target.value))}>
+      <section className="map-settings panel" aria-label="Hình ảnh">
+        <h3><Image size={17} /> Hình ảnh</h3>
+        {cell && artLayer >= 0 ? <>
+          <label>Mã ô hình ảnh<input type="number" min={0} max={(available?.tiles.length ?? 1) - 1} value={selectedTile}
+            onChange={(event) => setSelectedTile(Number(event.target.value))} /></label>
+          <button type="button" className="btn btn-secondary" disabled={!available?.tiles[selectedTile]}
+            onClick={() => void paint(artLayer, selectedTile)}>Áp dụng hình ảnh</button>
+        </> : <p className="muted">{artLayer >= 0 ? 'Chọn ô để chỉnh hình ảnh.' : 'Bản đồ chưa có lớp hình ảnh để chỉnh.'}</p>}
+      </section>
+
+      <section className="map-settings panel" aria-label="Va chạm">
+        <h3><Waves size={17} /> Va chạm</h3>
+        {cell && map?.layers[0]?.grid ? <>
+          <label>Loại địa hình<select value={terrain} onChange={(event) => setTerrain(Number(event.target.value))}>
             <option value={0}>Lối đi</option><option value={1}>Cản đường</option><option value={2}>Nước</option>
-          </select></label>}
-        <button className="btn btn-primary" onClick={paint}>Áp dụng vào ô</button>
-      </>}
-      {map && cell && layer === 'portals' && (portal || (!npc && canEnterTile(map, cell.x, cell.y)) ? (
-        <PortalInspector key={portal?.id ?? selectedMapId + ':' + cell.x + ':' + cell.y} portal={portal} maps={gameDb.mapIndex}
-          onSave={async (target) => {
-            const entry = { ...target, id: portal?.id ?? 'p-' + Date.now(), fromMapId: selectedMapId, ...cell };
-            if (!await onUpdateMods({ ...mods, portals: portal ? mods.portals.map((item) => item.id === portal.id ? entry : item) : [...mods.portals, entry] })) return;
-            setStatus('Đã lưu cổng.');
-          }}
-          onDelete={portal ? async () => {
-            if (!await onUpdateMods({ ...mods, portals: mods.portals.filter((item) => item.id !== portal.id) })) return;
-            setStatus('Đã xóa cổng.');
-          } : undefined} />
-      ) : <p className="muted">Cần một ô trống có thể đi qua để đặt cổng.</p>)}
-      {map && cell && layer === 'npcs' && (npc || (!portal && canEnterTile(map, cell.x, cell.y)) ? (
-        <>
-          <NpcInspector key={npc?.id ?? selectedMapId + ':' + cell.x + ':' + cell.y}
+          </select></label>
+          <button type="button" className="btn btn-secondary" onClick={() => { setShowCollision(true); void paint(0, terrain); }}>Áp dụng va chạm</button>
+        </> : <p className="muted">Chọn ô để chỉnh lối đi, vật cản hoặc nước.</p>}
+      </section>
+
+      <section className="map-settings panel" aria-label="Cổng">
+        <h3><DoorOpen size={17} /> Cổng <small>{portals.length}</small></h3>
+        <div className="map-entity-list">{portals.map((entry) =>
+          <button type="button" key={entry.id} aria-pressed={matchesCell(entry)}
+            onClick={() => { setShowEntities(true); selectCell(entry.x, entry.y); }}>
+            <strong>{entry.label || 'Tới Map #' + entry.toMapId}</strong><small>Ô ({entry.x}, {entry.y})</small>
+          </button>)}</div>
+        {map && cell && (portal || (!npc && canPlace)) ? (
+          <PortalInspector key={portal?.id ?? cellKey} portal={portal} maps={gameDb.mapIndex}
+            onSave={async (target) => {
+              const entry = { ...target, id: portal?.id ?? 'p-' + Date.now(), fromMapId: selectedMapId, ...cell };
+              if (!await onUpdateMods({ ...mods, portals: portal ? mods.portals.map((item) => item.id === portal.id ? entry : item) : [...mods.portals, entry] })) return;
+              setShowEntities(true);
+              setStatus('Đã lưu cổng.');
+            }}
+            onDelete={portal ? async () => {
+              if (!await onUpdateMods({ ...mods, portals: mods.portals.filter((item) => item.id !== portal.id) })) return;
+              setStatus('Đã xóa cổng.');
+            } : undefined} />
+        ) : <p className="muted">{cell ? 'Cần một ô trống có thể đi qua để đặt cổng.' : 'Chọn cổng để sửa, hoặc chọn một ô để đặt cổng.'}</p>}
+      </section>
+
+      <section className="map-settings panel" aria-label="NPC">
+        <h3><MapPin size={17} /> NPC <small>{npcs.length}</small></h3>
+        <div className="map-entity-list">{npcs.map((entry) =>
+          <button type="button" key={entry.id} aria-pressed={matchesCell(entry)}
+            onClick={() => { setShowEntities(true); selectCell(entry.x, entry.y); }}>
+            <strong>{entry.name}</strong><small>Ô ({entry.x}, {entry.y})</small>
+          </button>)}</div>
+        {map && cell && (npc || (!portal && canPlace)) ? <>
+          <NpcInspector key={npc?.id ?? cellKey}
             initial={npc ?? { id: '', mapId: selectedMapId, ...cell, spriteId: 1, name: '', dialog: 'Xin chào!' }}
             exists={Boolean(npc)} gameDb={gameDb} mods={mods} onSave={saveNpc} onTest={onTestNpc} />
-          {npc && <button className="btn btn-danger" onClick={async () => {
+          {npc && <button type="button" className="btn btn-danger" onClick={async () => {
             if (!await onUpdateMods({ ...mods, npcs: mods.npcs.filter((entry) => entry.id !== npc.id) })) return;
             setStatus('Đã xóa NPC.');
           }}>Xóa NPC</button>}
-        </>
-      ) : <p className="muted">Cần một ô trống có thể đi qua để đặt NPC.</p>)}
-    </aside>
+        </> : <p className="muted">{cell ? 'Cần một ô trống có thể đi qua để đặt NPC.' : 'Chọn NPC để sửa, hoặc chọn một ô để đặt NPC.'}</p>}
+      </section>
     </div>
   </>;
 }
