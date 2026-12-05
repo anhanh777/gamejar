@@ -624,12 +624,32 @@ summary { cursor: pointer; }
 .studio-card { display: grid; gap: 12px; padding: 16px; }
 .studio-record-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 9px; }
 .studio-record-grid .editor-row { overflow-wrap: anywhere; }
-.mount-name, .mount-toggle { display: flex; gap: 7px; align-items: center; }
-.mount-name svg { color: var(--info); flex: none; }
+.manager-card-grid, .manager-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.mount-profile-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.manager-card { display: grid; grid-auto-rows: max-content; gap: 8px; align-content: start; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-dark); overflow-wrap: anywhere; }
+.manager-card[data-selected="true"], .manager-card[aria-pressed="true"], .manager-card-select:hover { border-color: var(--info); }
+.manager-card-heading { display: flex; align-items: center; gap: 8px; }
+.manager-card-heading > div, .manager-card-select > span { min-width: 0; }
+.manager-card small { display: block; }
+.manager-card-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.manager-card-actions .btn { min-height: 34px; padding: 6px 8px; }
+.manager-card-select { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; text-align: left; }
+.manager-card-select > svg { color: var(--info); }
+.manager-hidden > .sheet-actions { margin-top: 8px; }
+.manager-form { min-width: 0; }
+.manager-form > .btn { justify-self: start; }
+.mount-native-portrait { display: grid; place-items: center; flex: 0 0 68px; width: 68px; height: 68px; border: 1px solid var(--border); border-radius: 6px; background: #0b1220; }
+.mount-native-portrait span { display: block; height: 38px; background-image: url('/assets/img/img_812.png'); background-repeat: no-repeat; image-rendering: pixelated; transform: scale(1.25); }
+.mount-toggle { display: flex; gap: 7px; align-items: center; }
 .mount-toggle { justify-self: start; }
+@media (max-width: 520px) {
+  .manager-card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); }
+  .manager-card-heading { display: grid; justify-items: start; }
+  .manager-card-select > svg { display: none; }
+  .manager-card-select { grid-template-columns: auto minmax(0, 1fr); }
+}
 .native-sections { max-width: 100%; flex-wrap: wrap; }
 .native-sections .mode-button { white-space: nowrap; }
-.native-npc-layout .editor-results { max-height: min(64vh, 620px); overflow: auto; }
 .native-npc-heading, .native-npc-subheading { display: flex; align-items: center; gap: 8px; }
 .native-npc-fields { display: grid; min-width: 0; gap: 12px; border: 0; }
 .native-npc-subheading svg { color: var(--info); }

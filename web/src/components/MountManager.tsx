@@ -1,18 +1,14 @@
 import { useEffect, useState } from 'react';
-import { PawPrint, RotateCcw, Save } from 'lucide-react';
+import { RotateCcw, Save } from 'lucide-react';
 import type { StudioModState } from '../types/game';
 import { loadOriginalData, readOriginalScene, readOriginalTable } from '../services/originalData';
 import { isNativeScene } from '../services/nativeEdits';
+import { originalMounts } from '../services/mountProfiles';
+import { MountProfiles } from './MountProfiles';
 
 const ridePath = 'data/script/petRide.mid';
 // game.k.U reads petRide using l[scene] + room. Only scenes covered by l have room labels here.
 const roomOffsets = [0, 2, 9, 17, 25, 38, 45, 47, 60, 67, 75, 90];
-const mounts = [
-  { name: 'Lục đi điểu', reward: 'Nguyên Mộc Thành Nhất', effect: 'Tăng tốc di chuyển' },
-  { name: 'Hư không hành giả', reward: 'Hắc Thạch Thành Nhị', effect: 'Tăng tốc, tránh gặp địch' },
-  { name: 'Hải âu', reward: 'Bạch Long Thành', effect: 'Tuyến đường lên Thiên Giới' },
-  { name: 'Nham sơn long', reward: 'Bạch Long Thành Hữu', effect: 'Phá một số chướng ngại, tránh gặp địch' },
-];
 
 async function loadMountData() {
   const source = await loadOriginalData();
@@ -31,10 +27,19 @@ async function loadMountData() {
   return { table, rooms };
 }
 
-export default function MountManager({ mods, onSave }: {
+type Props = {
   mods: StudioModState;
   onSave: (mods: StudioModState) => Promise<boolean>;
-}) {
+};
+
+export default function MountManager(props: Props) {
+  return <div className="script-editor">
+    <MountProfiles {...props} />
+    <MountPermissions {...props} />
+  </div>;
+}
+
+function MountPermissions({ mods, onSave }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof loadMountData>>>();
   const [row, setRow] = useState<number>();
   const [changes, setChanges] = useState<Record<string, number>>({});
@@ -90,18 +95,17 @@ export default function MountManager({ mods, onSave }: {
 
   return <section className="studio-card panel">
     <div className="studio-toolbar">
-      <div><h2>Quyền cưỡi theo phòng</h2><small>Áp dụng khi đóng gói JAR. Điều khiển cưỡi vẫn chạy trong JAR.</small></div>
+      <h2>Quyền cưỡi theo phòng JAR</h2>
       <label className="settings-field">Phòng JAR<select value={current} onChange={(event) => setRow(Number(event.target.value))}>
         {rooms.map((room) => <option key={room.row} value={room.row}>{room.name} · Map #{room.mapId} · {room.scene}/{room.id}</option>)}
       </select></label>
     </div>
     <div className="studio-record-grid">
-      {mounts.map(({ name, effect, reward }, column) => {
+      {originalMounts.map(({ name }, column) => {
         const key = '0:' + current + ':' + column;
         const value = changes[key] ?? saved[key] ?? table[current][column];
-        return <article key={name} className="studio-card panel">
-          <h3 className="mount-name"><PawPrint size={17} aria-hidden="true" /> {name}</h3>
-          <span>{effect}</span><small>Nhận dây cương ở {reward}</small>
+        return <article key={name} className="manager-card">
+          <h3>{name}</h3>
           <label className="mount-toggle"><input type="checkbox" checked={value === 2} disabled={saving}
             onChange={(event) => change(column, event.target.checked ? 2 : 1)} /> Cho phép cưỡi</label>
         </article>;
@@ -110,7 +114,7 @@ export default function MountManager({ mods, onSave }: {
     <div className="sheet-actions">
       <button type="button" className="btn btn-primary" disabled={saving || !dirty} onClick={() => void apply()}><Save size={16} /> Lưu quyền cưỡi</button>
       <button type="button" className="btn btn-secondary" disabled={saving}
-        onClick={() => mounts.forEach((_, column) => change(column, table[current][column]))}>
+        onClick={() => originalMounts.forEach((_, column) => change(column, table[current][column]))}>
         <RotateCcw size={16} /> Dùng quyền gốc của phòng
       </button>
       {dirty && <button type="button" className="btn btn-quiet" disabled={saving} onClick={() => setChanges({})}>Hủy bản nháp</button>}

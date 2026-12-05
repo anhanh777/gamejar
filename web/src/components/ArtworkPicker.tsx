@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
 import { hasSpriteArtwork, loadSpriteTable } from '../services/spriteRenderer';
 import { cleanArtworkBackground, imageSource, readArtwork } from '../services/studioArtwork';
@@ -22,6 +22,8 @@ interface Props {
   onPendingChange?: (pending: boolean) => void;
   resetLabel?: string;
   cleanBackground?: boolean;
+  preview?: ReactNode;
+  previewLabel?: string;
 }
 
 const PAGE_SIZE = 16;
@@ -31,7 +33,7 @@ const backgroundErrors = {
   white: 'Không tìm thấy nền trắng nối với mép ảnh. Nền trắng và sủng vật cần có đường viền phân biệt.',
 };
 
-export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel, cleanBackground }: Props) {
+export function ArtworkPicker({ label, spriteId, assetId, images, names, onChange, onDelete, onPendingChange, resetLabel, cleanBackground, preview, previewLabel }: Props) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'sprite' | 'upload'>(assetId ? 'upload' : 'sprite');
   const [table, setTable] = useState<number[]>();
@@ -121,8 +123,8 @@ export function ArtworkPicker({ label, spriteId, assetId, images, names, onChang
 
   return <section className="artwork-picker" aria-label={label}>
     <div className="artwork-picker-current">
-      <SpritePreview spriteId={spriteId} imageUrl={imageSource(images, assetId)} size={52} fitArtwork={cleanBackground} />
-      <div><strong>{label}</strong><small className="muted">{assetId ?? 'Sprite #' + spriteId}</small></div>
+      {preview ?? <SpritePreview spriteId={spriteId} imageUrl={imageSource(images, assetId)} size={52} fitArtwork={cleanBackground} />}
+      <div><strong>{label}</strong><small className="muted">{assetId ?? previewLabel ?? 'Sprite #' + spriteId}</small></div>
       <button type="button" className="btn btn-secondary" aria-expanded={open} aria-label={(open ? 'Đóng · ' : 'Chọn ảnh · ') + label}
         disabled={busy} onClick={() => { setOpen(!open); setMode(assetId ? 'upload' : 'sprite'); setError(''); }}>
         {open ? <X size={16} /> : <ImageIcon size={16} />} {open ? 'Đóng' : 'Chọn ảnh'}

@@ -13,6 +13,7 @@ import { petFieldError } from './petCatalog.ts';
 import { CATALOG_ID_LIMIT, PET_ELEMENTS, catalogError } from './studioSkills.ts';
 import { imageSource, referencedArtwork } from './studioArtwork.ts';
 import { isNativeEdits } from './nativeEdits.ts';
+import { isMountProfiles } from './mountProfiles.ts';
 import { isSkillArtworkCatalog } from './skillArtwork.ts';
 import { isBattleAnimations, isBattleFacing } from './battleAnimation.ts';
 import { validBattleDetail, validBattleHeight } from './battleSpriteSheet.ts';
@@ -262,6 +263,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
             fields(object, ['tileIdx', 'transform'], []) && Number.isSafeInteger(object.x) && Number.isSafeInteger(object.y)))))) ||
       !isRecord(value.editedDialogs) || !Object.values(value.editedDialogs).every((lines) => listOf(lines, isText)) ||
       (value.nativeEdits !== undefined && !isNativeEdits(value.nativeEdits)) ||
+      (value.mountProfiles !== undefined && !isMountProfiles(value.mountProfiles)) ||
       !isRecord(value.customAssets) || !Object.values(value.customAssets).every(isText) ||
       (value.skillArtwork !== undefined && !isSkillArtworkCatalog(value.skillArtwork)) ||
       (value.editedEncounters !== undefined && !isEncounterEdits(value.editedEncounters)) ||

@@ -15,8 +15,8 @@ import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
 import { createNativeNpcContext, patchSceneEdits, patchStudioScenes } from './jar_studio_scenes.mjs';
 import { isNativeEdits, isNativeScene, nativeColumnIsEditable, nativeEditFormat } from '../web/src/services/nativeEdits.ts';
-
 import { parseNativeNpcKey } from '../web/src/services/nativeNpcs.ts';
+import { isMountProfiles } from '../web/src/services/mountProfiles.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -205,9 +205,10 @@ function patchMap(raw, before, after, tileLimit) {
 function planPatches(mods, read, temporary) {
   record(mods, 'Gói mod');
   const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
-    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges', 'editedEncounters', 'nativeEdits'];
+    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges', 'editedEncounters', 'nativeEdits', 'mountProfiles'];
   const extra = Object.keys(mods).find((key) => !allowed.includes(key));
   if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
+  if (mods.mountProfiles !== undefined && !isMountProfiles(mods.mountProfiles)) fail('Hồ sơ thú cưỡi Studio không hợp lệ.');
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
   if (mods.items !== undefined && mods.itemSchema !== 2) fail('Danh sách vật phẩm cần itemSchema 2 để xác định mã gốc.');
   if (mods.newGameChanges !== undefined && !Array.isArray(mods.newGameChanges)) fail('Cấu hình Khi chơi mới phải là một danh sách.');
@@ -515,6 +516,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       console.log('Chế độ chỉ tiền: chỉ áp dụng vàng và huy chương khi chơi mới.');
     }
     const changed = packJar(mods, resolve(source), resolve(output));
+    if (mods.mountProfiles?.length) console.log('Hồ sơ thú cưỡi tùy chỉnh được lưu trong JSON Studio. JAR áp dụng quyền cưỡi của bốn thú gốc.');
     console.log(changed.length ? 'Đã ghi: ' + changed.join(', ') : 'Gói không có chỉnh sửa. Đã sao chép nguyên JAR gốc.');
     if (changed.length) console.log('Đã kiểm tra danh sách tệp, manifest và các tệp đã ghi.');
     console.log('JAR mới: ' + resolve(output));

@@ -221,11 +221,21 @@ export type SaveModChange =
   | { category: 'currency'; currency: ModCurrency; quantity: number; mode: 'add' | 'set' }
   | { category: 'pet'; petId: number; level: number; destination?: 'party' | 'bank' };
 
+export interface MountProfile {
+  id: string;
+  name: string;
+  description: string;
+  spriteId?: number;
+  assetId?: string;
+  hidden?: boolean;
+}
+
 export interface StudioModState {
   items: CustomItem[];
   pets: CustomPet[];
   portals: CustomPortal[];
   npcs: CustomNpc[];
+  mountProfiles?: MountProfile[];
   editedMaps: Record<number, GameMap>;
   editedDialogs: Record<number, string[]>;
   nativeEdits?: NativeEdits;

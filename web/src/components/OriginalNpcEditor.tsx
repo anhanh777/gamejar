@@ -39,6 +39,8 @@ export function OriginalNpcEditor({ location, actor, story, gameDb, mods, onSave
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const editedMap = mods.editedMaps[room.mapId];
   const dependencies = useMemo(() => nativeNpcDependencies(story, location, actor), [story, location, actor.id]);
   const sprites = useMemo(() => [...nativeNpcSprites(story)].sort(([a], [b]) => a - b), [story]);
@@ -117,7 +119,7 @@ export function OriginalNpcEditor({ location, actor, story, gameDb, mods, onSave
   return <section className="studio-card panel native-npc-profile" aria-label="Hồ sơ NPC gốc">
     <div className="studio-toolbar">
       <div className="native-npc-heading"><SpritePreview spriteId={sprite} size={56} />
-        <div><h2>{actor.name}</h2><small>NPC #{actor.id} · Cảnh {location.scene}, phòng {room.id}{hidden ? ' · Đã ẩn' : ''}</small></div></div>
+        <div><h2 ref={heading} tabIndex={-1}>{actor.name}</h2><small>NPC #{actor.id} · Cảnh {location.scene}, phòng {room.id}{hidden ? ' · Đã ẩn' : ''}</small></div></div>
     </div>
     <fieldset className="native-npc-fields" disabled={saving}>
       <label className="settings-field">Hình NPC<select value={sprite} disabled={!editableSprite}

@@ -45,6 +45,7 @@ export function imageReferences(mods: StudioModState, id: string) {
     ...mods.pets.filter((pet) => pet.portraitAssetId === id || pet.battleAssetId === id || battleFrameIds(pet.battleAnimations).includes(id))
       .map((pet) => pet.name),
     ...mods.npcs.filter((npc) => npc.assetId === id).map((npc) => npc.name),
+    ...(mods.mountProfiles ?? []).filter((mount) => mount.assetId === id).map((mount) => mount.name),
     ...mods.items.filter((item) => item.iconId === id).map((item) => item.name),
     ...Object.entries(mods.skillArtwork ?? {}).filter(([, art]) => skillArtworkIds(art).includes(id))
       .map(([skillId]) => 'Kỹ năng #' + skillId),
@@ -55,6 +56,7 @@ export function referencedArtwork(mods: StudioModState) {
   return [...new Set([
     ...mods.pets.flatMap((pet) => [pet.portraitAssetId, pet.battleAssetId, ...battleFrameIds(pet.battleAnimations)]),
     ...mods.npcs.map((npc) => npc.assetId),
+    ...(mods.mountProfiles ?? []).map((mount) => mount.assetId),
     ...Object.values(mods.skillArtwork ?? {}).flatMap(skillArtworkIds),
   ].filter((id): id is string => id !== undefined))];
 }
