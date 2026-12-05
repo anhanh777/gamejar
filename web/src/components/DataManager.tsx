@@ -9,6 +9,9 @@ import { speciesProfileError } from '../services/petProfile';
 import { catalogError, withStudioSkills } from '../services/studioSkills';
 import { decodeArtwork, imageSource, referencedArtwork } from '../services/studioArtwork';
 
+import { loadOriginalData, readOriginalScene, readOriginalTable, sceneDialogueIds } from '../services/originalData';
+import { isNativeScene, nativeColumnIsEditable } from '../services/nativeEdits';
+
 interface DataManagerProps {
   mods: StudioModState;
   gameDb: GameDatabase;
@@ -22,6 +25,23 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
   const pendingImport = useRef<AbortController>();
   useEffect(() => () => pendingImport.current?.abort(), []);
   const recovery = readSaveRecovery();
+
+  async function checkNativeEdits(next: StudioModState) {
+    const files = Object.entries(next.nativeEdits ?? {}).filter(([, edits]) => Object.keys(edits).length);
+    if (!files.length) return;
+    const source = await loadOriginalData();
+    for (const [path, edits] of files) {
+      const data = source.read(path);
+      const dialogue = isNativeScene(path) ? readOriginalScene(data).map((room) => new Set(sceneDialogueIds(room))) : undefined;
+      const tables = dialogue ? undefined : readOriginalTable(path, data);
+      for (const key of Object.keys(edits)) {
+        const [section, row, column] = key.split(':').map(Number);
+        const valid = dialogue ? row === 0 && dialogue[section]?.has(column)
+          : nativeColumnIsEditable(path, column, tables?.[section]?.[row] ?? []);
+        if (!valid) throw new Error('Gói mod sửa trường JAR không hợp lệ: ' + path + ' · ' + key);
+      }
+    }
+  }
 
   function protectOwnedSkills(db: GameDatabase, next: StudioModState) {
     for (const slot of [...playerSave.party, ...playerSave.storedPets ?? []]) {
@@ -50,6 +70,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     setBusy(true);
     try {
       const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
+      await checkNativeEdits(next);
       const issue = catalogError(gameDb, next);
       if (issue) throw new Error(issue);
       const importedDb = withStudioSkills(gameDb, next);
@@ -147,6 +168,7 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
             const cloud = await fetchModsFromCloud();
             if (!cloud) throw new Error('Chưa có dữ liệu mod nào trên Cloud.');
             const next = normalizeStudioMods(parseStudioMods(JSON.stringify(cloud)), gameDb);
+            await checkNativeEdits(next);
             const issue = catalogError(gameDb, next);
             if (issue) throw new Error(issue);
             const checked = replacePetCatalog(mods, next, playerSave, gameDb.db[0].length);

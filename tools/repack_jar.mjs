@@ -12,7 +12,8 @@ import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
-import { patchStudioScenes } from './jar_studio_scenes.mjs';
+import { patchSceneText, patchStudioScenes } from './jar_studio_scenes.mjs';
+import { isNativeEdits, isNativeScene, nativeColumnIsEditable, nativeEditFormat } from '../web/src/services/nativeEdits.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const baseDigest = 'f6d92a8325234095afd98353f79446e03832c85122f406a6bd61ff676e6474d4';
@@ -71,13 +72,16 @@ function encodeStrings(rows) {
   return writer.finish();
 }
 
-function encodeDb(tables) {
+function encodeDb(tables, byteValues = false) {
   const writer = new Writer();
   for (const table of tables) {
     writer.short(table.length);
     for (const row of table) {
       writer.short(row.length);
-      for (const value of row) writer.short(value);
+      for (const value of row) {
+        if (byteValues) writer.byte(value);
+        else writer.short(value);
+      }
     }
   }
   return writer.finish();
@@ -198,7 +202,7 @@ function patchMap(raw, before, after, tileLimit) {
 function planPatches(mods, read, temporary) {
   record(mods, 'Gói mod');
   const allowed = ['itemSchema', 'items', 'pets', 'portals', 'npcs', 'editedMaps', 'editedDialogs', 'customAssets',
-    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges'];
+    'skillArtwork', 'elements', 'skills', 'nextPetId', 'deletedPetIds', 'newGameChanges', 'nativeEdits'];
   const extra = Object.keys(mods).find((key) => !allowed.includes(key));
   if (extra) fail('Gói mod có trường chưa hỗ trợ: ' + extra);
   if (mods.itemSchema !== undefined && mods.itemSchema !== 2) fail('Cần xuất lại gói từ Studio dùng itemSchema 2.');
@@ -296,6 +300,30 @@ function planPatches(mods, read, temporary) {
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
   const hasArtwork = addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary);
+  const nativeEdits = mods.nativeEdits ?? {};
+  if (!isNativeEdits(nativeEdits)) fail('Bản sửa dữ liệu JAR không hợp lệ.');
+  for (const [path, edits] of Object.entries(nativeEdits)) {
+    if (!Object.keys(edits).length) continue;
+    const source = patches.get(path) ?? read(path);
+    if (isNativeScene(path)) {
+      const output = patchSceneText(source, edits);
+      if (!output.equals(source)) patches.set(path, output);
+      continue;
+    }
+    const original = readOriginalTable(path, source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength));
+    const format = nativeEditFormat(path);
+    const encode = (data) => format === 'text' ? encodeStrings(data[0]) : encodeDb(data, format === 'byte');
+    if (!encode(original).equals(source)) fail('Không thể bảo toàn bảng gốc ' + path + '.');
+    for (const [key, value] of Object.entries(edits)) {
+      const [table, row, column] = key.split(':').map(Number);
+      if (!nativeColumnIsEditable(path, column, original[table]?.[row] ?? [])) {
+        fail('Không tìm thấy trường có thể sửa ' + key + ' trong ' + path + '.');
+      }
+      original[table][row][column] = value;
+    }
+    const output = encode(original);
+    if (!output.equals(source)) patches.set(path, output);
+  }
   const hasScenes = patchStudioScenes({
     mods, read, patches,
     loadMap: (id) => mods.editedMaps?.[id] ?? JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8')),

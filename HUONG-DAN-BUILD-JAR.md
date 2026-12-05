@@ -75,6 +75,17 @@ node .\tools\repack_jar.mjs .\vqsv-diepanan-trung-don.json .\vqsv-diepanan-ba-tu
 
 Phạm vi hiện tại gồm NPC dùng sprite JAR, hội thoại, cổng một chiều theo tọa độ và nhiệm vụ đi–về. Ảnh NPC tải riêng, đấu tập từ NPC, nhật ký nhiệm vụ gốc và phần mở khóa đi dưới nước của ví dụ web chưa được xuất theo nhánh này.
 
+## Quản lý các bảng gốc trong Studio
+
+Trong **Dữ liệu JAR → Danh mục quản lý**, mở tab có chức năng cần sửa. Để xem hoặc chỉnh trực tiếp bản ghi gốc, mở **Tệp và bản ghi**, chọn nhóm rồi tìm theo tên hoặc đường dẫn.
+
+- Trong **Cảnh và sự kiện**, chọn cảnh và phòng rồi mở **Sửa hội thoại trong phòng**. Studio giữ nguyên mã nhân vật, sự kiện và các tham số dùng cho trận đấu.
+- Trong **Bảng dữ liệu**, có thể sửa nội dung nhiệm vụ chính, nhiệm vụ bảng tin, tọa độ chiến đấu, vị trí số sát thương, màu nền và quyền cưỡi theo phòng.
+- Bấm **Lưu bản ghi** để đưa thay đổi vào gói mod. **Khôi phục gốc** bỏ phần sửa của bản ghi đang mở. Chọn **Nhập & Xuất → Xuất JSON**, rồi dùng JSON đó để build từ `vqsv-6.jar`.
+- Tệp ghi **Tra cứu** có thể xem hoặc tải về để đối chiếu. Mục này gồm các bảng điều kiện, mã sự kiện, âm thanh, giao diện và tài nguyên chưa có trình chỉnh sửa riêng.
+
+Các mục này thay giá trị tại đúng mã gốc. Chúng giữ số bản ghi, thứ tự và liên kết hiện có để các save cũ vẫn đọc được. Nếu gói đồng thời thêm NPC hoặc cổng, JAR vẫn dùng kho save riêng theo mục trên.
+
 ## Nếu build bị lỗi
 
 - **Không tìm thấy JSON** — Kiểm tra tên và ngày sửa của `E:\modgame\vqsv-studio-mods.json`. Dùng gói từ nút **Xuất JSON** của Studio.

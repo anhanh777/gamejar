@@ -1,3 +1,5 @@
+import type { NativeEdits } from '../services/nativeEdits';
+
 export type StudioTab =
   | 'player'
   | 'items'
@@ -7,6 +9,7 @@ export type StudioTab =
   | 'maps'
   | 'scripts'
   | 'assets'
+  | 'native'
   | 'data';
 
 export interface GameEntry {
@@ -207,6 +210,7 @@ export interface StudioModState {
   npcs: CustomNpc[];
   editedMaps: Record<number, GameMap>;
   editedDialogs: Record<number, string[]>;
+  nativeEdits?: NativeEdits;
   customAssets: Record<string, string>; // key -> dataURL
   skillArtwork?: Record<number, SkillArtwork>;
   elements?: Record<number, StudioElement>;

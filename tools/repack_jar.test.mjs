@@ -214,6 +214,54 @@ test('Studio scenes append native NPC, portal, and quest records without replaci
   assert.equal(existsSync(invalid), false);
 }));
 
+test('native records change values in place and protect structural fields', () => temporary((folder) => {
+  const scene = 'data/event/scene_1.mid';
+  const tasks = 'data/script/mTask.mid';
+  const background = 'data/script/backPic.mid';
+  const riding = 'data/script/petRide.mid';
+  const output = join(folder, 'native.jar');
+  const edits = {
+    [scene]: { '0:0:5': 'Lời thoại Studio đã sửa' },
+    [tasks]: { '0:0:0': 'Tên nhiệm vụ thử' },
+    [background]: { '0:0:3': 42 },
+    [riding]: { '0:0:0': 2 },
+  };
+  const sourceHash = hash(base);
+  assert.deepEqual(packJar({ nativeEdits: edits, npcs: [
+    { id: 'native-test', name: 'NPC thử', spriteId: 66, mapId: 2, x: 4, y: 3, dialog: 'Chào bạn.' },
+  ] }, base, output).sort(), ['META-INF/MANIFEST.MF', scene, background, tasks, riding, 'game/k.class']);
+  assert.equal(hash(base), sourceHash);
+  const original = join(folder, 'original');
+  const patched = join(folder, 'patched');
+  unpack(base, original);
+  unpack(output, patched);
+  for (const path of [tasks, background, riding]) {
+    const expected = table(original, path);
+    for (const [key, value] of Object.entries(edits[path])) {
+      const [group, row, column] = key.split(':').map(Number);
+      expected[group][row][column] = value;
+    }
+    assert.deepEqual(table(patched, path), expected);
+  }
+  const rooms = (dir) => {
+    const bytes = readFileSync(join(dir, scene));
+    return readOriginalScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+  };
+  const [before, ...othersBefore] = rooms(original);
+  const [after, ...othersAfter] = rooms(patched);
+  before.strings[5] = edits[scene]['0:0:5'];
+  assert.deepEqual(after.strings.slice(0, before.strings.length), before.strings);
+  assert.deepEqual(after.events.slice(0, before.events.length), before.events);
+  assert.deepEqual(othersAfter, othersBefore);
+  assert.equal(after.actors.length, before.actors.length + 1);
+
+  const invalid = join(folder, 'rejected-native.jar');
+  assert.throws(() => packJar({ nativeEdits: { [scene]: { '0:0:0': 'Tham số gốc' } } }, base, invalid), /không thuộc hội thoại/);
+  assert.throws(() => packJar({ nativeEdits: { [riding]: { '0:0:4': 2 } } }, base, invalid), /Không tìm thấy trường/);
+  assert.throws(() => packJar({ nativeEdits: { [background]: { '0:0:3': 300 } } }, base, invalid), /không hợp lệ/);
+  assert.equal(existsSync(invalid), false);
+}));
+
 test('accepts retired Studio species IDs without altering the JAR and rejects remaining references', () => temporary((folder) => {
   const output = join(folder, 'retired-id.jar');
   assert.deepEqual(packJar({ deletedPetIds: [103] }, base, output), []);

@@ -1,4 +1,4 @@
-import { readOriginalScene } from '../web/src/services/originalData.ts';
+import { readOriginalScene, sceneDialogueIds } from '../web/src/services/originalData.ts';
 
 const scenePath = (scene) => 'data/event/scene_' + scene + '.mid';
 const ORIGINAL_SCENES = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
@@ -59,6 +59,42 @@ function encodeRoom(room) {
   ]);
 }
 
+function rawRooms(source, rooms) {
+  let offset = 2 + rooms.length * 2;
+  return rooms.map(({ id }) => {
+    const length = source.readInt16BE(2 + id * 2);
+    const raw = source.subarray(offset, offset + length);
+    offset += length;
+    return raw;
+  });
+}
+
+function encodeScene(rooms) {
+  const header = shorts([rooms.length, ...rooms.map((entry) => integer(entry.length, 1, LIMIT, 'Kích thước phòng JAR'))]);
+  const data = Buffer.concat([header, ...rooms]);
+  readOriginalScene(bufferOf(data));
+  return data;
+}
+
+export function patchSceneText(source, edits) {
+  const rooms = readOriginalScene(bufferOf(source));
+  const raw = rawRooms(source, rooms);
+  const changed = new Set();
+  const dialogue = rooms.map((room) => new Set(sceneDialogueIds(room)));
+  for (const [key, value] of Object.entries(edits)) {
+    const [roomId, row, textId] = key.split(':').map(Number);
+    const room = rooms[roomId];
+    if (row !== 0 || !dialogue[roomId]?.has(textId)) throw new Error('Mã ' + key + ' không thuộc hội thoại có thể sửa.');
+    if (room.strings[textId] === value) continue;
+    if (!changed.has(roomId) && !encodeRoom(room).equals(raw[roomId])) {
+      throw new Error('Không thể bảo toàn dữ liệu gốc của phòng ' + room.name + '.');
+    }
+    changed.add(roomId);
+    room.strings[textId] = value;
+  }
+  return changed.size ? encodeScene(rooms.map((room) => changed.has(room.id) ? encodeRoom(room) : raw[room.id])) : source;
+}
+
 function addActor(room, actor) {
   const id = room.actors.length;
   integer(id + 1, 1, MAX_ROOM_ENTRIES, 'Số đối tượng trong phòng ' + room.name);
@@ -97,12 +133,8 @@ export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteId
     // The same scene can already contain a modified starter event.
     const source = patches.get(path) ?? read(path);
     const rooms = readOriginalScene(bufferOf(source));
-    const raw = [];
-    let offset = 2 + rooms.length * 2;
+    const raw = rawRooms(source, rooms);
     for (const room of rooms) {
-      const length = source.readInt16BE(2 + room.id * 2);
-      raw.push(source.subarray(offset, offset + length));
-      offset += length;
       const list = refs.get(room.mapId) ?? [];
       list.push({ scene, room });
       refs.set(room.mapId, list);
@@ -207,10 +239,7 @@ export function patchStudioScenes({ mods, read, patches, loadMap, nativeSpriteId
   for (const { path, rooms, raw } of scenes.values()) {
     if (!rooms.some((room) => activeRooms.has(room))) continue;
     const encoded = rooms.map((room) => activeRooms.has(room) ? encodeRoom(room) : raw[room.id]);
-    const data = Buffer.concat([shorts([rooms.length, ...encoded.map((entry) =>
-      integer(entry.length, 1, LIMIT, 'Kích thước phòng JAR'))]), ...encoded]);
-    readOriginalScene(bufferOf(data));
-    patches.set(path, data);
+    patches.set(path, encodeScene(encoded));
   }
   return true;
 }

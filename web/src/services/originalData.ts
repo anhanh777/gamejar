@@ -113,6 +113,17 @@ export function readOriginalScene(data: ArrayBuffer) {
   return rooms;
 }
 
+export function sceneDialogueIds(room: ReturnType<typeof readOriginalScene>[number]) {
+  const dialogue = new Set<number>();
+  const parameters = new Set<number>();
+  for (const { commands } of room.events) {
+    for (const { opcode, textIds } of commands) {
+      for (const id of textIds) (opcode === 4 ? dialogue : parameters).add(id);
+    }
+  }
+  return [...dialogue].filter((id) => !parameters.has(id)).sort((a, b) => a - b);
+}
+
 export function readOriginalTable(path: string, data: ArrayBuffer) {
   const { byte, signedByte, short, text, rows, expect } = reader(data);
   let tables: (number[][] | string[][])[];
@@ -135,6 +146,7 @@ export function readOriginalTable(path: string, data: ArrayBuffer) {
       tables = [rows(signedByte)];
       break;
     case 'data/script/backPic.mid':
+    case 'data/script/battleNpc.mid':
     case 'data/script/blood.mid':
     case 'data/script/pos.mid':
     case 'data/script/speffect.mid':

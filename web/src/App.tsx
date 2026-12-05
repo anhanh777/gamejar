@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Database, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, BookOpen, Database, FileStack, Flame, Gamepad2, Image, Map, MessageSquare, Package, SlidersHorizontal } from 'lucide-react';
 import { CustomNpc, GameDatabase, GameEntry, PlayerSaveState, StudioModState, StudioTab } from './types/game';
 import { createStartingSave, extractDefaultPets, GAMES_CATALOG, hasPlayerSave, loadGameDatabase, loadMap, loadPlayerSave,
   loadStudioMods, savePlayerSave, saveStudioMods } from './services/gameData';
@@ -19,6 +19,8 @@ import { npcTestSpawn, withNpcDraft } from './services/studioNpc';
 import type { StudioImages } from './services/studioArtwork';
 import { withStudioSkills } from './services/studioSkills';
 
+import { NativeDataManager } from './components/NativeDataManager';
+
 const WORKSPACE_TABS = [
   { id: 'player', label: 'Chơi Game', icon: Gamepad2 },
   { id: 'items', label: 'Vật phẩm', icon: Package },
@@ -28,6 +30,7 @@ const WORKSPACE_TABS = [
   { id: 'maps', label: 'Quản lý Map', title: 'Bản đồ và NPC', icon: Map },
   { id: 'scripts', label: 'Cốt truyện', title: 'Nhiệm vụ và hội thoại', icon: MessageSquare },
   { id: 'assets', label: 'Kho Ảnh', title: 'Tài nguyên', icon: Image },
+  { id: 'native', label: 'Dữ liệu JAR', icon: FileStack },
   { id: 'data', label: 'Nhập & Xuất', title: 'Gói mod', icon: Database },
 ] as const;
 
@@ -237,6 +240,10 @@ export function App() {
               selectedMapId={studioMap} onSelectMap={(id) => { closeNpcPractice(); setStudioMap(id); }} onTestMap={testMap} onTestNpc={testNpc} />}
             {activeTab === 'scripts' && <ScriptEditor gameDb={gameDb} mods={mods} onUpdateMods={handleUpdateMods} onTestNpc={testNpc} />}
             {activeTab === 'assets' && <AssetManager mods={mods} onUpdateMods={handleUpdateMods} />}
+            {activeTab === 'native' && <NativeDataManager mods={mods} onSave={handleUpdateMods} onNavigate={(tab) => {
+              setStudioTab(tab);
+              setActiveTab(tab);
+            }} />}
             {activeTab === 'data' && <DataManager gameDb={originalDb} mods={mods} playerSave={playerSave} onUpdateMods={handleUpdateMods} />}
             {npcPractice && <section className="panel studio-pet-playtest" ref={npcTestRef} aria-label="Chơi thử NPC">
               <header className="studio-toolbar"><div><h2>Chơi thử NPC trên bản đồ</h2>
