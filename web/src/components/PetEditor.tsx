@@ -163,6 +163,7 @@ export function PetEditor({ mods, originals, playerSave, onUpdateMods, onSavePro
     usage?.party && 'đội hình',
     usage?.bank && 'ngân hàng',
     usage?.trainers.length && 'NPC',
+    usage?.storyEvents && 'sự kiện cốt truyện',
     evolutionSources.length && 'tiến hóa',
     mods.newGameChanges?.some((entry) => entry.category === 'pet' && entry.petId === selected?.id) && 'thiết lập game mới',
   ].filter(Boolean);

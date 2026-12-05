@@ -1,6 +1,7 @@
 import { isNativeScene, type NativeEdits } from './nativeEdits.ts';
 import { loadOriginalData, readOriginalScene, readOriginalTable, sceneDialogueIds } from './originalData.ts';
 import type { CustomNpc } from '../types/game.ts';
+import { scenePetSlots } from './nativeStoryPets.ts';
 
 export const mainJournalPath = 'data/script/mTask.mid';
 export const sideJournalPath = 'data/script/bTask.mid';
@@ -184,19 +185,7 @@ export function sceneEventDialogue({ location, event }: StoryEvent) {
 }
 
 export function storyEventPets({ location, event }: StoryEvent) {
-  const entries: { role: 'battle' | 'reward' | 'delivery'; petId: number; level?: number }[] = [];
-  for (const { opcode, args, textIds } of event.commands) {
-    if (opcode === 37) entries.push({ role: 'battle', petId: args[0], level: args[1] });
-    if (opcode === 54) {
-      const ids = location.room.strings[textIds[0]]?.split(',').map(Number) ?? [];
-      const levels = location.room.strings[textIds[1]]?.split(',').map(Number) ?? [];
-      ids.slice(0, args[0]).forEach((petId, index) => entries.push({ role: 'battle', petId, level: levels[index] }));
-    }
-    if (opcode === 36 && args[0] === 0) entries.push({ role: 'reward', petId: args[1], level: args[2] });
-    if (opcode === 36 && args[0] === 1) entries.push({ role: 'delivery', petId: args[1] });
-  }
-  return entries.filter((entry, index) => Number.isInteger(entry.petId) && entry.petId >= 0 &&
-    entries.findIndex((other) => other.role === entry.role && other.petId === entry.petId && other.level === entry.level) === index);
+  return scenePetSlots(location.room, event);
 }
 
 export function eventRequirements({ event, location }: StoryEvent, rooms: StoryPath['rooms']) {

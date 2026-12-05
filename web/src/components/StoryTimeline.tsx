@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Flag, MapPin, MessageSquare, PanelTop, Plus, Search, X } from 'lucide-react';
+import { ArrowDown, Flag, MapPin, MessageSquare, PanelTop, PawPrint, Plus, Search, X } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { CustomNpc, GameDatabase, StudioModState } from '../types/game';
 import { buildStoryTree, eventNpc, eventRequirements, flattenStoryBranches, loadStoryPath, sceneEventDialogue, storyEventPets, storyText, storyTitle,
@@ -8,6 +8,8 @@ import type { StudioImages } from '../services/studioArtwork';
 import { NativeRecordEditor } from './NativeRecordEditor';
 import { StoryQuestEditor } from './StoryQuestEditor';
 import { branchTitle, StoryTreeDiagram } from './StoryTreeDiagram';
+import { OriginalStoryPetEditor } from './OriginalStoryPetEditor';
+import { StoryNpcPetIndex, storyEventName } from './StoryNpcPetIndex';
 
 interface Props {
   gameDb: GameDatabase;
@@ -23,7 +25,7 @@ function StoryEventCard({ reference, label, story, mods, onSave, onOpenMap }: {
   reference: StoryEvent; label: string; story: StoryPath; mods: StudioModState;
   onSave: SaveFile; onOpenMap: Props['onOpenMap'];
 }) {
-  const { location, event } = reference;
+  const { location } = reference;
   const { room, path } = location;
   const dialogue = sceneEventDialogue(reference);
   const requirements = eventRequirements(reference, story.rooms);
@@ -35,12 +37,7 @@ function StoryEventCard({ reference, label, story, mods, onSave, onOpenMap }: {
     <h3>{room.name}</h3>
     <p className="muted">Map #{room.mapId}{npc ? ' · ' + npc : ''}</p>
     {!!requirements.length && <ul>{requirements.map((text) => <li key={text}>{text}</li>)}</ul>}
-    {!!pets.length && <div className="story-pet-roles">
-      {pets.map(({ role, petId, level }) => <span key={role + ':' + petId + ':' + level}>
-        <strong>{role === 'battle' ? 'Đối thủ' : role === 'reward' ? 'Pet nhận được' : 'Pet rời đội'} </strong>
-        {mods.pets.find((pet) => pet.id === petId)?.name ?? 'Pet #' + petId}{level !== undefined && level > 0 && ' · Cấp ' + level}
-      </span>)}
-    </div>}
+    {!!pets.length && <OriginalStoryPetEditor reference={reference} mods={mods} onSave={(changes) => onSave(path, changes)} />}
     <button type="button" className="btn btn-secondary" onClick={() => onOpenMap(room.mapId)}>Xem bản đồ</button>
     {!!dialogue.length && <details className="story-expander">
       <summary><MessageSquare size={16} aria-hidden="true" /> Sửa lời thoại tại đây</summary>
@@ -127,8 +124,14 @@ export function StoryTimeline({ gameDb, mods, onSave, onOpenMap, onTestNpc }: Pr
   const currentBranch = branches.find(({ key }) => key === selected);
   const current = currentBranch?.kind === 'side' ? currentBranch.entry : story.main.find(({ id }) => 'main-' + id === selected);
   const editingNpc = currentBranch?.kind === 'custom' ? currentBranch.npc : undefined;
-  const inspectorOpen = selected === 'new' || Boolean(current || editingNpc);
-  const title = selected === 'new' ? 'Thêm nhiệm vụ' : current ? storyTitle(current, mods.nativeEdits) : editingNpc?.quest?.title || editingNpc?.name || '';
+  const [kind, sceneId, roomId, eventId] = selected.split(':');
+  const originalRoom = kind === 'event' ? story.rooms.get(sceneId + ':' + roomId) : undefined;
+  const event = originalRoom?.room.events[Number(eventId)];
+  const originalEvent = originalRoom && event ? { location: originalRoom, event } : undefined;
+  const inspectorOpen = selected === 'new' || selected === 'npc-pets' || Boolean(current || editingNpc || originalEvent);
+  const title = selected === 'npc-pets' ? 'NPC & sủng vật' : selected === 'new' ? 'Thêm nhiệm vụ'
+    : originalEvent ? storyEventName(originalEvent)
+      : current ? storyTitle(current, mods.nativeEdits) : editingNpc?.quest?.title || editingNpc?.name || '';
   const questInstructions = (entry: StoryEntry) => entry.instructions.map((text, index) => storyText(String(
     mods.nativeEdits?.[entry.journal]?.['0:' + entry.instructionRow + ':' + index] ?? text))).filter(Boolean);
   const terms = (entry: StoryEntry) => [storyTitle(entry, mods.nativeEdits), ...questInstructions(entry),
@@ -199,6 +202,9 @@ export function StoryTimeline({ gameDb, mods, onSave, onOpenMap, onTestNpc }: Pr
         onClick={() => setCollapsed(collapsed.size === tree.chapters.length ? new Set() : new Set(tree.chapters.map(({ id }) => id)))}>
         <PanelTop size={16} aria-hidden="true" /> {collapsed.size === tree.chapters.length ? 'Mở các chặng' : 'Thu các chặng'}
       </button>
+      <button type="button" className="btn btn-secondary" onClick={() => setSelected('npc-pets')}>
+        <PawPrint size={16} aria-hidden="true" /> NPC &amp; sủng vật
+      </button>
       <button type="button" className="btn btn-primary" onClick={() => {
         setStartMap(editingNpc?.mapId ?? current?.starts[0]?.location.room.mapId);
         setSelected('new');
@@ -220,7 +226,12 @@ export function StoryTimeline({ gameDb, mods, onSave, onOpenMap, onTestNpc }: Pr
           }} />
       </div>
       {inspectorOpen && <StoryInspector title={title} dialogRef={dialogRef} onClose={close}>
-        {current ? <div className="story-inspector-content" key={selected}>
+        {selected === 'npc-pets' ? <StoryNpcPetIndex story={story} mods={mods} onSelect={setSelected} />
+          : originalEvent ? <div className="story-inspector-content" key={selected}>
+            <button type="button" className="btn btn-secondary" onClick={() => setSelected('npc-pets')}>Về danh sách NPC &amp; sủng vật</button>
+            <StoryEventCard reference={originalEvent} label="Sự kiện gốc" story={story} mods={mods} onSave={saveFile} onOpenMap={onOpenMap} />
+          </div>
+          : current ? <div className="story-inspector-content" key={selected}>
           <p className="muted">{currentBranch?.kind === 'side' ? 'Nhiệm vụ bảng tin' : 'Tuyến chính · Mốc ' + (current.id + 1)}</p>
           <div className="story-objective">
             <h3><Flag size={17} aria-hidden="true" /> Cần làm gì</h3>

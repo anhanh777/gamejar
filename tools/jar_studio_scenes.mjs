@@ -1,4 +1,5 @@
 import { readOriginalScene, sceneDialogueIds } from '../web/src/services/originalData.ts';
+import { editableStoryPet, parseStoryPetKey, storyPetLevelLimit } from '../web/src/services/nativeStoryPets.ts';
 
 const scenePath = (scene) => 'data/event/scene_' + scene + '.mid';
 const ORIGINAL_SCENES = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
@@ -76,20 +77,54 @@ function encodeScene(rooms) {
   return data;
 }
 
-export function patchSceneText(source, edits) {
+export function patchSceneEdits(path, source, edits, resolvePet) {
   const rooms = readOriginalScene(bufferOf(source));
   const raw = rawRooms(source, rooms);
   const changed = new Set();
+  const copied = new Set();
   const dialogue = rooms.map((room) => new Set(sceneDialogueIds(room)));
+  const markChanged = (room) => {
+    if (!changed.has(room.id) && !encodeRoom(room).equals(raw[room.id])) {
+      throw new Error('Không thể bảo toàn dữ liệu gốc của phòng ' + room.name + '.');
+    }
+    changed.add(room.id);
+  };
   for (const [key, value] of Object.entries(edits)) {
+    const petKey = parseStoryPetKey(key);
+    if (petKey) {
+      const { room: roomId, event: eventId, command: commandId, slot, field } = petKey;
+      const room = rooms[roomId];
+      const event = room?.events[eventId];
+      const original = event && editableStoryPet(path, room, event, commandId, slot);
+      if (!original) throw new Error('Vị trí sủng vật gốc chưa hỗ trợ chỉnh sửa: ' + key);
+      if (field === 'level') integer(value, 1, storyPetLevelLimit(original.level), 'Cấp sủng vật của sự kiện');
+      const nativeValue = field === 'id' ? resolvePet(value)?.id : value;
+      if (nativeValue === undefined) throw new Error('Chưa đóng gói được sủng vật #' + value + ' cho ' + path + '.');
+      if (nativeValue === (field === 'id' ? original.petId : original.level)) continue;
+      markChanged(room);
+      const command = event.commands[commandId];
+      const level = field === 'level' ? 1 : 0;
+      if (command.opcode !== 54) {
+        command.args[level + (command.opcode === 36 ? 1 : 0)] = nativeValue;
+      } else {
+        const values = room.strings[command.textIds[level]].split(',');
+        values[slot] = String(nativeValue);
+        const fieldKey = [roomId, eventId, commandId, field].join(':');
+        if (!copied.has(fieldKey)) {
+          integer(room.strings.length + 1, 1, LIMIT, 'Số chuỗi trong phòng ' + room.name);
+          command.textIds[level] = room.strings.length;
+          room.strings.push('');
+          copied.add(fieldKey);
+        }
+        room.strings[command.textIds[level]] = values.join(',');
+      }
+      continue;
+    }
     const [roomId, row, textId] = key.split(':').map(Number);
     const room = rooms[roomId];
     if (row !== 0 || !dialogue[roomId]?.has(textId)) throw new Error('Mã ' + key + ' không thuộc hội thoại có thể sửa.');
     if (room.strings[textId] === value) continue;
-    if (!changed.has(roomId) && !encodeRoom(room).equals(raw[roomId])) {
-      throw new Error('Không thể bảo toàn dữ liệu gốc của phòng ' + room.name + '.');
-    }
-    changed.add(roomId);
+    markChanged(room);
     room.strings[textId] = value;
   }
   return changed.size ? encodeScene(rooms.map((room) => changed.has(room.id) ? encodeRoom(room) : raw[room.id])) : source;

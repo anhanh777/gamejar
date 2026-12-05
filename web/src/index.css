@@ -552,8 +552,8 @@ summary { cursor: pointer; }
 .quest-pet-select select { flex: 1 1 auto; }
 .quest-pet-card label.quest-pet-level { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px; }
 .quest-pet-card small { line-height: 1.3; }
-.story-pet-roles { display: flex; flex-wrap: wrap; gap: 5px; }
-.story-pet-roles span { padding: 4px 7px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+.story-pet-editor { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.story-pet-editor .quest-pet-grid { margin-top: 0; }
 @media (min-width: 961px) {
   .story-diagram-layout.has-inspector { grid-template-columns: minmax(0, 1fr) minmax(340px, 35%); }
   .story-inspector { position: relative; margin: 0; max-height: min(72vh, 840px); }

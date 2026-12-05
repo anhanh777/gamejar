@@ -1,3 +1,5 @@
+import { parseStoryPetKey } from './nativeStoryPets.ts';
+
 export type NativeEdits = Record<string, Record<string, string | number>>;
 
 export const nativeTables: Partial<Record<string, { name: string; format?: 'text' | 'short' | 'byte' }>> = {
@@ -56,6 +58,10 @@ export function isNativeEdits(value: unknown): value is NativeEdits {
   const record = (data: unknown): data is Record<string, unknown> =>
     data !== null && typeof data === 'object' && !Array.isArray(data);
   return record(value) && Object.entries(value).every(([path, edits]) =>
-    nativeEditFormat(path) && record(edits) && Object.entries(edits).every(([key, entry]) =>
-      /^(0|[1-9]\d{0,4}):(0|[1-9]\d{0,4}):(0|[1-9]\d{0,4})$/.test(key) && nativeValueIsValid(path, entry)));
+    nativeEditFormat(path) && record(edits) && Object.entries(edits).every(([key, entry]) => {
+      const pet = isNativeScene(path) && parseStoryPetKey(key);
+      if (pet) return typeof entry === 'number' && Number.isInteger(entry) &&
+        (pet.field === 'level' ? entry >= 1 && entry <= 127 : entry >= 0 && entry <= 32767);
+      return /^(0|[1-9]\d{0,4}):(0|[1-9]\d{0,4}):(0|[1-9]\d{0,4})$/.test(key) && nativeValueIsValid(path, entry);
+    }));
 }

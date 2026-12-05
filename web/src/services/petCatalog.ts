@@ -1,6 +1,7 @@
 import type { CustomPet, PlayerSaveState, StudioModState } from '../types/game.ts';
 
 import { CATALOG_ID_LIMIT } from './studioSkills.ts';
+import { parseStoryPetKey } from './nativeStoryPets.ts';
 
 export function petFieldError(pet: CustomPet): string | undefined {
   if (!pet.name.trim()) return 'Nhập tên sủng vật.';
@@ -16,6 +17,8 @@ export function petReferences(id: number, save: PlayerSaveState, mods: StudioMod
     party: save.party.filter((pet) => pet.petId === id).length,
     bank: (save.storedPets ?? []).filter((pet) => pet.petId === id).length,
     trainers: mods.npcs.filter((npc) => [npc.challenge?.petId, npc.quest?.requiredPetId, npc.quest?.petReward?.petId].includes(id)),
+    storyEvents: Object.values(mods.nativeEdits ?? {}).some((edits) => Object.entries(edits).some(([key, value]) =>
+      value === id && parseStoryPetKey(key)?.field === 'id')),
   };
 }
 

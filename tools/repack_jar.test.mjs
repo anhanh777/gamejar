@@ -241,6 +241,36 @@ test('NPC quests export delivery, native trainer battle and a one-time pet rewar
     /pet chưa đóng gói/);
 }));
 
+test('original story pets can be replaced in single fights and boss teams without changing shared data', () => temporary((folder) => {
+  const single = 'data/event/scene_1.mid';
+  const team = 'data/event/scene_11.mid';
+  const output = join(folder, 'original-pets.jar');
+  assert.deepEqual(packJar({ nativeEdits: {
+    [single]: { 'pet:0:6:6:0:id': 4, 'pet:0:6:6:0:level': 9 },
+    [team]: { 'pet:3:7:38:0:id': 8, 'pet:3:7:38:1:id': 9, 'pet:3:7:38:1:level': 51 },
+  } }, base, output).sort(), [single, team].sort());
+  const origin = join(folder, 'base'), patched = join(folder, 'patched');
+  unpack(base, origin);
+  unpack(output, patched);
+  const rooms = (dir, path) => {
+    const bytes = readFileSync(join(dir, path));
+    return readOriginalScene(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  };
+  const [before, ...other] = rooms(origin, single);
+  before.events[6].commands[6].args = [4, 9, 1];
+  assert.deepEqual(rooms(patched, single), [before, ...other]);
+  const teamBefore = rooms(origin, team), teamAfter = rooms(patched, team);
+  const room = teamAfter[3], beforeRoom = teamBefore[3];
+  const command = room.events[7].commands[38];
+  assert.deepEqual(command.textIds.map((id) => room.strings[id]), ['8,9,47,63', '52,51,52,52', '5,5,5,5']);
+  const originalTextIds = beforeRoom.events[7].commands[38].textIds;
+  assert.deepEqual(originalTextIds.map((id) => room.strings[id]), ['15,31,47,63', '52,52,52,52', '5,5,5,5']);
+  beforeRoom.strings.push('8,9,47,63', '52,51,52,52');
+  beforeRoom.events[7].commands[38].textIds = command.textIds;
+  assert.deepEqual(teamAfter, teamBefore);
+  assert.throws(() => packJar({ nativeEdits: { [team]: { 'pet:3:7:38:0:level': 57 } } }, base, join(folder, 'invalid.jar')), /Cấp sủng vật/);
+}));
+
 test('native records change values in place and protect structural fields', () => temporary((folder) => {
   const scene = 'data/event/scene_1.mid';
   const tasks = 'data/script/mTask.mid';

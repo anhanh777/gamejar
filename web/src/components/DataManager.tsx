@@ -11,6 +11,7 @@ import { decodeArtwork, imageSource, referencedArtwork } from '../services/studi
 
 import { loadOriginalData, readOriginalScene, readOriginalTable, sceneDialogueIds } from '../services/originalData';
 import { isNativeScene, nativeColumnIsEditable } from '../services/nativeEdits';
+import { editableStoryPet, parseStoryPetKey, storyPetLevelLimit } from '../services/nativeStoryPets';
 
 interface DataManagerProps {
   mods: StudioModState;
@@ -32,9 +33,21 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     const source = await loadOriginalData();
     for (const [path, edits] of files) {
       const data = source.read(path);
-      const dialogue = isNativeScene(path) ? readOriginalScene(data).map((room) => new Set(sceneDialogueIds(room))) : undefined;
+      const rooms = isNativeScene(path) ? readOriginalScene(data) : undefined;
+      const dialogue = rooms?.map((room) => new Set(sceneDialogueIds(room)));
       const tables = dialogue ? undefined : readOriginalTable(path, data);
       for (const key of Object.keys(edits)) {
+        const petKey = rooms && parseStoryPetKey(key);
+        if (petKey) {
+          const room = rooms?.[petKey.room];
+          const event = room?.events[petKey.event];
+          const pet = room && event && editableStoryPet(path, room, event, petKey.command, petKey.slot);
+          if (!pet || (petKey.field === 'id' ? !next.pets.some(({ id }) => id === edits[key])
+            : Number(edits[key]) > storyPetLevelLimit(pet.level))) {
+            throw new Error('Gói mod thay sủng vật ở vị trí không hợp lệ: ' + path + ' · ' + key);
+          }
+          continue;
+        }
         const [section, row, column] = key.split(':').map(Number);
         const valid = dialogue ? row === 0 && dialogue[section]?.has(column)
           : nativeColumnIsEditable(path, column, tables?.[section]?.[row] ?? []);

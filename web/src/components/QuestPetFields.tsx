@@ -17,6 +17,7 @@ type Props = {
 };
 
 export function QuestPetFields({ pets, images, hasQuest, requiredPetId, challenge, reward, onRequired, onChallenge, onReward }: Props) {
+  const [expanded, setExpanded] = useState(true);
   const count = [hasQuest ? requiredPetId : undefined, challenge?.petId, hasQuest ? reward?.petId : undefined]
     .filter((id) => id !== undefined).length;
   const select = (label: string, id: number | undefined, onSelect: (id?: number) => void) => {
@@ -35,7 +36,7 @@ export function QuestPetFields({ pets, images, hasQuest, requiredPetId, challeng
     <label className="quest-pet-level">Cấp<input aria-label={label} type="number" min={1} max={50} required value={pet.level}
       onChange={(event) => onChange({ ...pet, level: Number(event.target.value) })} /></label>;
 
-  return <details className="story-expander quest-pet-settings" open={count > 0 || undefined}>
+  return <details className="story-expander quest-pet-settings" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary><PawPrint size={17} aria-hidden="true" /> Sủng vật trong nhiệm vụ
       {count > 0 && <small>{count} vai trò</small>}
     </summary>
@@ -60,3 +61,4 @@ export function QuestPetFields({ pets, images, hasQuest, requiredPetId, challeng
     </div>
   </details>;
 }
+import { useState } from 'react';

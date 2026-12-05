@@ -12,7 +12,7 @@ import { addCustomSpecies, isolateStudioJar } from './jar_custom_starter.mjs';
 import { patchSkillRuntime, planSkillCatalog } from './jar_skill_catalog.mjs';
 import { addSkillArtwork } from './jar_skill_artwork.mjs';
 import { isJarImage } from './jar_image_atlas.mjs';
-import { patchSceneText, patchStudioScenes } from './jar_studio_scenes.mjs';
+import { patchSceneEdits, patchStudioScenes } from './jar_studio_scenes.mjs';
 import { isNativeEdits, isNativeScene, nativeColumnIsEditable, nativeEditFormat } from '../web/src/services/nativeEdits.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -300,13 +300,20 @@ function planPatches(mods, read, temporary) {
   if (!updatedDb.equals(originalDb)) patches.set(dbPath, updatedDb);
   if (strings.length !== originalTextCount) patches.set(textPath, encodeStrings(strings));
   const hasArtwork = addSkillArtwork(mods, skillCatalog, db, nativePetIds, patches, temporary);
+  const resolvePet = (id) => {
+    if (!Number.isInteger(id) || id < 0) return;
+    const nativeId = nativePetIds.get(id) ?? (id < originalPets.length ? id : undefined);
+    if (nativeId === undefined) return;
+    const pet = mods.pets?.find((entry) => entry.id === id) ?? originalPets[id];
+    if (pet) return { id: nativeId, name: pet.name };
+  };
   const nativeEdits = mods.nativeEdits ?? {};
   if (!isNativeEdits(nativeEdits)) fail('Bản sửa dữ liệu JAR không hợp lệ.');
   for (const [path, edits] of Object.entries(nativeEdits)) {
     if (!Object.keys(edits).length) continue;
     const source = patches.get(path) ?? read(path);
     if (isNativeScene(path)) {
-      const output = patchSceneText(source, edits);
+      const output = patchSceneEdits(path, source, edits, resolvePet);
       if (!output.equals(source)) patches.set(path, output);
       continue;
     }
@@ -329,13 +336,7 @@ function planPatches(mods, read, temporary) {
     loadMap: (id) => mods.editedMaps?.[id] ?? JSON.parse(readFileSync(join(root, 'web/public/assets/map', `map_${id}.json`), 'utf8')),
     nativeSpriteIds: mods.npcs?.length ? new Set(tables('data/script/sprite.mid')[0].map(([id]) => id)) : new Set(),
     dialogs: () => tables(dialogPath)[0].map((lines, id) => mods.editedDialogs?.[id] ?? lines),
-    resolvePet: (id) => {
-      if (!Number.isInteger(id) || id < 0) return;
-      const nativeId = nativePetIds.get(id) ?? (id < originalPets.length ? id : undefined);
-      if (nativeId === undefined) return;
-      const pet = mods.pets?.find((entry) => entry.id === id) ?? originalPets[id];
-      if (pet) return { id: nativeId, name: pet.name };
-    },
+    resolvePet,
   });
   if (mods.npcs?.some(({ quest }) => quest && (quest.requiredPetId !== undefined || quest.petReward))) {
     const file = join(temporary, 'quest-events.class');
