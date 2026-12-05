@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CloudDownload, CloudUpload, Download, RotateCcw, Upload } from 'lucide-react';
 import { GameDatabase, PlayerSaveState, StudioModState } from '../types/game';
 import { fetchModsFromCloud, publishModsToCloud } from '../services/supabaseClient';
-import { createStartingSave, createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery } from '../services/gameData';
+import { createStartingSave, createStudioMods, normalizeStudioMods, parseStudioMods, readSaveRecovery, validateStudioMods } from '../services/gameData';
+import { readStudioFile, readStudioJson } from '../services/studioJson';
+import { STUDIO_EXPORT_FILENAME, writeStudioExport } from '../services/studioExport';
 import { replacePetCatalog } from '../services/petCatalog';
 import { hasSpriteArtwork } from '../services/spriteRenderer';
 import { speciesProfileError } from '../services/petProfile';
@@ -20,12 +22,25 @@ interface DataManagerProps {
   onUpdateMods: (next: StudioModState) => Promise<boolean>;
 }
 
+type LocalSaveWindow = Window & {
+  showSaveFilePicker?: (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] })
+    => Promise<FileSystemFileHandle>;
+};
+
 export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataManagerProps) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const pendingImport = useRef<AbortController>();
+  const pendingExport = useRef<AbortController>();
+  const [exportProgress, setExportProgress] = useState<number>();
+  const [exportStatus, setExportStatus] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exportUrl, setExportUrl] = useState<string>();
   useEffect(() => () => pendingImport.current?.abort(), []);
+  useEffect(() => () => pendingExport.current?.abort(), []);
+  useEffect(() => () => { if (exportUrl) URL.revokeObjectURL(exportUrl); }, [exportUrl]);
   const recovery = readSaveRecovery();
+  const filePicker = (window as LocalSaveWindow).showSaveFilePicker;
 
   async function checkNativeEdits(next: StudioModState) {
     const files = Object.entries(next.nativeEdits ?? {}).filter(([, edits]) => Object.keys(edits).length);
@@ -77,12 +92,57 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function exportMods(direct: boolean) {
+    if (pendingExport.current) return;
+    const request = new AbortController();
+    pendingExport.current = request;
+    setExportProgress(0);
+    setExportStatus('');
+    setExportError('');
+    setExportUrl(undefined);
+    let file: FileSystemWritableFileStream | undefined;
+    try {
+      if (direct && filePicker) {
+        const handle = await filePicker.call(window, { suggestedName: STUDIO_EXPORT_FILENAME,
+          types: [{ description: 'Gói mod JSON', accept: { 'application/json': ['.json'] } }] });
+        request.signal.throwIfAborted();
+        file = await handle.createWritable();
+      }
+      const parts: Blob[] = [];
+      await writeStudioExport(mods, (batch) => {
+        if (file) return file.write(batch);
+        parts.push(batch);
+      }, request.signal, setExportProgress);
+      if (file) {
+        await file.close();
+        setExportStatus('Đã lưu gói mod JSON.');
+      } else {
+        const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
+        setExportUrl(url);
+        setExportStatus('Tệp đã sẵn sàng. Nếu chưa tải xuống, bấm Tải JSON đã tạo.');
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = STUDIO_EXPORT_FILENAME;
+        link.click();
+      }
+    } catch (failure) {
+      if (file) await file.abort().catch(() => {});
+      if (!request.signal.aborted) {
+        if (failure instanceof DOMException && failure.name === 'AbortError') setExportStatus('Đã hủy lưu tệp JSON.');
+        else setExportError(failure instanceof Error ? failure.message : 'Không thể xuất gói mod.');
+      }
+    } finally {
+      pendingExport.current = undefined;
+      if (!request.signal.aborted) setExportProgress(undefined);
+    }
+  }
+
   async function importMods(file: File) {
     const request = new AbortController();
     pendingImport.current = request;
     setBusy(true);
     try {
-      const next = normalizeStudioMods(parseStudioMods(await file.text()), gameDb);
+      const next = normalizeStudioMods(validateStudioMods(await readStudioJson(readStudioFile(file), request.signal)), gameDb);
       await checkNativeEdits(next);
       const issue = catalogError(gameDb, next) ?? encounterEditError(gameDb, next);
       if (issue) throw new Error(issue);
@@ -116,9 +176,13 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
       const missing = spriteIds.filter((_, index) => !artwork[index]);
       if (missing.length) throw new Error(`Không tìm thấy ảnh sprite ${missing.join(', ')}.`);
       const uploaded = referencedArtwork(checked);
-      const decoded = await Promise.all(uploaded.map((id) => decodeArtwork(imageSource(checked.customAssets, id) ?? '')));
-      if (request.signal.aborted) return;
-      const broken = uploaded.filter((_, index) => !decoded[index]);
+      const broken: string[] = [];
+      for (let start = 0; start < uploaded.length; start += 8) {
+        const batch = uploaded.slice(start, start + 8);
+        const decoded = await Promise.all(batch.map((id) => decodeArtwork(imageSource(checked.customAssets, id) ?? '')));
+        if (request.signal.aborted) return;
+        broken.push(...batch.filter((_, index) => !decoded[index]));
+      }
       if (broken.length) throw new Error('Không mở được ảnh trong gói mod: ' + broken.join(', '));
       if (!await onUpdateMods(checked)) return;
       setMessage('Đã nạp và lưu gói mod.');
@@ -146,15 +210,22 @@ export function DataManager({ mods, gameDb, playerSave, onUpdateMods }: DataMana
       <h2>Nhập và xuất gói mod</h2>
       <p className="muted">Gói JSON lưu cả danh mục hệ, chiêu và cấp học để nạp lại vào Studio. Công cụ đóng gói JAR hiện chỉ nhận các mục đã hỗ trợ trong JAR.</p>
       <div className="sheet-actions">
-        <button className="btn btn-primary" onClick={() => download(JSON.stringify(mods, null, 2), 'vqsv-studio-mods.json')}><Download size={18} /> Xuất JSON</button>
+        <button className="btn btn-primary" disabled={busy || exportProgress !== undefined}
+          onClick={() => void exportMods(false)}><Download size={18} /> Xuất JSON</button>
+        {filePicker && <button className="btn btn-secondary" disabled={busy || exportProgress !== undefined}
+          onClick={() => void exportMods(true)}>Lưu JSON trực tiếp</button>}
         <label className="btn btn-secondary file-button"><Upload size={18} /> Nhập JSON
-          <input type="file" accept=".json" aria-label="Nhập gói mod JSON" disabled={busy} onChange={(event) => {
+          <input type="file" accept=".json" aria-label="Nhập gói mod JSON" disabled={busy || exportProgress !== undefined} onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void importMods(file);
             event.target.value = '';
           }} />
         </label>
+        {exportUrl && <a className="btn btn-secondary" href={exportUrl} download={STUDIO_EXPORT_FILENAME}>Tải JSON đã tạo</a>}
       </div>
+      {exportProgress !== undefined && <p role="status">Đang xuất JSON · {(exportProgress / (1024 * 1024)).toFixed(1)} MiB</p>}
+      {exportStatus && <p role="status">{exportStatus}</p>}
+      {exportError && <p role="alert">Xuất JSON thất bại. {exportError}</p>}
       {message && <p role="status">{message}</p>}
       {recovery !== null && <button className="btn btn-secondary" onClick={() => download(recovery, 'vqsv-save-recovery.json')}>
         <Download size={18} /> Tải bản sao save cần phục hồi

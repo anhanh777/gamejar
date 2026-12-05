@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { extractDefaultItems, extractDefaultPets } from '../web/src/services/gameData.ts';
+import { readStudioJson } from '../web/src/services/studioJson.ts';
 import { readOriginalTable } from '../web/src/services/originalData.ts';
 import { isEncounterEdits } from '../web/src/services/mapEncounters.ts';
 import { initialJarBalances, patchStartingCurrency } from './jar_starting_currency.mjs';
@@ -507,8 +508,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       } while (existsSync(output));
     }
 
-    // Windows editors can save a valid JSON export with a UTF-8 byte-order mark.
-    const original = JSON.parse(readFileSync(input, 'utf8').replace(/^\uFEFF/, ''));
+    const original = await readStudioJson(createReadStream(input, { encoding: 'utf8' }));
     let mods = original;
     if (onlyCurrency) {
       record(original, 'Gói mod');

@@ -214,7 +214,7 @@ export function parseStudioMods(raw: string, legacyStorage = false): StudioModSt
   return validateStudioMods(JSON.parse(raw), legacyStorage);
 }
 
-function validateStudioMods(value: unknown, legacyStorage: boolean): StudioModState {
+export function validateStudioMods(value: unknown, legacyStorage = false): StudioModState {
   const inRange = (input: unknown, max: number) => isInt(input) && input <= max;
   const catalog = (input: unknown, check: (entry: Record<string, unknown>) => boolean) =>
     input === undefined || isRecord(input) && Object.entries(input).every(([id, entry]) =>
