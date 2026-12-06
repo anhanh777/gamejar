@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { PawPrint, Play, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Play, Plus, Trash2, X } from 'lucide-react';
 import type { CustomPet, EncounterConfig, EncounterRoll, EncounterTerrain, GameDatabase, GameMap, StudioModState } from '../types/game';
 import { encounterPool, encounterQualityFactors, encounterTerrains, isEncounterConfig, isEncounterTerrain,
   rollEncounter, roomEncounters } from '../services/mapEncounters';
 import { petPortraitSource } from '../services/studioArtwork';
 import { SpritePreview } from './SpritePreview';
+import { PetAvatar } from './PetAvatar';
 
 type Quality = Pick<EncounterConfig['species'][number], 'minQuality' | 'maxQuality'>;
 const DEFAULT_QUALITY: Quality = { minQuality: 1, maxQuality: 2 };
@@ -33,37 +34,6 @@ function Portrait({ pet, assets, size = 42 }: {
 }) {
   return <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId}
     imageUrl={petPortraitSource(assets, pet)} size={size} fitArtwork />;
-}
-
-function PetAvatar({ pet, assets, selected, onSelect }: {
-  pet: CustomPet;
-  assets: StudioModState['customAssets'];
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const [visible, setVisible] = useState(false);
-  const name = pet.name + ' · #' + pet.id;
-
-  useEffect(() => {
-    if (!button.current) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
-      setVisible(true);
-      observer.disconnect();
-    });
-    observer.observe(button.current);
-    return () => observer.disconnect();
-  }, []);
-
-  return <button ref={button} type="button" className="map-pet-avatar" title={name} aria-label={name}
-    aria-pressed={selected} onClick={onSelect}>
-    {visible ? <Portrait pet={pet} assets={assets} size={46} /> : <PawPrint size={18} aria-hidden="true" />}
-  </button>;
 }
 
 export function MapEncounterEditor({ gameDb, mods, map, selectedTile, onSave, onTest }: {

@@ -1,0 +1,46 @@
+.save-mod-pet-picker, .save-mod-pet-settings, .save-mod-pet-stats {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.save-mod-pet-heading, .save-mod-pet-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.save-mod-pet-heading { justify-content: space-between; }
+.save-mod-pet-heading h3, .save-mod-pet-settings h3 { margin: 0; }
+.save-mod-pet-search svg { flex: none; color: var(--text-muted); }
+.save-mod-pet-search input { width: 100%; min-width: 0; }
+.save-mod-pet-grid {
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  max-height: 246px;
+}
+.save-mod-pet-avatar {
+  min-height: 62px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.save-mod-pet-avatar:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.save-mod-pet-settings {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-dark);
+}
+.save-mod-pet-check { margin-inline-start: auto; flex: none; color: var(--info); }
+.save-mod-pet-stats {
+  margin: 0;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.save-mod-pet-stats legend { padding-inline: 5px; font-weight: 650; }
+.save-mod-pet-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.save-mod-pet-stats > .btn, .save-mod-pet-settings > .btn { justify-self: start; }
+.save-mod-pet-preview { color: var(--info); }
+
+@media (min-width: 1000px) {
+  .save-mod-pet-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

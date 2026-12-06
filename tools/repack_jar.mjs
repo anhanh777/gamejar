@@ -293,11 +293,22 @@ function planPatches(mods, read, temporary) {
     originalPets, 'Sủng vật')) {
     const label = 'Sủng vật #' + entry.id;
     const fields = differences(entry, { ...original, isCustom: false, archived: false, wild: true },
-      ['name', 'element', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects'], label);
+      ['name', 'element', 'hp', 'atk', 'def', 'spd', 'skillGroup', 'starterSkillId', 'skillLevels', 'skillEffects'], label);
     const row = db[0][entry.id];
     if (fields.includes('name')) {
       if (!text(entry.name, label + ' tên').trim()) fail(label + ' cần tên.');
       row[0] = textReference(entry.name, label + ' tên');
+    }
+    // Studio stores display values for the original roster. Apply the edit as a
+    // delta to the native base so the level-growth coefficients stay intact.
+    for (const [stat, index, divisor] of [['hp', 5, 1], ['atk', 8, 1], ['def', 11, 10], ['spd', 14, 10]]) {
+      if (!fields.includes(stat)) continue;
+      const amount = integer(entry[stat], stat === 'hp' ? 1 : 0, 32767, label + ' ' + stat);
+      const base = row[index] + amount - original[stat];
+      const growth = (level) => Math.trunc(row[index + 1] * level / divisor) + row[index + 2];
+      integer(base, -32768, 32767, label + ' ' + stat);
+      for (const level of [1, 50]) integer(base + growth(level), 1, 26213, label + ' ' + stat + ' ở cấp ' + level);
+      row[index] = base;
     }
     skillCatalog.applyProfile(entry, row);
   }

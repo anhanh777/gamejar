@@ -279,7 +279,7 @@ export function App() {
             {activeTab === 'skills' && <SkillLibrary gameDb={gameDb} originalDb={originalDb} mods={mods} playerSave={playerSave} selectedId={studioSkill}
               onSelect={setStudioSkill} onSave={handleUpdateMods} />}
             {activeTab === 'mod' && <SaveModEditor gameDb={gameDb} mods={mods} playerSave={playerSave} onSave={handleUpdateSave}
-              onSaveMounts={handleUpdateMods}
+              onSaveMods={handleUpdateMods}
               onSaveStarting={(changes) => {
                 const next = { ...mods, newGameChanges: changes.length ? changes : undefined };
                 return handleUpdateMods(next);

@@ -1,15 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
+import { Coins, Gamepad2, Medal, Package, PawPrint, Plus, Save, Undo2 } from 'lucide-react';
 import type { GameDatabase, ModCurrency, PlayerSaveState, SaveModChange, StudioModState } from '../types/game';
-import { LEVEL_LIMIT, PARTY_LIMIT, STORAGE_LIMIT } from '../services/gameplay';
+import { STORAGE_LIMIT } from '../services/gameplay';
 import { createPlayerSave } from '../services/gameData';
-import { elementName } from '../services/studioSkills';
 import { applySaveModChanges, isHatchingEgg, modItemQuantity, STARTING_CURRENCY_MAX } from '../services/studioSaveMod';
-import { petPortraitSource } from '../services/studioArtwork';
 import { GamePlayer } from './GamePlayer';
 import { ItemIcon } from './ItemIcon';
 import { resolveItemIconProps } from './ItemEditor';
-import { SpritePreview } from './SpritePreview';
+import { SaveModPetForm } from './SaveModPetForm';
 
 const MountModEditor = lazy(() => import('./MountModEditor'));
 
@@ -19,26 +17,23 @@ interface Props {
   playerSave: PlayerSaveState;
   onSave: (save: PlayerSaveState) => false | void;
   onSaveStarting: (changes: SaveModChange[]) => Promise<boolean>;
-  onSaveMounts: (mods: StudioModState) => Promise<boolean>;
+  onSaveMods: (mods: StudioModState) => Promise<boolean>;
 }
 
 const CURRENCY_LABELS: Record<ModCurrency, string> = { gold: 'Vàng', medal: 'Huy chương' };
 const EMPTY_CHANGES: SaveModChange[] = [];
 const formatAmount = (value: number | undefined) => (value ?? 0).toLocaleString('vi-VN');
 
-export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting, onSaveMounts }: Props) {
+export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting, onSaveMods }: Props) {
   const [starting, setStarting] = useState(true);
   const [startingBase] = useState(createPlayerSave);
   const [tab, setTab] = useState<'item' | 'pet' | 'currency' | 'mount'>('item');
   const [itemId, setItemId] = useState(mods.items[0]?.id);
-  const [petId, setPetId] = useState(mods.pets.find((pet) => !pet.archived)?.id);
   const [itemMode, setItemMode] = useState<'add' | 'set'>('add');
   const [quantity, setQuantity] = useState('5');
   const [currency, setCurrency] = useState<ModCurrency>('gold');
   const [currencyMode, setCurrencyMode] = useState<'add' | 'set'>('add');
   const [currencyAmount, setCurrencyAmount] = useState('1000');
-  const [level, setLevel] = useState('5');
-  const [destination, setDestination] = useState<'party' | 'bank'>('bank');
   const [query, setQuery] = useState('');
   const [currentChanges, setCurrentChanges] = useState<SaveModChange[]>([]);
   const [startingDraft, setStartingDraft] = useState<SaveModChange[]>();
@@ -61,11 +56,8 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
   const search = query.trim().toLocaleLowerCase('vi');
   const matches = (entry: { name: string; id: number }) => (entry.name + ' #' + entry.id).toLocaleLowerCase('vi').includes(search);
   const items = mods.items.filter(matches);
-  const pets = mods.pets.filter((pet) => !pet.archived && matches(pet));
   const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const pet = pets.find((entry) => entry.id === petId) ?? pets[0];
   const bankSize = staged.storedPets?.length ?? 0;
-  const petSlotsFull = starting && destination === 'party' ? staged.party.length >= PARTY_LIMIT : bankSize >= STORAGE_LIMIT;
   const CurrencyIcon = currency === 'gold' ? Coins : Medal;
 
   function add(change: SaveModChange) {
@@ -111,9 +103,9 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
         <button type="button" className={'btn ' + (tab === 'mount' ? 'btn-primary' : 'btn-secondary')}
           aria-pressed={tab === 'mount'} onClick={() => { setTab('mount'); setPractice(undefined); }}>Mod thú cưỡi</button>
       </nav>
-      {(tab === 'item' || tab === 'pet') && <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
+      {tab === 'item' && <label>Tìm theo tên hoặc mã<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
       {tab === 'mount' ? <Suspense fallback={<p role="status">Đang tải Mod thú cưỡi…</p>}>
-        <MountModEditor mods={mods} onSave={onSaveMounts} />
+        <MountModEditor mods={mods} onSave={onSaveMods} />
       </Suspense> : tab === 'item' ? <form className="save-mod-form" onSubmit={(event) => {
         event.preventDefault();
         if (item && quantity.trim()) add({ category: 'item', itemId: item.id, quantity: Number(quantity), mode: itemMode });
@@ -137,33 +129,9 @@ export function SaveModEditor({ gameDb, mods, playerSave, onSave, onSaveStarting
           </div>
           <button type="submit" className="btn btn-primary" disabled={!quantity.trim()}><Plus size={16} /> Thêm thay đổi vật phẩm</button>
         </>}
-      </form> : tab === 'pet' ? <form className="save-mod-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (pet && level.trim()) add({ category: 'pet', petId: pet.id, level: Number(level),
-          ...(starting ? { destination } : {}) });
-      }} noValidate>
-        <label>Loài sủng vật<select value={pet?.id ?? ''} onChange={(event) => setPetId(Number(event.target.value))}>
-          {!pets.length && <option value="">Không tìm thấy sủng vật</option>}
-          {pets.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} #{entry.id}</option>)}
-        </select></label>
-        {pet && <>
-          <div className="save-mod-selection">
-            <SpritePreview spriteId={pet.portraitSpriteId ?? pet.spriteId} imageUrl={petPortraitSource(mods.customAssets, pet)} size={54} />
-            <div><strong>{pet.name}</strong><p className="muted">{elementName(mods, pet.element)} · {pet.hp} HP cơ bản</p></div>
-          </div>
-          <label>Cấp sủng vật<input type="number" min={1} max={LEVEL_LIMIT} step={1} value={level}
-            onChange={(event) => setLevel(event.target.value)} /></label>
-          {starting && <label>Vị trí ban đầu<select value={destination}
-            onChange={(event) => setDestination(event.target.value === 'party' ? 'party' : 'bank')}>
-            <option value="bank">Ngân hàng</option>
-            <option value="party">Đội hình</option>
-          </select></label>}
-          <button type="submit" className="btn btn-primary" disabled={!level.trim() || petSlotsFull}>
-            <Box size={16} /> {starting && destination === 'party' ? 'Thêm vào đội hình bản nháp' : 'Gửi vào ngân hàng bản nháp'}
-          </button>
-          {petSlotsFull && <p className="muted">{starting && destination === 'party' ? 'Đội hình' : 'Ngân hàng'} sủng vật đã đầy.</p>}
-        </>}
-      </form> : <form className="save-mod-form" noValidate onSubmit={(event) => {
+      </form> : tab === 'pet' ? <SaveModPetForm gameDb={gameDb} mods={mods} starting={starting}
+        bankSize={bankSize} partySize={staged.party.length} onAdd={add} onSave={onSaveMods} />
+        : <form className="save-mod-form" noValidate onSubmit={(event) => {
         event.preventDefault();
         if (currencyAmount.trim()) add({ category: 'currency', currency, mode: currencyMode, quantity: Number(currencyAmount) });
       }}>
